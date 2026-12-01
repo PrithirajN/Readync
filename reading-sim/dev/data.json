@@ -1,0 +1,1630 @@
+{
+ "books": [
+  {
+   "id": "b0",
+   "title": "The Distant Atlas",
+   "author": "Ravi Lindqvist",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 232,
+   "status": "reading",
+   "manga": false,
+   "rating": 3,
+   "page": 25,
+   "percent": 10.775862068965516,
+   "highlights": [
+    "We are all of us lanterns, carrying a little of the dark around inside the light."
+   ],
+   "cover": "/tmp/covers/c0.png"
+  },
+  {
+   "id": "b1",
+   "title": "The Tide Feast",
+   "author": "Oskar Reyes",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 602,
+   "status": "reading",
+   "manga": false,
+   "rating": 3,
+   "page": 79,
+   "percent": 13.122923588039868,
+   "highlights": [
+    "We are all of us lanterns, carrying a little of the dark around inside the light."
+   ]
+  },
+  {
+   "id": "b2",
+   "title": "The Ember Sea",
+   "author": "Ada Kowal",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 781,
+   "status": "reading",
+   "manga": false,
+   "rating": 4,
+   "page": 152,
+   "percent": 19.46222791293214,
+   "highlights": [
+    "We are all of us lanterns, carrying a little of the dark around inside the light."
+   ]
+  },
+  {
+   "id": "b3",
+   "title": "Hungry of Houses",
+   "author": "Kenji Ito",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 340,
+   "status": "reading",
+   "manga": false,
+   "rating": 3,
+   "page": 125,
+   "percent": 36.76470588235294,
+   "highlights": [
+    "We are all of us lanterns, carrying a little of the dark around inside the light."
+   ],
+   "cover": "/tmp/covers/c3.png"
+  },
+  {
+   "id": "b4",
+   "title": "Garden of Seas",
+   "author": "Oskar Brennan",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 198,
+   "status": "read",
+   "manga": true,
+   "rating": 4
+  },
+  {
+   "id": "b5",
+   "title": "The Garden Road",
+   "author": "Tomas Brennan",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 149,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b6",
+   "title": "The Crow Saint",
+   "author": "Oskar Brennan",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 239,
+   "status": "read",
+   "manga": false,
+   "rating": 4,
+   "cover": "/tmp/covers/c6.png"
+  },
+  {
+   "id": "b7",
+   "title": "The Copper Archive",
+   "author": "Ines Marsh",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 407,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b8",
+   "title": "The Harbor City",
+   "author": "Mira Brennan",
+   "genres": [
+    "History"
+   ],
+   "pages": 552,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b9",
+   "title": "The River Hour",
+   "author": "Lena Marsh",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 726,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c9.png"
+  },
+  {
+   "id": "b10",
+   "title": "Orchard of Archives",
+   "author": "Noor Vance",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 218,
+   "status": "read",
+   "manga": true,
+   "rating": 3
+  },
+  {
+   "id": "b11",
+   "title": "Clockwork of Choirs",
+   "author": "Noor Kowal",
+   "genres": [
+    "History"
+   ],
+   "pages": 167,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b12",
+   "title": "Salt of Choirs",
+   "author": "Noor Marsh",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 403,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c12.png"
+  },
+  {
+   "id": "b13",
+   "title": "The Iron Road",
+   "author": "Sam Lindqvist",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 474,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b14",
+   "title": "The Glass Road",
+   "author": "Ada Ito",
+   "genres": [
+    "History"
+   ],
+   "pages": 459,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b15",
+   "title": "The Hungry Feast",
+   "author": "Ravi Ashford",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 217,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c15.png"
+  },
+  {
+   "id": "b16",
+   "title": "The Winter Kingdom",
+   "author": "Yuki Vance",
+   "genres": [
+    "History"
+   ],
+   "pages": 676,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b17",
+   "title": "Salt of Roads",
+   "author": "Kenji Brennan",
+   "genres": [
+    "History"
+   ],
+   "pages": 647,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b18",
+   "title": "Salt of Roads",
+   "author": "Elena Kowal",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 367,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c18.png"
+  },
+  {
+   "id": "b19",
+   "title": "Copper of Skys",
+   "author": "Ravi Moreau",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 795,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b20",
+   "title": "The Paper Sea",
+   "author": "Oskar Lindqvist",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 188,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b21",
+   "title": "Bright of Feasts",
+   "author": "Noor Sato",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 181,
+   "status": "read",
+   "manga": true,
+   "rating": 4,
+   "cover": "/tmp/covers/c21.png"
+  },
+  {
+   "id": "b22",
+   "title": "The Winter Atlas",
+   "author": "Tomas Lindqvist",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 207,
+   "status": "read",
+   "manga": true,
+   "rating": 3
+  },
+  {
+   "id": "b23",
+   "title": "The Bright Kingdom",
+   "author": "Oskar Quill",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 296,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b24",
+   "title": "The Garden Kingdom",
+   "author": "Lena Moreau",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 706,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c24.png"
+  },
+  {
+   "id": "b25",
+   "title": "Lost of Choirs",
+   "author": "Tomas Okafor",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 321,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b26",
+   "title": "The Clockwork Feast",
+   "author": "Sam Moreau",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 179,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b27",
+   "title": "The Garden Letters",
+   "author": "Sam Haddad",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 259,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c27.png"
+  },
+  {
+   "id": "b28",
+   "title": "The Tide Hour",
+   "author": "Tomas Quill",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 774,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b29",
+   "title": "The River Kingdom",
+   "author": "Ines Haddad",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 763,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b30",
+   "title": "Harbor of Seas",
+   "author": "Iris Lindqvist",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 775,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c30.png"
+  },
+  {
+   "id": "b31",
+   "title": "The Lantern Library",
+   "author": "Ada Lindqvist",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 198,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b32",
+   "title": "Bright of Choirs",
+   "author": "Mira Marsh",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 344,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b33",
+   "title": "The Clockwork Choir",
+   "author": "Noor Tanaka",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 205,
+   "status": "read",
+   "manga": true,
+   "rating": 4,
+   "cover": "/tmp/covers/c33.png"
+  },
+  {
+   "id": "b34",
+   "title": "The Hungry Letters",
+   "author": "Ravi Vance",
+   "genres": [
+    "History"
+   ],
+   "pages": 568,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b35",
+   "title": "The Garden Map",
+   "author": "Ada Okafor",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 633,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b36",
+   "title": "The Garden Archive",
+   "author": "Yuki Tanaka",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 753,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c36.png"
+  },
+  {
+   "id": "b37",
+   "title": "Hollow of Maps",
+   "author": "Sam Lindqvist",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 751,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b38",
+   "title": "River of Librarys",
+   "author": "Iris Marsh",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 759,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b39",
+   "title": "The Garden Library",
+   "author": "Oskar Kowal",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 427,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c39.png"
+  },
+  {
+   "id": "b40",
+   "title": "The Harbor Road",
+   "author": "Elena Moreau",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 662,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b41",
+   "title": "The Ember Sea",
+   "author": "Kenji Reyes",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 278,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b42",
+   "title": "The Harbor Sky",
+   "author": "Kenji Brennan",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 739,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c42.png"
+  },
+  {
+   "id": "b43",
+   "title": "Clockwork of Choirs",
+   "author": "Yuki Haddad",
+   "genres": [
+    "History"
+   ],
+   "pages": 415,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b44",
+   "title": "The Paper House",
+   "author": "Elena Marsh",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 338,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b45",
+   "title": "The Winter Library",
+   "author": "Noor Vance",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 187,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c45.png"
+  },
+  {
+   "id": "b46",
+   "title": "The Moth Hour",
+   "author": "Noor Sato",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 233,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b47",
+   "title": "The Orchard Engine",
+   "author": "Lena Quill",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 167,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b48",
+   "title": "The Hollow Mirror",
+   "author": "Ravi Sato",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 497,
+   "status": "read",
+   "manga": false,
+   "rating": 4,
+   "cover": "/tmp/covers/c48.png"
+  },
+  {
+   "id": "b49",
+   "title": "Glass of Hours",
+   "author": "Iris Tanaka",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 620,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b50",
+   "title": "The Harbor Saint",
+   "author": "Kenji Haddad",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 694,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b51",
+   "title": "Hollow of Choirs",
+   "author": "Ines Sato",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 628,
+   "status": "read",
+   "manga": false,
+   "rating": 4,
+   "cover": "/tmp/covers/c51.png"
+  },
+  {
+   "id": "b52",
+   "title": "The Clockwork Sea",
+   "author": "Noor Brennan",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 307,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b53",
+   "title": "The Lantern Engine",
+   "author": "Iris Moreau",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 365,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b54",
+   "title": "The Crow Sky",
+   "author": "Yuki Reyes",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 731,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c54.png"
+  },
+  {
+   "id": "b55",
+   "title": "Crow of Citys",
+   "author": "Ines Moreau",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 795,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b56",
+   "title": "The Silent Atlas",
+   "author": "Sam Brennan",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 480,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b57",
+   "title": "Hungry of Machines",
+   "author": "Kenji Ashford",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 332,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c57.png"
+  },
+  {
+   "id": "b58",
+   "title": "Garden of Houses",
+   "author": "Sam Sato",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 334,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b59",
+   "title": "The Copper Road",
+   "author": "Tomas Sato",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 172,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b60",
+   "title": "Ash of Engines",
+   "author": "Tomas Lindqvist",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 764,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c60.png"
+  },
+  {
+   "id": "b61",
+   "title": "The Iron Witch",
+   "author": "Ravi Sato",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 609,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b62",
+   "title": "The Tide Witch",
+   "author": "Sam Ito",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 216,
+   "status": "read",
+   "manga": true,
+   "rating": 5
+  },
+  {
+   "id": "b63",
+   "title": "Clockwork of Witchs",
+   "author": "Sam Marsh",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 174,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c63.png"
+  },
+  {
+   "id": "b64",
+   "title": "The Bright Map",
+   "author": "Ada Ito",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 426,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b65",
+   "title": "Glass of Hours",
+   "author": "Ines Haddad",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 651,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b66",
+   "title": "The Tide Sky",
+   "author": "Noor Kowal",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 214,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c66.png"
+  },
+  {
+   "id": "b67",
+   "title": "The Crow Sky",
+   "author": "Elena Ito",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 212,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b68",
+   "title": "The Distant Engine",
+   "author": "Sam Moreau",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 442,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b69",
+   "title": "Orchard of Skys",
+   "author": "Noor Kowal",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 676,
+   "status": "read",
+   "manga": false,
+   "rating": 4,
+   "cover": "/tmp/covers/c69.png"
+  },
+  {
+   "id": "b70",
+   "title": "The Garden Kingdom",
+   "author": "Kenji Tanaka",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 547,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b71",
+   "title": "Hollow of Seas",
+   "author": "Yuki Ashford",
+   "genres": [
+    "History"
+   ],
+   "pages": 202,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b72",
+   "title": "The Crow Saint",
+   "author": "Mira Tanaka",
+   "genres": [
+    "History"
+   ],
+   "pages": 660,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c72.png"
+  },
+  {
+   "id": "b73",
+   "title": "Salt of Librarys",
+   "author": "Tomas Ashford",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 208,
+   "status": "read",
+   "manga": true,
+   "rating": 3
+  },
+  {
+   "id": "b74",
+   "title": "Distant of Witchs",
+   "author": "Elena Lindqvist",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 764,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b75",
+   "title": "Harbor of Seas",
+   "author": "Ada Lindqvist",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 281,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c75.png"
+  },
+  {
+   "id": "b76",
+   "title": "The Ash Engine",
+   "author": "Ravi Ashford",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 642,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b77",
+   "title": "The Bright City",
+   "author": "Kenji Reyes",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 732,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b78",
+   "title": "The Ember Sky",
+   "author": "Kenji Reyes",
+   "genres": [
+    "History"
+   ],
+   "pages": 361,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c78.png"
+  },
+  {
+   "id": "b79",
+   "title": "The Ash Debt",
+   "author": "Noor Marsh",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 543,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b80",
+   "title": "The Ash Engine",
+   "author": "Ravi Sato",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 421,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b81",
+   "title": "Silent of Witchs",
+   "author": "Theo Kowal",
+   "genres": [
+    "History"
+   ],
+   "pages": 366,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c81.png"
+  },
+  {
+   "id": "b82",
+   "title": "The Hollow Engine",
+   "author": "Lena Tanaka",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 806,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b83",
+   "title": "The Glass House",
+   "author": "Ines Marsh",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 199,
+   "status": "read",
+   "manga": true,
+   "rating": 4
+  },
+  {
+   "id": "b84",
+   "title": "The Iron Debt",
+   "author": "Mira Marsh",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 250,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c84.png"
+  },
+  {
+   "id": "b85",
+   "title": "Garden of Feasts",
+   "author": "Ines Moreau",
+   "genres": [
+    "History"
+   ],
+   "pages": 436,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b86",
+   "title": "The Lantern Archive",
+   "author": "Ines Okafor",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 286,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b87",
+   "title": "Paper of Skys",
+   "author": "Mira Lindqvist",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 415,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c87.png"
+  },
+  {
+   "id": "b88",
+   "title": "The Distant Archive",
+   "author": "Iris Haddad",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 417,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b89",
+   "title": "The Salt Library",
+   "author": "Iris Okafor",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 490,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b90",
+   "title": "Copper of Engines",
+   "author": "Kenji Reyes",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 686,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c90.png"
+  },
+  {
+   "id": "b91",
+   "title": "Bright of Saints",
+   "author": "Iris Ashford",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 197,
+   "status": "read",
+   "manga": true,
+   "rating": 5
+  },
+  {
+   "id": "b92",
+   "title": "Garden of Feasts",
+   "author": "Ravi Ashford",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 567,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b93",
+   "title": "Bright of Roads",
+   "author": "Mira Moreau",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 202,
+   "status": "read",
+   "manga": true,
+   "rating": 3,
+   "cover": "/tmp/covers/c93.png"
+  },
+  {
+   "id": "b94",
+   "title": "Clockwork of Mirrors",
+   "author": "Lena Okafor",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 195,
+   "status": "read",
+   "manga": true,
+   "rating": 3
+  },
+  {
+   "id": "b95",
+   "title": "The Lantern Letters",
+   "author": "Ravi Ashford",
+   "genres": [
+    "History"
+   ],
+   "pages": 204,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b96",
+   "title": "The Lantern Feast",
+   "author": "Ada Ito",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 736,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c96.png"
+  },
+  {
+   "id": "b97",
+   "title": "The River Library",
+   "author": "Iris Ito",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 294,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b98",
+   "title": "The Crow Road",
+   "author": "Elena Ashford",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 745,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b99",
+   "title": "The Lantern House",
+   "author": "Oskar Tanaka",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 196,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c99.png"
+  },
+  {
+   "id": "b100",
+   "title": "The Garden Mirror",
+   "author": "Sam Kowal",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 284,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b101",
+   "title": "The Silent Sea",
+   "author": "Tomas Ito",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 207,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b102",
+   "title": "Lost of Letterss",
+   "author": "Mira Tanaka",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 520,
+   "status": "read",
+   "manga": false,
+   "rating": 4,
+   "cover": "/tmp/covers/c102.png"
+  },
+  {
+   "id": "b103",
+   "title": "The Lost Saint",
+   "author": "Yuki Okafor",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 406,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b104",
+   "title": "Hungry of Houses",
+   "author": "Mira Brennan",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 772,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b105",
+   "title": "Bright of Maps",
+   "author": "Oskar Sato",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 235,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c105.png"
+  },
+  {
+   "id": "b106",
+   "title": "Winter of Letterss",
+   "author": "Noor Kowal",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 470,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b107",
+   "title": "Garden of Citys",
+   "author": "Iris Vance",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 590,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b108",
+   "title": "The Bright House",
+   "author": "Tomas Lindqvist",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 272,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c108.png"
+  },
+  {
+   "id": "b109",
+   "title": "The Tide Machine",
+   "author": "Iris Lindqvist",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 810,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b110",
+   "title": "Glass of Houses",
+   "author": "Iris Ashford",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 140,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b111",
+   "title": "The Distant Archive",
+   "author": "Oskar Vance",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 340,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c111.png"
+  },
+  {
+   "id": "b112",
+   "title": "Paper of Hours",
+   "author": "Tomas Tanaka",
+   "genres": [
+    "History"
+   ],
+   "pages": 420,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b113",
+   "title": "Lost of Archives",
+   "author": "Ines Ito",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 603,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b114",
+   "title": "The Crow Choir",
+   "author": "Ravi Marsh",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 595,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c114.png"
+  },
+  {
+   "id": "b115",
+   "title": "The Orchard Feast",
+   "author": "Sam Quill",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 364,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b116",
+   "title": "The Distant Archive",
+   "author": "Kenji Brennan",
+   "genres": [
+    "Literary Fiction"
+   ],
+   "pages": 187,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b117",
+   "title": "The Hollow Saint",
+   "author": "Oskar Brennan",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 415,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c117.png"
+  },
+  {
+   "id": "b118",
+   "title": "The Glass City",
+   "author": "Oskar Haddad",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 505,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b119",
+   "title": "The Distant Feast",
+   "author": "Ada Haddad",
+   "genres": [
+    "Fantasy"
+   ],
+   "pages": 500,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b120",
+   "title": "Harbor of Roads",
+   "author": "Noor Vance",
+   "genres": [
+    "Mystery"
+   ],
+   "pages": 244,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c120.png"
+  },
+  {
+   "id": "b121",
+   "title": "Velvet of Kingdoms",
+   "author": "Noor Haddad",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 798,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b122",
+   "title": "The Iron Sea",
+   "author": "Ada Moreau",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 181,
+   "status": "read",
+   "manga": true,
+   "rating": 5
+  },
+  {
+   "id": "b123",
+   "title": "The Glass Witch",
+   "author": "Oskar Lindqvist",
+   "genres": [
+    "Philosophy"
+   ],
+   "pages": 475,
+   "status": "read",
+   "manga": false,
+   "rating": 3,
+   "cover": "/tmp/covers/c123.png"
+  },
+  {
+   "id": "b124",
+   "title": "The Silent Archive",
+   "author": "Iris Quill",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 543,
+   "status": "read",
+   "manga": false,
+   "rating": 5
+  },
+  {
+   "id": "b125",
+   "title": "The Ash Debt",
+   "author": "Mira Ashford",
+   "genres": [
+    "Science Fiction"
+   ],
+   "pages": 499,
+   "status": "read",
+   "manga": false,
+   "rating": 4
+  },
+  {
+   "id": "b126",
+   "title": "The Iron Hour",
+   "author": "Noor Moreau",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 195,
+   "status": "read",
+   "manga": true,
+   "rating": 5,
+   "cover": "/tmp/covers/c126.png"
+  },
+  {
+   "id": "b127",
+   "title": "Winter of Letterss",
+   "author": "Mira Haddad",
+   "genres": [
+    "Horror"
+   ],
+   "pages": 633,
+   "status": "read",
+   "manga": false,
+   "rating": 3
+  },
+  {
+   "id": "b128",
+   "title": "The Distant Library",
+   "author": "Elena Ito",
+   "genres": [
+    "Manga"
+   ],
+   "pages": 195,
+   "status": "read",
+   "manga": true,
+   "rating": 3
+  },
+  {
+   "id": "b129",
+   "title": "The Bright Saint",
+   "author": "Tomas Marsh",
+   "genres": [
+    "Romance"
+   ],
+   "pages": 678,
+   "status": "read",
+   "manga": false,
+   "rating": 5,
+   "cover": "/tmp/covers/c129.png"
+  }
+ ],
+ "goal": 30,
+ "streak": 5
+}

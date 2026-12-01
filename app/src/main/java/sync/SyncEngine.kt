@@ -13,6 +13,7 @@ import io.github.prithirajn.readync.data.Visibility
 import io.github.prithirajn.readync.net.AuthException
 import io.github.prithirajn.readync.net.BusyException
 import io.github.prithirajn.readync.net.NetworkException
+import io.github.prithirajn.readync.net.Http
 import io.github.prithirajn.readync.net.ServiceException
 import io.github.prithirajn.readync.net.SkipException
 import io.github.prithirajn.readync.net.ReviewTextNotTaken
@@ -55,6 +56,14 @@ class SyncEngine(private val store: Store) {
             // Only while it's still where the book is here (not an older place).
             if (kotlin.math.abs(p.percentage - b.percentage) > 0.02) return@lookup null
             place to p.percentage
+        }
+        // A highlight's words as KOReader places, from the very file the device has (for Kavita's
+        // annotations): only from the same file, since another edition's places would point elsewhere.
+        io.github.prithirajn.readync.trackers.HighlightPlaces.lookup = lookup@{ document, clip ->
+            val (book, same) = koEpub(store.snapshot, document) ?: return@lookup null
+            if (!same) return@lookup null
+            val place = io.github.prithirajn.readync.source.EpubText.find(book, clip.text, clip.spine) ?: return@lookup null
+            book.chapter(place.spine)?.koreaderRange(place.start, place.end)
         }
     }
 
@@ -120,7 +129,24 @@ class SyncEngine(private val store: Store) {
     /** How long each part of this sync took (part -> millis), for the line in the activity log. */
     private val timings = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /**
+     * For a background job: true once Android has ended its time (or [deadlineAt] has passed). The
+     * part running then finishes, and the rest waits for the next sync, so nothing carries on in a
+     * background app (Android closes one that keeps using the CPU: "excessive CPU", 28 Nov).
+     */
+    @Volatile var stopCheck: () -> Boolean = { false }
+    @Volatile var deadlineAt: Long = Long.MAX_VALUE
+
+    /** Thrown between parts when the job's time is up. */
+    class Stopped(why: String = "the background time ran out; the rest waits for the next sync") : Exception(why)
+
+    private fun timeUp() = stopCheck() || System.currentTimeMillis() > deadlineAt || netTooSlow()
+
+    /** Several requests in a row ran out of time: the connection is too slow for the rest of this sync. */
+    private fun netTooSlow() = Http.timeoutsInARow.get() >= SLOW_NET_TIMEOUTS
+
     private fun <T> timed(part: String, block: () -> T): T {
+        if (timeUp()) throw if (netTooSlow()) Stopped("the connection is too slow right now; the rest waits for the next sync") else Stopped()
         val t0 = System.nanoTime()
         try { return block() } finally { timings.merge(part, (System.nanoTime() - t0) / 1_000_000, Long::plus) }
     }
@@ -171,8 +197,10 @@ class SyncEngine(private val store: Store) {
             val start = System.currentTimeMillis()
             val took = LinkedHashMap<String, Long>()
             val skipped = ArrayList<String>()
+            // Run on its own (not straight after a sync, which keeps what it found about the connection).
+            if (timings.isEmpty()) Http.timeoutsInARow.set(0)
             fun extra(name: String, block: () -> Unit) {
-                if (System.currentTimeMillis() - start > EXTRAS_BUDGET_MS) { skipped += name; return }
+                if (System.currentTimeMillis() - start > EXTRAS_BUDGET_MS || timeUp()) { skipped += name; return }
                 val t0 = System.currentTimeMillis()
                 runCatching { block() }
                 took[name] = System.currentTimeMillis() - t0
@@ -180,6 +208,8 @@ class SyncEngine(private val store: Store) {
             extra("Ratings") { pullRatings() }
             // Your CrossPoint books' reading days, as far back as the server has them.
             extra("CrossPoint days") { crossPointDays() }
+            // When you read, from the sessions your device measures (every six hours).
+            extra("Reading sessions") { pullReadingSessions() }
             // Highlights out to Readwise, Notion and Obsidian, where set up.
             extra("Exports") { Exports.run(store) }
             extra("Stories from books") { storiesFromEpubs() }
@@ -214,6 +244,7 @@ class SyncEngine(private val store: Store) {
     fun runThen(onDone: ((Result) -> Unit)?, extras: Boolean = true): Result {
         if (!lock.tryLock()) return Result(if (store.snapshot.running) "A sync is already running" else "Still finishing the last sync's extras; try again in a moment")
         try {
+            Http.timeoutsInARow.set(0)
             timings.clear()
             Primary.startSync()
             val startedAt = System.nanoTime()
@@ -268,6 +299,8 @@ class SyncEngine(private val store: Store) {
                 step("Tracker shelves")
                 // Books from trackers (Seekquel's…): each from the tracker it came from.
                 timed("Tracker shelves") { Primary.within(Primary.BY_ORIGIN) { pullSources() } }
+                // Highlights on books read only in a reading app (Readest).
+                timed("Reading app highlights") { runCatching { pullOwnHighlights() } }
                 // Further along where you also read or listen (Audiobookshelf, Jellyfin, Spotify…).
                 timed("Reading apps") { runCatching { pullPositions() } }
                 // Main sources that changed hands, for the log.
@@ -279,6 +312,7 @@ class SyncEngine(private val store: Store) {
                 runCatching { Handoff.find(store) }
                 timed("Back to CrossPoint") { runCatching { pushToCrossPoint() }; runCatching { pushKoToCrossPoint() } }
                 if (store.snapshot.account != null) timed("Bookmarks") { runCatching { pullCpBookmarks() } }
+                if (store.snapshot.account != null) timed("Bookmarks elsewhere") { runCatching { syncTrackerBookmarks() }.onFailure { if (it is AuthException) throw it } }
                 if (store.snapshot.cpToKo) timed("To KOReader") { runCatching { pushCrossPointToKo() } }
                 if (store.snapshot.koSsh?.enabled == true) timed("To KOReader over Wi-Fi") { runCatching { pushToKoSsh() } }
                 timed("Highlights") { refreshClips() }
@@ -330,6 +364,10 @@ class SyncEngine(private val store: Store) {
                 if (extras) timed("Extras") { runExtras() }
                 runCatching { store.log(null, timingLine(mainMs) + timings["Extras"]?.takeIf { it >= 1000 }?.let { " (then extras ${Math.round(it / 1000.0)}s)" }.orEmpty()) }
                 main
+            } catch (e: Stopped) {
+                // Not a failure: the background job's time was up mid-way.
+                store.log(null, "Sync stopped part way: ${e.message}")
+                Result("Stopped part way; the rest goes next sync")
             } catch (e: AuthException) {
                 store.log(null, e.message ?: "crosspoint-sync sign-in failed", error = true)
                 Result(e.message ?: "crosspoint-sync sign-in failed", failed = true)
@@ -905,7 +943,7 @@ class SyncEngine(private val store: Store) {
         if (denied == theirs) return null
         if (sendingThere || link?.lastPercent == theirs) return null
         // Libby books carry Libby's own position: no tracker's position is offered over it.
-        if (b.origin == "libby" || b.document.startsWith("libby:") || b.origin == "audible" || b.document.startsWith("audible:") || b.origin == "hoopla" || b.document.startsWith("hoopla:") || b.origin == "everand" || b.document.startsWith("everand:") || b.origin == "mihon" || b.origin == "anilist" || b.origin == "logged") return null
+        if (b.origin == "libby" || b.document.startsWith("libby:") || b.origin == "audible" || b.document.startsWith("audible:") || b.origin == "hoopla" || b.document.startsWith("hoopla:") || b.origin == "everand" || b.document.startsWith("everand:") || b.origin == "mihon" || b.origin == "anilist" || b.origin == "myanimelist" || b.origin == "logged") return null
         val isKindle = b.origin == "kindle" || b.document.startsWith("kindle:") ||
             (store.snapshot.kindle != null && b.aliases.any { it.startsWith("kindle:") })
         if (isKindle) return null
@@ -916,11 +954,41 @@ class SyncEngine(private val store: Store) {
     }
 
     /** The book here that a library entry is: brought in from it, sent to it, or the same title. */
+    /** Words that say little about which book it is. */
+    private val weakWords = setOf("the", "and", "vol", "volume", "book", "part", "for", "with", "from", "into", "der", "die", "das", "les", "una", "los")
+
+    private fun titleWords(t: String): Set<String> =
+        Matcher.normalizeText(t).split(' ').filter { it.length >= 3 && it !in weakWords }.toSet()
+
+    /** Books by the words of their titles, made once for a set of books. */
+    @Volatile private var titleIndex: Pair<Map<String, Book>, Map<String, List<Book>>>? = null
+
+    /** The books that could be [title]: ones sharing a telling word with it (all of them, for a title with none). */
+    private fun titleCandidates(s: Snapshot, title: String): Collection<Book> {
+        val idx = titleIndex?.takeIf { it.first === s.books }?.second ?: run {
+            val m = HashMap<String, MutableList<Book>>()
+            for (b in s.books.values) {
+                val t = b.title ?: continue
+                for (w in titleWords(t)) m.getOrPut(w) { ArrayList() }.add(b)
+            }
+            titleIndex = s.books to m
+            m
+        }
+        val words = titleWords(title)
+        if (words.isEmpty()) return s.books.values
+        val out = LinkedHashMap<String, Book>()
+        for (w in words) idx[w]?.forEach { out[it.document] = it }
+        return out.values
+    }
+
     private fun ratedDocument(s: Snapshot, source: Tracker, item: LibraryBook): String? {
         importedDocument(source.id, item.id).takeIf { it in s.books }?.let { return it }
         s.links.values.firstOrNull { it.service == source.id && it.libraryKeys.any { k -> k in item.keys } && it.document in s.books }
             ?.let { return it.document }
-        val same = s.books.values.filter { b ->
+        // Only books sharing a word of the title are scored (a match needs most of the title the
+        // same): scoring every book for every Seekquel book took minutes of CPU (Ratings 177 s, 28 Nov).
+        val pool = titleCandidates(s, item.title)
+        val same = pool.filter { b ->
             b.title != null && b.origin != source.id &&
                 (Matcher.sameBook(item.title, item.author, b.title, b.author) ||
                     Matcher.score(item.title, item.author, RemoteBook(b.document, b.title, b.author)) >= SAME_BOOK)
@@ -933,7 +1001,31 @@ class SyncEngine(private val store: Store) {
      * imports), so they show and go to your trackers like any other. Ones Readync itself put there,
      * and passages already here from another reader, are left out.
      */
-    private fun pullHighlights(t: Tracker, session: Session, links: List<Link>) {
+    /** Highlights made in a service that keeps no place: the books you've read lately that are matched there. */
+    private fun pullHighlightsOnly(t: Tracker) {
+        val svc = store.snapshot.service(t.id)
+        if (!svc.linked || !svc.enabled || svc.needsReauth || resting(t.id)) return
+        if (timeUp()) return
+        val s0 = store.snapshot
+        val links = s0.links.values
+            .filter { it.service == t.id && it.externalId != null && it.confirmed && it.source != LinkSource.NONE }
+            .filter { l -> s0.books[l.document]?.let { !it.held && it.origin != t.id } == true }
+            .sortedByDescending { s0.books[it.document]?.timestamp ?: 0L }
+            .take(POSITIONS_PER_SYNC)
+        if (links.isEmpty()) return
+        val session = Session(svc.credential)
+        try {
+            pullHighlights(t, session, links)
+        } catch (e: AuthException) {
+            store.updateService(t.id) { it.copy(needsReauth = true, lastError = e.message) }
+            store.log(t.id, e.message ?: "Sign in again", error = true)
+        } catch (e: Exception) {
+            if (e is NetworkException) return
+        }
+        if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+    }
+
+    private fun pullHighlights(t: Tracker, session: Session, links: List<Link>): Int {
         var added = 0
         for (link in links) {
             val got = t.highlights(session, link)
@@ -958,6 +1050,41 @@ class SyncEngine(private val store: Store) {
             }
         }
         if (added > 0) store.log(t.id, "$added highlight${if (added == 1) "" else "s"} from ${t.name}")
+        return added
+    }
+
+    /**
+     * Highlights and notes on books brought in from a reading app's own library (Readest, Google Books): the
+     * app is their source, so they come in like the app's other highlights and go on to your
+     * trackers. The most recently read first, a few per sync.
+     */
+    private fun pullOwnHighlights() {
+        for (t in Trackers.all) {
+            if (!t.readsLibrary || !t.bringsHighlights || !t.highlightsForOwnBooks) continue
+            val svc = store.snapshot.service(t.id)
+            if (!svc.linked || !svc.enabled || svc.needsReauth || !svc.importReading || resting(t.id)) continue
+            if (timeUp()) return
+            val s0 = store.snapshot
+            val links = s0.books.values.filter { it.origin == t.id && it.document.startsWith("${t.id}:") }
+                .sortedByDescending { it.timestamp }.take(POSITIONS_PER_SYNC)
+                .map { b -> Link(t.id, b.document, b.document.removePrefix("${t.id}:"), title = b.title, author = b.author) }
+            if (links.isEmpty()) continue
+            val session = Session(svc.credential)
+            try {
+                val n = pullHighlights(t, session, links)
+                // Added to the source's "what came in" line.
+                store.update { st ->
+                    val o = st.extras[summaryKey(t.id)]?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: org.json.JSONObject()
+                    st.copy(extras = st.extras + (summaryKey(t.id) to o.put("hl", o.optInt("hl") + n).put("hlAt", System.currentTimeMillis()).toString()))
+                }
+            } catch (e: AuthException) {
+                store.updateService(t.id) { it.copy(needsReauth = true, lastError = e.message) }
+                store.log(t.id, e.message ?: "Sign in again", error = true)
+            } catch (e: Exception) {
+                if (e !is NetworkException) store.log(t.id, "Couldn't read your ${t.name} highlights (${e.message})", error = true)
+            }
+            if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+        }
     }
 
     /**
@@ -968,7 +1095,12 @@ class SyncEngine(private val store: Store) {
      */
     private fun pullPositions() {
         for (t in Trackers.all) {
-            if (!t.bringsPositions) continue
+            if (!t.bringsPositions) {
+                // Highlights come back from these too, though they don't say where you are (Literal,
+                // BookWyrm, Google Books): was only done alongside places, so theirs never came.
+                if (t.bringsHighlights) pullHighlightsOnly(t)
+                continue
+            }
             val svc = store.snapshot.service(t.id)
             if (!svc.linked || !svc.enabled || svc.needsReauth) continue
             if (resting(t.id)) continue
@@ -1086,6 +1218,7 @@ class SyncEngine(private val store: Store) {
     /** Merges [items] from [source] into the book list and queues what changed for the other trackers. */
     internal fun importLibrary(source: Tracker, items: List<LibraryBook>, bridgeOnly: Boolean = false) {
         val now = System.currentTimeMillis()
+        var handed = 0
         var added = 0
         var changedCount = 0
         var history = 0
@@ -1098,12 +1231,24 @@ class SyncEngine(private val store: Store) {
             val onCrossPoint = s.books.values.filter { (it.origin == null || it.origin == ManualBooks.ORIGIN) && it.title != null }
                 .map { RemoteBook(it.document, it.title!!, it.author) }
             val sentKeys = s.links.values.filter { it.service == source.id }.flatMap { it.libraryKeys }.toSet()
+            val linkedHere = s.links.values.filter { l ->
+                l.service == source.id && l.externalId != null && l.source != LinkSource.NONE &&
+                    s.books[l.document]?.let { it.origin == null || it.origin == ManualBooks.ORIGIN } == true
+            }.associate { it.externalId!! to it.document }
+            // The ids this source gave the copies sent there, each to its book.
+            val sentKeysTo = HashMap<String, String>()
+            for (l in s.links.values) if (l.service == source.id) for (k in l.libraryKeys) sentKeysTo[k] = l.document
+            // App copies handed over to the CrossPoint book they turned out to be: old document -> new.
+            val handedOver = HashMap<String, String>()
             val removed = HashMap(s.removedBooks)
             // This source's own books by title, to catch it listing one book twice ("Volume 1" and "Vol. 1").
             val ownByKey = HashMap<String, MutableList<String>>()
             for (b in s.books.values) if (b.origin == source.id && b.title != null) ownByKey.getOrPut(Matcher.bookKey(b.title)) { ArrayList() } += b.document
             fun sentElsewhere(d: String) = links.values.any { it.document == d && it.service != source.id && it.externalId != null }
+            // Books you left out when it was first brought in (the preview): not brought in.
+            val leftOut = s.extras[skipKey(source.id)]?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
             for (item in items) {
+                if (item.id in leftOut) continue
                 val doc = importedDocument(source.id, item.id)
                 val old = books[doc]
                 val remPct = removed[doc]
@@ -1157,15 +1302,40 @@ class SyncEngine(private val store: Store) {
                     continue
                 }
                 if (bridgeOnly) continue
-                val alreadyHere = item.keys.any { it in sentKeys } || onCrossPoint.any {
-                    Matcher.score(item.title, item.author, it) >= SAME_BOOK ||
-                        Matcher.sameBook(item.title, item.author, it.title, it.author)
-                }
-                if (alreadyHere) {
+                // Readest knows a file by the same hash CrossPoint does: that book is already here.
+                // And a CrossPoint book already linked to this very item there (by you or by a match),
+                // however differently the app spells its title.
+                // The CrossPoint book this item already is, if any: linked to it, the same file (Readest
+                // knows a file by the same hash CrossPoint does), an id it gave a copy sent there, or the
+                // same title and author.
+                val hereAs: String? = linkedHere[item.id]
+                    ?: item.keys.firstNotNullOfOrNull { k -> k.removePrefix("hash:").takeIf { k.startsWith("hash:") && s.books[it]?.let { b -> b.origin == null || b.origin == ManualBooks.ORIGIN } == true } }
+                    ?: item.keys.firstNotNullOfOrNull { sentKeysTo[it] }
+                    ?: onCrossPoint.firstOrNull { Matcher.score(item.title, item.author, it) >= SAME_BOOK || Matcher.sameBook(item.title, item.author, it.title, it.author) }?.id
+                if (hereAs != null) {
                     if (old != null) {
+                        // Read in the app first, now on CrossPoint too: the CrossPoint book takes over, keeping
+                        // what the app's copy had gathered — its confirmed matches on other trackers, its
+                        // highlights (moved below) and any dates or rating the CrossPoint book lacks.
                         books.remove(doc)
                         pending.keys.removeAll { it.endsWith("|$doc") }
+                        val mine = links.values.filter { it.document == doc }
                         links.keys.removeAll { it.endsWith("|$doc") }
+                        for (l in mine) {
+                            if (l.service == source.id || l.externalId == null || l.source == LinkSource.NONE) continue
+                            val k = Link.key(l.service, hereAs)
+                            val have = links[k]
+                            if (have == null || (have.externalId == null && have.source != LinkSource.NONE)) links[k] = l.copy(document = hereAs)
+                        }
+                        books[hereAs]?.let { t ->
+                            books[hereAs] = t.copy(
+                                startedAt = t.startedAt ?: old.startedAt,
+                                finishedAt = t.finishedAt ?: old.finishedAt,
+                                rating = t.rating ?: old.rating,
+                                review = t.review ?: old.review,
+                            )
+                        }
+                        handedOver[doc] = hereAs
                     }
                     continue
                 }
@@ -1259,8 +1429,19 @@ class SyncEngine(private val store: Store) {
                     }
                 }
             }
-            s.copy(books = books, pending = pending, links = links, removedBooks = removed)
+            // Highlights and reading days gathered on a handed-over copy go with the book.
+            val clips = if (handedOver.isEmpty()) s.historyClips else s.historyClips.map { c -> handedOver[c.document]?.let { c.copy(document = it) } ?: c }
+            val days = if (handedOver.isEmpty()) s.readingDays else HashMap(s.readingDays).also { d ->
+                for ((from, to) in handedOver) d.remove(from)?.let { moved -> d[to] = moved + (d[to] ?: emptyMap()) }
+            }
+            if (handedOver.isNotEmpty()) handed = handedOver.size
+            // What this check brought: shown on the source's page.
+            val summary = org.json.JSONObject().put("at", now).put("listed", items.size).put("added", added + history).put("moved", changedCount)
+                .put("left", leftOut.size).put("hl", s.extras[summaryKey(source.id)]?.let { runCatching { org.json.JSONObject(it).optInt("hl") }.getOrNull() } ?: 0)
+            s.copy(books = books, pending = pending, links = links, removedBooks = removed, historyClips = clips, readingDays = days,
+                extras = if (bridgeOnly) s.extras else s.extras + (summaryKey(source.id) to summary.toString()))
         }
+        if (handed > 0) store.log(source.id, "$handed book${if (handed == 1) "" else "s"} read in ${source.name} ${if (handed == 1) "is" else "are"} now on CrossPoint too: carried on there, with ${if (handed == 1) "its" else "their"} matches and highlights")
         if (added > 0) store.log(source.id, "Brought in $added book${if (added == 1) "" else "s"} you're reading on ${source.name}")
         if (history > 0) store.log(source.id, "Brought in $history book${if (history == 1) "" else "s"} from your ${source.name} history; open one and tap Send to my trackers to sync it")
         if (changedCount > 0) store.log(source.id, "$changedCount book${if (changedCount == 1) "" else "s"} changed on ${source.name}")
@@ -1294,6 +1475,17 @@ class SyncEngine(private val store: Store) {
      * streak, the reading-days grid, the week and Wrapped. Days from elsewhere (KOReader, Seekquel,
      * by hand) stay as they are. Every few hours, a few requests of 50 books each.
      */
+    private fun pullReadingSessions() {
+        val account = store.snapshot.account ?: return
+        if (!ReadingSessions.due(store.snapshot.extras)) return
+        val tz = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+        val list = CrossPointClient(account).sessions(tz)
+        val summary = ReadingSessions.summarize(list)
+        store.update { s ->
+            s.copy(extras = (if (summary != null) s.extras + (ReadingSessions.KEY to ReadingSessions.toJson(summary)) else s.extras - ReadingSessions.KEY) + ReadingSessions.stamp())
+        }
+    }
+
     private fun crossPointDays(force: Boolean = false) {
         val account = store.snapshot.account ?: return
         val now = System.currentTimeMillis() / 1000
@@ -1455,8 +1647,17 @@ class SyncEngine(private val store: Store) {
     }
 
     /** The EPUB of [document] from KOReader's books folder on this device, opened, or null. */
+    /** Books opened this sync (a big EPUB takes a while to read, and several steps need it). */
+    private val opened = HashMap<String, Pair<io.github.prithirajn.readync.source.EpubText.Book, Boolean>?>()
+
     private fun koEpub(s: Snapshot, document: String): Pair<io.github.prithirajn.readync.source.EpubText.Book, Boolean>? {
         val found = KoPlacement.bookFor(s, document) ?: return null
+        val key = "$document|${found.path}|${s.koBooks[found.path]}"
+        synchronized(opened) { if (opened.containsKey(key)) return opened[key] }
+        return openKoEpub(s, document, found).also { r -> synchronized(opened) { if (opened.size > 6) opened.clear(); opened[key] = r } }
+    }
+
+    private fun openKoEpub(s: Snapshot, document: String, found: KoPlacement.Found): Pair<io.github.prithirajn.readync.source.EpubText.Book, Boolean>? {
         val bytes = when {
             // The copy kept for quotes.
             found.path.startsWith(KoPlacement.COPY) -> io.github.prithirajn.readync.source.BookCopies.appContext?.let { ctx ->
@@ -1958,12 +2159,110 @@ class SyncEngine(private val store: Store) {
      * Your CrossPoint bookmarks: for books read lately (and [also]), what changed since they were
      * last read, kept by book. A new one becomes a highlight of its page when that's switched on.
      */
+    /**
+     * Page bookmarks with services that keep them (Kavita): your CrossPoint bookmarks go there, and
+     * ones made there come to CrossPoint (and so to the device and KOReader), each once. One isn't
+     * added where the other side has a bookmark within a short way of it (the same page).
+     */
+    internal fun syncTrackerBookmarks() {
+        val account = store.snapshot.account ?: return
+        val client = CrossPointClient(account)
+        for (t in Trackers.all) {
+            if (!t.syncsBookmarks) continue
+            val svc = store.snapshot.service(t.id)
+            if (!svc.linked || !svc.enabled || svc.needsReauth || resting(t.id)) continue
+            val session = Session(svc.credential)
+            val s0 = store.snapshot
+            val links = s0.links.values
+                .filter { it.service == t.id && it.externalId != null && it.confirmed && it.source != LinkSource.NONE }
+                .filter { l -> s0.books[l.document]?.let { it.origin == null && !it.held } == true }
+                .sortedByDescending { s0.books[it.document]?.timestamp ?: 0L }
+                .take(POSITIONS_PER_SYNC)
+            var sent = 0; var came = 0; var gone = 0
+            for (link in links) {
+                if (timeUp()) return
+                val doc = link.document
+                val all = store.snapshot.cpBookmarks[doc] ?: emptyList()
+                val mine = all.filter { !it.deleted && it.xpath != null }
+                val theirs = try { t.bookmarks(session, link) } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { continue }
+                val key = "tbm:${t.id}:$doc"
+                val done = store.snapshot.extras[key].orEmpty().split('\n').filter { it.isNotBlank() }.toMutableSet()
+                fun pair(cpId: String, remoteId: String) { done += "pair:$cpId|$remoteId" }
+                // The same element (a text node, a character offset or a "[1]" aside), or both at the
+                // chapter's start: the same page near enough.
+                fun norm(x: String) = x.substringBefore("/text()").replace(Regex("""\.\d+$"""), "").replace("[1]", "")
+                fun near(a: String, b: String): Boolean {
+                    val fa = io.github.prithirajn.readync.trackers.KavitaTracker.docFragment(a)
+                    val fb = io.github.prithirajn.readync.trackers.KavitaTracker.docFragment(b)
+                    if (fa == null || fa != fb) return false
+                    return norm(a) == norm(b)
+                }
+                // Deleted on one side since they were paired: deleted on the other too (only pairs made here).
+                val dropRemote = HashSet<String>(); val dropCp = HashSet<String>()
+                for (p in done.filter { it.startsWith("pair:") }) {
+                    val cpId = p.removePrefix("pair:").substringBefore('|')
+                    val remoteId = p.substringAfter('|')
+                    val cp = all.firstOrNull { it.id == cpId }
+                    val there = theirs.any { it.id == remoteId }
+                    try {
+                        when {
+                            cp?.deleted == true && there -> { t.deleteBookmark(session, link, remoteId); dropRemote += remoteId; done -= p; gone++ }
+                            cp != null && !cp.deleted && !there -> { client.deleteBookmark(doc, cpId); dropCp += cpId; done -= p; gone++ }
+                            cp?.deleted == true || (cp == null && !there) -> done -= p
+                        }
+                    } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { }
+                }
+                val theirsNow = theirs.filter { it.id !in dropRemote }
+                val mineNow = mine.filter { it.id !in dropCp }
+                // Yours to there.
+                for (b in mineNow) {
+                    if ("cp:${b.id}" in done) continue
+                    theirsNow.firstOrNull { near(it.xpath, b.xpath!!) }?.let { done += "cp:${b.id}"; pair(b.id, it.id); continue }
+                    try {
+                        val rid = t.addBookmark(session, link, b.xpath!!, b.name ?: b.summary)
+                        done += "cp:${b.id}"; rid?.let { pair(b.id, it) }; sent++
+                    } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: SkipException) { done += "cp:${b.id}" } catch (e: Exception) { }
+                }
+                // Theirs to CrossPoint (unless they came from here).
+                for (rb in theirsNow) {
+                    if ("t:${rb.id}" in done) continue
+                    mineNow.firstOrNull { near(it.xpath!!, rb.xpath) }?.let { done += "t:${rb.id}"; pair(it.id, rb.id); continue }
+                    val spine = io.github.prithirajn.readync.trackers.KavitaTracker.docFragment(rb.xpath)
+                    val pct = runCatching {
+                        val (book, _) = koEpub(store.snapshot, doc) ?: return@runCatching null
+                        val starts = (0 until book.spine.size).map { book.chapter(it)?.length ?: 0 }.runningFold(0) { a, n -> a + n }
+                        val ch = spine?.let { book.chapter(it) }
+                        val off = ch?.offsetOf(rb.xpath) ?: 0
+                        if (spine != null && starts.last() > 0) (starts[spine] + off).toDouble() / starts.last() else null
+                    }.getOrNull() ?: store.snapshot.books[doc]?.percentage ?: 0.0
+                    try {
+                        val cpId = client.addBookmark(doc, rb.xpath, pct, (rb.title ?: "").take(45), spine)
+                        done += "t:${rb.id}"; if (cpId.isNotBlank()) pair(cpId, rb.id); came++
+                    } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { }
+                }
+                store.update { st -> st.copy(extras = st.extras + (key to done.toList().takeLast(400).joinToString("\n"))) }
+            }
+            if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+            if (sent > 0) store.log(t.id, "$sent CrossPoint bookmark${if (sent == 1) "" else "s"} added in ${t.name}")
+            if (came > 0) store.log(t.id, "$came ${t.name} bookmark${if (came == 1) "" else "s"} added to CrossPoint")
+            if (gone > 0) store.log(t.id, "$gone bookmark${if (gone == 1) "" else "s"} deleted on one side, deleted on the other too")
+        }
+    }
+
     internal fun pullCpBookmarks(also: Collection<String> = emptyList(), full: Boolean = false) {
         val s0 = store.snapshot
         val account = s0.account ?: return
         val client = CrossPointClient(account)
-        // The books read most lately, every sync (asking only for what changed, so it's cheap).
-        val recent = s0.books.values.filter { it.origin == null }.sortedByDescending { it.timestamp }.map { it.document }
+        // The books read most lately whose position moved since they were last looked at (the device
+        // sends a book's bookmarks when it syncs that book, which sends its position too), and each
+        // of them again every half a day anyway; [also] always. Was all 25 every sync: up to 50
+        // requests, minutes on a slow connection.
+        val nowMs = System.currentTimeMillis()
+        val recent = s0.books.values.filter { it.origin == null }.sortedByDescending { it.timestamp }.take(25)
+            .filter { b ->
+                s0.extras["bmSeen:${b.document}"] != b.timestamp.toString() ||
+                    nowMs - (s0.extras["bookmarksChecked:${b.document}"]?.toLongOrNull() ?: 0L) > 12 * 3_600_000L
+            }.map { it.document }
         val docs = (also.toList() + recent).distinct().take(25)
         val fresh = ArrayList<Pair<String, CrossPointClient.Bookmark>>()
         // New since "every bookmark highlights its page" was switched on (the ones before it stay bookmarks).
@@ -1971,6 +2270,7 @@ class SyncEngine(private val store: Store) {
         var got = 0
         val hex32 = Regex("[0-9a-f]{32}")
         for (doc in docs) {
+            if (timeUp() && doc !in also) break
             // The book under its own ID and the other IDs it's known by here (a copy merged into it).
             val ids = (listOf(doc) + (store.snapshot.books[doc]?.aliases ?: emptyList()).filter { hex32.matches(it) }).distinct()
             val items = ArrayList<CrossPointClient.Bookmark>()
@@ -2012,7 +2312,8 @@ class SyncEngine(private val store: Store) {
                 st.copy(
                     cpBookmarks = if (list.isEmpty()) st.cpBookmarks - doc else st.cpBookmarks + (doc to list),
                     cpBookmarksAt = st.cpBookmarksAt + cursors,
-                    extras = st.extras + ("bookmarksChecked:$doc" to System.currentTimeMillis().toString()),
+                    extras = st.extras + ("bookmarksChecked:$doc" to System.currentTimeMillis().toString()) +
+                        ("bmSeen:$doc" to (st.books[doc]?.timestamp ?: 0L).toString()),
                 )
             }
         }
@@ -2523,16 +2824,76 @@ class SyncEngine(private val store: Store) {
         if (!al.read) return null
         return try {
             val list = io.github.prithirajn.readync.source.AniList.list(al.token, al.userId)
-            store.update { it.copy(anilistOkAt = System.currentTimeMillis(), anilistError = null) }
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistOkAt = System.currentTimeMillis(), anilistError = null)) }
             list
         } catch (e: AuthException) {
-            store.update { it.copy(anilistError = "AniList signed you out; sign in again.") }
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = "AniList signed you out; sign in again.")) }
             store.log("anilist", "AniList: signed out; sign in again", error = true)
             null
         } catch (e: Exception) {
-            store.update { it.copy(anilistError = e.message ?: "Couldn't reach AniList") }
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = e.message ?: "Couldn't reach AniList")) }
             store.log("anilist", "AniList: ${e.message ?: "couldn't reach it"}", error = true)
             null
+        }
+    }
+
+    /** A MyAnimeList access token that works now (renewed with the refresh token when it's about to run out). */
+    private fun malToken(): String? {
+        val m = store.snapshot.mal ?: return null
+        if (m.expiresAt - 3600 > System.currentTimeMillis() / 1000) return m.token
+        val t = io.github.prithirajn.readync.source.MyAnimeList.refresh(m.clientId, m.refresh)
+        store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(mal = s.mal?.copy(token = t.access, refresh = t.refresh.ifBlank { m.refresh }, expiresAt = t.expiresAt))) }
+        return t.access
+    }
+
+    /** Your MyAnimeList manga list, or null when not linked or reading is off. */
+    private fun readMal(): List<io.github.prithirajn.readync.source.MyAnimeList.Entry>? {
+        val m = store.snapshot.mal ?: return null
+        if (!m.read) return null
+        return try {
+            val list = io.github.prithirajn.readync.source.MyAnimeList.list(malToken() ?: return null)
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(malOkAt = System.currentTimeMillis(), malError = null)) }
+            list
+        } catch (e: AuthException) {
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = "MyAnimeList signed you out; sign in again.")) }
+            store.log("myanimelist", "MyAnimeList: signed out; sign in again", error = true)
+            null
+        } catch (e: Exception) {
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = e.message ?: "Couldn't reach MyAnimeList")) }
+            store.log("myanimelist", "MyAnimeList: ${e.message ?: "couldn't reach it"}", error = true)
+            null
+        }
+    }
+
+    /**
+     * Chapters read here (in Mihon on this phone, or on AniList), to MyAnimeList (never back). A
+     * series that came from your MAL list is already there, and one MAL is already past isn't sent.
+     */
+    private fun sendMal(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+        val m = store.snapshot.mal ?: return
+        if (!m.send || s.origin == "myanimelist") return
+        val chapter = s.chapters.filter { it.read && !it.url.startsWith("mal:") }.mapNotNull { it.number }.maxOrNull()?.toInt() ?: return
+        if (s.comic == true) return // MyAnimeList doesn't list Western comics
+        val known = s.tracking.firstOrNull { it.trackerId == io.github.prithirajn.readync.source.MihonBackup.MYANIMELIST }?.lastChapter?.toInt() ?: 0
+        if (maxOf(store.snapshot.malSent[s.key] ?: 0, known) >= chapter) return
+        try {
+            val token = malToken() ?: return
+            val id = store.snapshot.malSeries[s.key] ?: s.malId ?: run {
+                val missKey = "mal|" + s.key
+                val missed = store.snapshot.mangaMissing[missKey]?.let { System.currentTimeMillis() / 1000 - it < MANGA_RETRY_DAYS * DAY } == true
+                if (missed || !mayLookUp()) return
+                mangaLookups++
+                io.github.prithirajn.readync.source.MyAnimeList.find(token, s.title).also { found ->
+                    if (found == null) store.update { it.copy(mangaMissing = it.mangaMissing + (missKey to System.currentTimeMillis() / 1000)) }
+                }
+            }
+            if (id == null) { store.log("myanimelist", "\u201C${s.title}\u201D isn't on MyAnimeList under that title"); return }
+            io.github.prithirajn.readync.source.MyAnimeList.setProgress(token, id, chapter)
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(malSeries = it.malSeries + (s.key to id), malSent = it.malSent + (s.key to chapter), malOkAt = System.currentTimeMillis(), malError = null)) }
+            store.log("myanimelist", "\u201C${s.title}\u201D: chapter $chapter")
+        } catch (e: AuthException) {
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = "MyAnimeList signed you out; sign in again.")) }
+            throw e
         }
     }
 
@@ -2548,9 +2909,10 @@ class SyncEngine(private val store: Store) {
         mangaLookups = 0
         val mihon = readMihon()
         val anilist = readAniList()
+        val malList = readMal()
         val logged = store.snapshot.logged
-        if (mihon == null && anilist == null && logged.isEmpty()) return
-        val all = MangaSources.withLogged(MangaSources.merge(mihon.orEmpty(), anilist.orEmpty()), logged)
+        if (mihon == null && anilist == null && malList == null && logged.isEmpty()) return
+        val all = MangaSources.withLogged(MangaSources.withMalList(MangaSources.merge(mihon.orEmpty(), anilist.orEmpty()), malList.orEmpty()), logged)
         val now = System.currentTimeMillis() / 1000
         val docs = store.snapshot.books.keys
         val here = docs.filter { it.startsWith("manga:") }.map { it.substringAfter("manga:").substringBefore(":v") }.toSet()
@@ -2705,6 +3067,7 @@ class SyncEngine(private val store: Store) {
     private fun sendChapterTrackers(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
         runCatching { sendMangaUpdates(s) }
         runCatching { sendAniList(s) }
+        runCatching { sendMal(s) }
     }
 
     /** Each volume (or issue) as a book here: new ones added, ones further along moved ahead. Returns how many moved. */
@@ -2912,10 +3275,10 @@ class SyncEngine(private val store: Store) {
             }
             if (id == null) { store.log("anilist", "\u201C${s.title}\u201D isn't on AniList under that title"); return }
             io.github.prithirajn.readync.source.AniList.setProgress(al.token, id, chapter)
-            store.update { it.copy(alSeries = it.alSeries + (s.key to id), alSent = it.alSent + (s.key to chapter), anilistOkAt = System.currentTimeMillis(), anilistError = null) }
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(alSeries = it.alSeries + (s.key to id), alSent = it.alSent + (s.key to chapter), anilistOkAt = System.currentTimeMillis(), anilistError = null)) }
             store.log("anilist", "\u201C${s.title}\u201D: chapter $chapter")
         } catch (e: AuthException) {
-            store.update { it.copy(anilistError = "AniList signed you out; sign in again.") }
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = "AniList signed you out; sign in again.")) }
             throw e
         }
     }
@@ -3531,12 +3894,12 @@ class SyncEngine(private val store: Store) {
             .sortedByDescending { it.finishedAt ?: it.timestamp }
         val facts = done.filter { needsFacts(store.snapshot, it.document) }.take(PAST_BOOKS_PER_RUN)
         for (b in facts) {
-            if (System.currentTimeMillis() > deadline) return
+            if (System.currentTimeMillis() > deadline || timeUp()) return
             runCatching { loadFacts(store, b.document) }
         }
         val details = done.filter { (it.pageCount == null || it.coverUrl == null) && needsDetails(store.snapshot, it) }.take(PAST_BOOKS_PER_RUN)
         for (b in details) {
-            if (System.currentTimeMillis() > deadline) return
+            if (System.currentTimeMillis() > deadline || timeUp()) return
             runCatching { loadDetails(store, b.document) }
         }
     }
@@ -3544,7 +3907,7 @@ class SyncEngine(private val store: Store) {
     /** Asks the server to look up covers for a few books that have none, newest first. */
     private fun fillCovers(client: CrossPointClient) {
         val missing = store.snapshot.books.values
-            .filter { (it.origin == null || it.origin in setOf("kindle", "libby", "audible", "hoopla", "everand", "seekquel", "mihon", "anilist", "logged") || it.origin?.startsWith(HistoryImport.ORIGIN_PREFIX) == true) && it.coverUrl == null && it.title != null && !it.detailsFetched && it.document !in coverTried }
+            .filter { (it.origin == null || it.origin in setOf("kindle", "libby", "audible", "hoopla", "everand", "seekquel", "mihon", "anilist", "myanimelist", "logged") || it.origin?.startsWith(HistoryImport.ORIGIN_PREFIX) == true) && it.coverUrl == null && it.title != null && !it.detailsFetched && it.document !in coverTried }
             .sortedByDescending { it.timestamp }
             .take(COVER_LOOKUPS_PER_RUN)
         val sqSvc = store.snapshot.service("seekquel")
@@ -4601,7 +4964,7 @@ class SyncEngine(private val store: Store) {
         const val COMIC_RECHECK_DAYS = 14L
 
         /** Where manga and comic volume books come from. */
-        val MANGA_ORIGINS = setOf("mihon", "anilist", "logged")
+        val MANGA_ORIGINS = setOf("mihon", "anilist", "myanimelist", "logged")
 
         /** The manga step's lookups stop after this long in one sync; what's left is looked up next time. */
         const val MANGA_BUDGET_MS = 60_000L
@@ -4806,8 +5169,15 @@ class SyncEngine(private val store: Store) {
 
         /** Score at which a source's book is taken to be one already on CrossPoint. */
         private const val SAME_BOOK = 0.8
+        private const val SLOW_NET_TIMEOUTS = 3
 
         fun importedDocument(source: String, id: String) = "$source:$id"
+
+        /** Where a source's left-out books (from the preview) are kept: ids, one per line. */
+        fun skipKey(source: String) = "importSkip.$source"
+
+        /** Where a source's last check is summed up ("what came in"): JSON at, listed, added, moved, left, hl. */
+        fun summaryKey(source: String) = "importSum.$source"
 
         /** Removes every book brought in from [source], with its links and queued updates. */
         fun forgetImported(store: Store, source: String) = store.update { s ->

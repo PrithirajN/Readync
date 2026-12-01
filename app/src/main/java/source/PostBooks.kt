@@ -48,8 +48,17 @@ object PostBooks {
     }
 
     /** One post looked at: where, whose, when, and the books found in it. */
-    data class Trap(val post: Post, val books: List<Found>, val at: Long, val seen: List<String> = emptyList()) {
+    /** One cover cut out of a post's pictures: its kept picture, its big lettering, and the book it turned out to be (if any). */
+    data class Slot(val file: String, val words: String, val title: String?) {
+        fun toJson(): JSONObject = JSONObject().put("f", file).put("w", words).put("t", title ?: JSONObject.NULL)
+        companion object {
+            fun from(o: JSONObject) = Slot(o.optString("f"), o.optString("w"), if (o.isNull("t")) null else o.optString("t").ifBlank { null })
+        }
+    }
+
+    data class Trap(val post: Post, val books: List<Found>, val at: Long, val seen: List<String> = emptyList(), val covers: List<Slot> = emptyList()) {
         fun toJson(): JSONObject = JSONObject().put("url", post.url).put("platform", post.platform)
+            .put("covers", JSONArray().also { a -> covers.forEach { a.put(it.toJson()) } })
             .put("creator", post.creator ?: JSONObject.NULL).put("caption", post.caption ?: JSONObject.NULL)
             .put("thumb", post.thumbnail ?: JSONObject.NULL).put("at", at)
             .put("books", JSONArray().also { a -> books.forEach { a.put(it.toJson()) } })
@@ -66,6 +75,7 @@ object PostBooks {
                 o.optJSONArray("books")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Found::from) } }.orEmpty(),
                 o.optLong("at"),
                 o.optJSONArray("seen")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifBlank { null } } }.orEmpty(),
+                o.optJSONArray("covers")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Slot::from) } }.orEmpty(),
             )
         }
     }
@@ -90,6 +100,7 @@ object PostBooks {
         Regex("tiktok\\.com/.*?/(?:video|photo)/(\\d+)").find(u)?.let { return "tt:" + it.groupValues[1] }
         Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|live/)|youtu\\.be/)([A-Za-z0-9_-]{6,})").find(u)?.let { return "yt:" + it.groupValues[1] }
         Regex("threads\\.(?:net|com)/@[^/]+/post/([A-Za-z0-9_-]+)").find(u)?.let { return "th:" + it.groupValues[1] }
+        Regex("(?:x|twitter)\\.com/[^/]+/status/(\\d+)").find(u)?.let { return "x:" + it.groupValues[1] }
         return u.substringBefore('#').substringBefore('?').trimEnd('/').lowercase()
             .replace("://www.", "://").replace("://m.", "://")
     }
@@ -108,6 +119,7 @@ object PostBooks {
             "instagram.com" in u || "instagr.am" in u -> "Instagram"
             "youtube.com" in u || "youtu.be" in u -> "YouTube"
             "threads.net" in u || "threads.com" in u -> "Threads"
+            "x.com/" in u || "twitter.com/" in u -> "X"
             "pinterest." in u || "pin.it" in u -> "Pinterest"
             else -> null
         }
@@ -116,11 +128,86 @@ object PostBooks {
     /** The first link in shared text (a TikTok or Instagram share comes with words around it). */
     fun linkIn(text: String): String? = Regex("https?://\\S+").find(text)?.value?.trimEnd('.', ',', ')', '"')
 
+    /** What an Instagram post's embed showed once drawn: caption, who posted it, every picture. */
+    data class IgEmbed(val caption: String?, val user: String?, val pictures: List<String>)
+    private val igSeen = java.util.concurrent.ConcurrentHashMap<String, IgEmbed>()
+
+    private fun igCode(url: String): String? =
+        Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(url)?.groupValues?.get(1)
+
+    /**
+     * Instagram's embed page (the one sites use to show a post) is now drawn by its own script, and
+     * the post page itself shows a sign-in wall to anyone not signed in, so a plain fetch finds no
+     * caption and no pictures. The embed is opened in the unseen browser instead, and once drawn the
+     * caption is read and the carousel stepped through with its own Next arrow (it only loads the
+     * pictures near the one shown), keeping each picture at its biggest size. Blocking.
+     */
+    fun instagramEmbed(context: Context, url: String): IgEmbed? {
+        val code = igCode(url) ?: return null
+        igSeen[code]?.let { return it }
+        val js = """
+            (function(){
+              if (window.__rd !== undefined) return;
+              window.__rd = null;
+              var seen = [];
+              function best(i){
+                var s = i.currentSrc || i.src || '';
+                if (i.srcset) {
+                  var top = 0;
+                  i.srcset.split(',').forEach(function(p){ p = p.trim().split(' '); var w = parseInt(p[1]) || 0; if (w > top) { top = w; s = p[0]; } });
+                }
+                return s;
+              }
+              function grab(){
+                document.querySelectorAll('img').forEach(function(i){
+                  var s = best(i);
+                  if (/\/t51\.[0-9]+-15\//.test(s) && seen.indexOf(s) < 0) seen.push(s);
+                });
+              }
+              grab();
+              var k = 0;
+              function step(){
+                var n = document.querySelector('[aria-label="Next"]');
+                if (n && k < 20) { k++; n.click(); setTimeout(function(){ grab(); step(); }, 900); return; }
+                var c = document.querySelector('.Caption');
+                var u = document.querySelector('.CaptionUsername') || document.querySelector('.UsernameText');
+                window.__rd = JSON.stringify({ cap: c ? c.innerText : null, user: u ? u.innerText : null, imgs: seen });
+              }
+              setTimeout(step, 600);
+            })();
+        """.trimIndent()
+        val raw = io.github.prithirajn.readync.ui.PageBrowser.runScript(context, "https://www.instagram.com/p/$code/embed/captioned/",
+            Regex("class=\"Caption\"|EmbeddedMediaImage"), js) ?: return null
+        val j = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val user = j.optString("user").trim().ifBlank { null }
+        // The caption box starts with the poster's name; the words follow it.
+        val cap = j.optString("cap").ifBlank { null }?.let { c ->
+            val t = c.trim()
+            (if (user != null && t.startsWith(user)) t.removePrefix(user) else t).trim()
+                .replace(Regex("\\s*View all \\d+ comments\\s*$"), "").trim().ifBlank { null }
+        }
+        val imgs = j.optJSONArray("imgs")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            .distinctBy { it.substringBefore('?').substringAfterLast('/') }
+        val e = IgEmbed(cap, user, imgs)
+        if (cap != null || imgs.isNotEmpty()) igSeen[code] = e
+        return e
+    }
+
     /** Reads a post: its caption, who posted it, its picture. Blocking. */
     fun read(context: Context, link: String): Post {
-        // Short links (vm.tiktok.com, instagr.am…) followed to the post.
-        val url = runCatching { Http.request("GET", link, mapOf("Accept" to "text/html"), timeoutMs = 15_000).url }.getOrNull()?.ifBlank { null } ?: link
+        // Short links (vm.tiktok.com, instagr.am…) followed to the post. Threads' share links
+        // (threads.com/share/…) redirect only for an ordinary browser, so they're followed as one.
+        val url = if (Regex("threads\\.(?:com|net)/share/").containsMatchIn(link)) {
+            runCatching { Http.request("GET", link, mapOf("User-Agent" to "Mozilla/5.0", "Accept" to "text/html"), followRedirects = false, timeoutMs = 15_000).header("location") }
+                .getOrNull()?.takeIf { it.startsWith("http") }?.substringBefore('?') ?: link
+        } else runCatching { Http.request("GET", link, mapOf("Accept" to "text/html"), timeoutMs = 15_000).url }.getOrNull()?.ifBlank { null } ?: link
         val platform = platformOf(url) ?: platformOf(link) ?: "Web"
+        if (platform == "Instagram") {
+            runCatching { instagramEmbed(context, url) ?: instagramEmbed(context, link) }.getOrNull()?.let { e ->
+                if (e.caption != null || e.pictures.isNotEmpty())
+                    return Post(url, platform, e.user, e.caption, e.pictures.firstOrNull())
+            }
+        }
         // The platform's public oEmbed first: the caption without signing in.
         val oembed = when (platform) {
             "TikTok" -> "https://www.tiktok.com/oembed?url=" + URLEncoder.encode(url.substringBefore('?'), "UTF-8")
@@ -139,7 +226,9 @@ object PostBooks {
         }
         // Then the page itself (its description and picture tags), through the unseen browser if a plain fetch is turned away.
         if (caption == null || thumb == null) {
-            val html = runCatching { Http.request("GET", url, mapOf("Accept" to "text/html", "Accept-Language" to "en-IN,en;q=0.9"), timeoutMs = 15_000).body }.getOrNull()
+            // Threads and X give their page's tags to a plain browser name, not to the app's own.
+            val ua = if (platform == "Threads" || platform == "X") mapOf("User-Agent" to "Mozilla/5.0") else emptyMap()
+            val html = runCatching { Http.request("GET", url, ua + mapOf("Accept" to "text/html", "Accept-Language" to "en-IN,en;q=0.9"), timeoutMs = 15_000).body }.getOrNull()
                 ?.takeIf { meta(it, "og:description") != null || meta(it, "description") != null }
                 ?: runCatching { io.github.prithirajn.readync.ui.PageBrowser.fetch(context, url) }.getOrNull()
             if (html != null) {
@@ -160,6 +249,8 @@ object PostBooks {
             ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${Regex.escape(prop)}["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1))
             // Addresses in a page's tags carry "&amp;": a picture's signed address doesn't load with it.
             ?.replace("&amp;", "&")?.replace("&#38;", "&")?.replace("&#x2F;", "/")
+            // And words in them, entities ("you&#x27;re", "&#064;torbooks", "&quot;").
+            ?.let { v -> android.text.Html.fromHtml(v, android.text.Html.FROM_HTML_MODE_LEGACY).toString().takeIf { prop.endsWith("image") .not() } ?: v }
 
     /**
      * The post's pictures, best first: every picture of an Instagram post (a carousel's too, at full
@@ -168,15 +259,27 @@ object PostBooks {
     fun pictures(post: Post): List<String> {
         val out = ArrayList<String>()
         if (post.platform == "Instagram") {
-            Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(post.url)?.groupValues?.get(1)?.let { code ->
+            igCode(post.url)?.let { igSeen[it] }?.let { out += it.pictures }
+            if (out.isEmpty()) Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(post.url)?.groupValues?.get(1)?.let { code ->
                 runCatching {
                     Http.request("GET", "https://www.instagram.com/p/$code/embed/captioned/", mapOf("Accept" to "text/html", "Accept-Language" to "en-IN,en;q=0.9"), timeoutMs = 15_000).body
                 }.getOrNull()?.let { out += instagramPictures(it) }
             }
         }
+        if (post.platform == "Threads") {
+            // Threads' embed page carries every picture of a post (its page only the first).
+            Regex("threads\\.(?:com|net)/(@[^/?#]+)/post/([A-Za-z0-9_-]+)").find(post.url)?.let { m ->
+                runCatching {
+                    Http.request("GET", "https://www.threads.com/${m.groupValues[1]}/post/${m.groupValues[2]}/embed", mapOf("User-Agent" to "Mozilla/5.0", "Accept" to "text/html"), timeoutMs = 15_000).body
+                }.getOrNull()?.let { html ->
+                    Regex("""https://[^"'\s]*/t51\.[0-9]+-15/[^"'\s]+""").findAll(html.replace("&amp;", "&")).map { it.value }
+                        .distinctBy { it.substringBefore('?').substringAfterLast('/') }.forEach { out += it }
+                }
+            }
+        }
         post.thumbnail?.let { out += it }
         // The same picture at two sizes has the same file name.
-        return out.distinctBy { it.substringBefore('?').substringAfterLast('/') }.take(6)
+        return out.distinctBy { it.substringBefore('?').substringAfterLast('/') }.take(12)
     }
 
     /** The pictures an Instagram embed page carries: the carousel's full-size ones, else the one shown. */
@@ -243,7 +346,7 @@ object PostBooks {
      * The books the on-device model sees in pictures (a cover with no readable title, a shelf), when
      * it can see pictures (Gemma 4): its "Title — Author" guesses, each still checked like the rest.
      */
-    suspend fun coverGuesses(context: Context, files: List<File>, caption: String? = null, author: String? = null, sellerList: Boolean = false): List<Guess> {
+    suspend fun coverGuesses(context: Context, files: List<File>, caption: String? = null, author: String? = null, sellerList: Boolean = false, onPicture: (Int, Int) -> Unit = { _, _ -> }): List<Guess> {
         val m = io.github.prithirajn.readync.ai.Ai.model() ?: return emptyList()
         // What the post says, to settle a half-read title or an author (it doesn't add books by itself).
         val context0 = listOfNotNull(
@@ -259,8 +362,13 @@ ${if (context0.isNotEmpty()) context0 + "\n" else ""}Answer with JSON only, no o
 {"books":[{"title":"…","author":"… or null","featured":true,"confidence":"high|medium|low","visible_text":"the words you can read on it"}]}
 At most six books. With none you're sure of: {"books":[]}"""
         val out = ArrayList<Pair<Guess, Boolean>>()
-        for (f in files.take(3)) {
-            val reply = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { m.look(f.path, prompt) }.getOrNull() } ?: return out.map { it.first }
+        for ((n, f) in files.take(8).withIndex()) {
+            onPicture(n + 1, minOf(files.size, 8))
+            val tried = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { m.look(f.path, prompt) } }
+            tried.exceptionOrNull()?.let { android.util.Log.w("CoverGrid", "AI picture ${n + 1} failed: $it") }
+            // A model that can't see pictures: no use asking about the rest. One picture it couldn't take: the next.
+            val reply = tried.getOrNull() ?: if (tried.isSuccess) return out.map { it.first } else continue
+            android.util.Log.i("CoverGrid", "AI picture ${n + 1}: " + reply.replace('\n', ' ').take(600))
             val books = runCatching {
                 val json = reply.substring(reply.indexOf('{'), reply.lastIndexOf('}') + 1)
                 JSONObject(json).optJSONArray("books")
@@ -290,10 +398,22 @@ At most six books. With none you're sure of: {"books":[]}"""
     }
 
     /** The post's pictures saved for the model to look at (the first few). */
-    private suspend fun pictureFiles(context: Context, urls: List<String>): List<File> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        urls.take(3).mapIndexedNotNull { i, u ->
+    private suspend fun pictureFiles(context: Context, urls: List<String>, max: Int = 3): List<File> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val got = urls.take(max + 4).mapIndexedNotNull { i, u ->
             val bytes = runCatching { Http.bytes(u, maxBytes = 8_000_000) }.getOrNull() ?: return@mapIndexedNotNull null
-            File(context.cacheDir, "post-look-$i.jpg").apply { writeBytes(bytes) }
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            Triple(i, bytes, o.outWidth)
+        }
+        // A carousel's small preview copies (240 px) of slides already here at full size: left out.
+        val big = got.any { it.third >= 400 }
+        // Written as JPEG whatever it came as (X sends WebP, which the model's picture reader turns down).
+        got.filter { !big || it.third >= 400 }.take(max).mapNotNull { (i, bytes, _) ->
+            val f = File(context.cacheDir, "post-look-$i.jpg")
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@mapNotNull null
+            runCatching { f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) } }
+            bmp.recycle()
+            f.takeIf { it.length() > 0 }
         }
     }
 
@@ -307,6 +427,9 @@ At most six books. With none you're sure of: {"books":[]}"""
         "fantasy", "romance", "romantasy", "thriller", "fyp", "foryou", "foryoupage", "viral", "tbr", "booktoker", "bookrecs",
         "bookrecommendations", "bookreview", "reels", "explore", "trending", "fiction", "scifi", "horror", "darkromance", "spicybooks",
         "kindle", "kindleunlimited", "audiobook", "audiobooks", "booksbooksbooks", "currentlyreading", "readingvlog", "bookhaul",
+        // Shops, subscription boxes and edition talk, not books.
+        "brokenbinding", "thebrokenbinding", "illumicrate", "fairyloot", "owlcrate", "litjoy", "litjoycrate", "goldsboro", "goldsborobooks",
+        "waterstones", "barnesandnoble", "bookshop", "specialedition", "specialeditions", "sprayededges", "sprayedges", "bookunboxing", "unboxing",
     )
 
     /** The names a post's caption and picture give, most likely first. */
@@ -560,7 +683,49 @@ ${picture.joinToString("\n").take(800)}"""
     private fun letters(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     /** The book [g] names, from Google Books, else Open Library, when one clearly is it. Blocking. */
-    fun verify(g: Guess): Found? = runCatching { google(g) }.getOrNull() ?: runCatching { openLibrary(g) }.getOrNull()
+    fun verify(g: Guess): Found? = runCatching { goodreads(g) }.getOrNull() ?: runCatching { google(g) }.getOrNull() ?: runCatching { openLibrary(g) }.getOrNull()
+
+    /**
+     * Goodreads' search-box suggestions first: ranked by how many readers a book has, so a bare
+     * title in a seller's list ("Mother knows best") finds the book people mean, and new small-press
+     * books are there (Google's keyless quota is often used up, and Open Library lacks them).
+     */
+    private fun goodreads(g: Guess): Found? {
+        val q = listOfNotNull(g.query, g.author).joinToString(" ")
+        val r = Http.request("GET", "https://www.goodreads.com/book/auto_complete?format=json&q=" + URLEncoder.encode(q, "UTF-8"),
+            mapOf("User-Agent" to GR_UA, "Accept" to "application/json"), timeoutMs = 12_000)
+        if (!r.ok) return null
+        val hits0 = runCatching { JSONArray(r.body) }.getOrNull() ?: return null
+        // A volume named in brackets ("Samagra (Vol. 4)", "(চতুর্থ খণ্ড)"): that volume's listing first.
+        val vol = Regex("\\(([^)]+)\\)").find(g.query)?.groupValues?.get(1)?.let { letters(it) }?.takeIf { it.length >= 2 }
+        val order = (0 until hits0.length()).mapNotNull { hits0.optJSONObject(it) }
+            .sortedBy { h -> if (vol != null && letters(h.optString("title")).contains(vol)) 0 else 1 }
+        val hits = JSONArray(order)
+        for (i in 0 until hits.length()) {
+            val h = hits.optJSONObject(i) ?: continue
+            val title = unescape(h.optString("bookTitleBare").ifBlank { h.optString("title") }).ifBlank { continue }
+            val author = unescape(h.optJSONObject("author")?.optString("name").orEmpty()).replace(Regex("\\s+"), " ").trim()
+            if (author.isBlank() || author == "Unknown Author" || title.contains(" by ", ignoreCase = true)) continue
+            // Box sets and collections name the book inside them: not the book.
+            if (Regex("(?i)\\b(box(ed)? set|books set|collection|\\d+ books)\\b").containsMatchIn(title)) continue
+            if (!titleFits(g, title)) continue
+            if (g.author != null && !letters(author).contains(letters(g.author).takeLast(5))) continue
+            val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }?.replace(Regex("\\._[A-Z0-9_]+_\\."), ".")
+            return Found(title, author, cover, null, h.optInt("numPages").takeIf { it > 0 }, g.from)
+        }
+        return null
+    }
+
+    /** Goodreads' "Wi&#347;niewska" as "Wiśniewska". */
+    internal fun unescape(s: String): String = if ('&' in s) android.text.Html.fromHtml(s, android.text.Html.FROM_HTML_MODE_LEGACY).toString() else s
+
+    /** A catalogue's long edition title cut to the book's own ("Wicker: Der Ehemann aus Korb und weitere Stories | …" → "Wicker"). */
+    internal fun tidyTitle(t: String): String {
+        val main = t.substringBefore(':').substringBefore(" | ").trim()
+        return if (t.length > 50 && main.length >= 2 && main.length < t.length) main else t
+    }
+
+    private const val GR_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
 
     /** Whether a catalogue's [title] is the name [g] gives (the whole title, or its start). */
     private fun titleFits(g: Guess, title: String): Boolean {
@@ -760,12 +925,66 @@ ${picture.joinToString("\n").take(800)}"""
     }
 
     /** Every book in the post at [link], checked. Blocking (it reads, looks at the picture, asks Google Books). */
-    suspend fun find(context: Context, link: String, progress: (String) -> Unit = {}): Trap {
+    suspend fun find(context: Context, link: String, progress: (String) -> Unit = {}, step: (String, Int, Int) -> Unit = { _, _, _ -> }): Trap {
         progress("Reading the post")
         val post = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read(context, link) }
         val urls = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictures(post) }
         progress(if (urls.size > 1) "Reading the words on its ${urls.size} pictures" else "Reading the words on its picture")
         val picture = pictureText(context, urls)
+        // Covers set out side by side: each one found, read and looked up on its own.
+        android.util.Log.i("CoverGrid", "post pictures: ${urls.size}")
+        // Each cover's small picture is kept with the post, to show beside what it turned out to be.
+        val keep = java.io.File(context.filesDir, "post-covers/" + Integer.toHexString(keyOf(link).hashCode()))
+        keep.deleteRecursively()
+        val read = runCatching {
+            CoverGrid.read(context, urls, keep) { n, of -> step("Reading cover $n of $of", n, of) }
+        }.onFailure { android.util.Log.w("CoverGrid", it) }.getOrDefault(emptyList())
+        val covers = read.map { it.lines }
+        // Each cover's answer (or none), in the covers' order.
+        val perCover: MutableList<Found?> = if (covers.isEmpty()) mutableListOf() else {
+            progress("Looking up the ${covers.size} covers in its pictures")
+            val done = java.util.concurrent.atomic.AtomicInteger()
+            step("Looking up cover 0 of ${covers.size}", 0, covers.size)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+                try {
+                    covers.map { c -> pool.submit(java.util.concurrent.Callable {
+                        runCatching { CoverGrid.lookUp(c) }.getOrNull().also {
+                            val n = done.incrementAndGet()
+                            step("Looking up cover $n of ${covers.size}", n, covers.size)
+                        }
+                    }) }.map { f -> runCatching { f.get(120, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
+                } finally { pool.shutdownNow() }
+            }.toMutableList()
+        }
+        // Covers whose words found nothing (lettering too stylised to read as text): the on-device AI,
+        // when there's one that sees pictures, reads each like a person, and what it reads is looked up.
+        val said = ((post.caption ?: "") + " " + (post.creator ?: "")).lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
+        fun onlySaid(words: String): Boolean {
+            // Only words of four letters or more count: "OUR. UT" (Our Cut of Salt) mustn't pass for the caption's "our".
+            val ws = words.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 4 }
+            return ws.isNotEmpty() && ws.all { w -> w in said || said.any { s2 -> kotlin.math.abs(s2.length - w.length) <= 2 && CoverGrid.edits(s2, w) <= 2 } }
+        }
+        val model = io.github.prithirajn.readync.ai.Ai.model()
+        val unread = perCover.indices.filter { perCover[it] == null && read[it].big != null && !onlySaid(CoverGrid.title(read[it].lines)) }
+        if (model != null && unread.isNotEmpty()) {
+            progress("Asking the on-device AI about ${unread.size} cover${if (unread.size == 1) "" else "s"}")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                for ((n, i) in unread.withIndex()) {
+                    step("AI reading cover ${n + 1} of ${unread.size}", n + 1, unread.size)
+                    val got = CoverGrid.aiRead(model, read[i].big!!, CoverGrid.title(read[i].lines))
+                    android.util.Log.i("CoverGrid", "AI cover $i: ${got?.let { it.first + " / " + it.second } ?: "nothing"}")
+                    // A model that can't see pictures answers nothing at all: no use asking about the rest.
+                    if (got == null && n == 0 && runCatching { model.look(read[i].big!!, "Say OK.") }.getOrNull() == null) break
+                    perCover[i] = got?.let { (t, a) -> runCatching { CoverGrid.lookUpRead(t, a) }.getOrNull() }
+                }
+            }
+        }
+        read.forEach { r -> r.big?.let { java.io.File(it).delete() } }
+        val byCover: List<Found> = perCover.filterNotNull().distinctBy { letters(Matcher.baseTitle(it.title)) }
+        // A still with a caption word or the poster's name on it ("medieval", "@mother.horror") isn't a cover (onlySaid, above).
+        val slots = read.mapIndexedNotNull { i, r -> r.file?.let { Slot(it, CoverGrid.title(r.lines), perCover.getOrNull(i)?.title) } }
+            .filterNot { it.title == null && onlySaid(it.words) }
         // The way book posts are written first (quick); the on-device AI only when that finds nothing
         // (loading and asking it takes a while).
         val comps = comparisons(post.caption) + comparisons(picture.joinToString("\n"))
@@ -773,15 +992,17 @@ ${picture.joinToString("\n").take(800)}"""
         // A seller's list ("Vogt - 300 / Cj Cherryh - 300 / Ian Watson - 200 each") says how many books
         // to expect at least, and who wrote them.
         val priced = pricedNames(post.caption)
-        val wanted = maxOf(1, priced.size)
+        val wanted = maxOf(1, priced.size, covers.size)
         progress("Picking out the books")
         val ruled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            guesses(post.caption, picture, priced).distinctBy { letters(it.query) }.filterNot { letters(it.query) in comps }.take(30)
+            guesses(post.caption, picture, priced).distinctBy { letters(it.query) }.filterNot { letters(it.query) in comps }
+                // With the covers read one by one, the whole picture's jumbled lines add only false finds.
+                .filter { byCover.isEmpty() || it.from != "picture" }.take(30)
         }
         // Several names at once (six at a time), each given at most 25 seconds, in the order found:
         // one by one, thirty names could take longer than Android lets a background job run.
         suspend fun check(gs: List<Guess>): List<Found> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
             val checked = try {
                 gs.map { g -> pool.submit(java.util.concurrent.Callable { runCatching { verify(g) ?: g.author?.takeIf { g.from == "picture" }?.let { verify(g.copy(author = null)) } }.getOrNull() }) }
                     .mapNotNull { f -> runCatching { f.get(25, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
@@ -794,14 +1015,17 @@ ${picture.joinToString("\n").take(800)}"""
         // books), the lines off its picture (a blurb, a quote, the publisher's name) needn't be checked.
         val fromCaption = ruled.filter { it.from == "caption" || (it.from == "hashtag" && it.author != null) }
         progress(if (fromCaption.isNotEmpty()) "Checking what the caption names" else "Checking ${ruled.size} names against Google Books")
-        val found = (if (fromCaption.isNotEmpty()) check(fromCaption) else emptyList()).toMutableList()
+        val found = (byCover + (if (fromCaption.isNotEmpty()) check(fromCaption) else emptyList())).toMutableList()
+        dedupe(found)
         val rest = ruled.filter { it !in fromCaption }
         if (rest.isNotEmpty() && (found.size < wanted || priced.isNotEmpty())) {
             if (fromCaption.isNotEmpty()) progress("Checking ${rest.size} more names from the picture")
             found += check(rest).filter { f -> found.none { letters(Matcher.baseTitle(it.title)) == letters(Matcher.baseTitle(f.title)) } }
         }
         // Fewer books than the post shows: the AI reads the words again, then looks at the pictures.
-        if (found.size < wanted && io.github.prithirajn.readync.ai.Ai.model() != null) {
+        // With the covers read (and the AI's done that cover by cover), whole-picture guesses only add wrong books.
+        val byCovers = read.isNotEmpty()
+        if (!byCovers && found.size < wanted && io.github.prithirajn.readync.ai.Ai.model() != null) {
             progress("Asking the on-device AI")
             val asked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 aiGuesses(post.caption, picture).distinctBy { letters(it.query) }.filterNot { letters(it.query) in comps || it.query.lowercase() in ruled.map { r -> r.query.lowercase() } }.take(15)
@@ -810,16 +1034,93 @@ ${picture.joinToString("\n").take(800)}"""
             dedupe(found)
         }
         // Nothing named in words: the model looks at the pictures themselves, when it can.
-        if (found.size < wanted && urls.isNotEmpty() && io.github.prithirajn.readync.ai.Ai.model() != null) {
+        // With no grid of covers, every picture is looked at (a shop's promo slides, a stack, a cover held
+        // up): the words read off a picture alone miss most and pick up blurbs ("…—Stephen King").
+        if (!byCovers && urls.isNotEmpty() && io.github.prithirajn.readync.ai.Ai.model() != null) {
             progress("Looking at the pictures")
-            val files = pictureFiles(context, urls)
-            val seen = coverGuesses(context, files, post.caption, about, sellerList = priced.isNotEmpty())
+            val files = pictureFiles(context, urls, max = 8)
+            val seen = coverGuesses(context, files, post.caption, about, sellerList = priced.isNotEmpty()) { n, of -> step("AI looking at picture $n of $of", n, of) }
+            // Words read off the pictures, to back up a title the catalogues don't list yet.
+            val onPics = picture.joinToString(" ").lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
+            val capWords = (post.caption ?: "").lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
+            fun authorInCaption(a: String?): Boolean = a != null && a.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.let { ws -> ws.isNotEmpty() && ws.all { it in capWords } }
+            // Every word of a title not listed anywhere must be on the picture as it is.
+            fun backedUp(t: String): Boolean {
+                val ws = t.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
+                return ws.size >= 2 && ws.all { it in onPics }
+            }
+            // A title the model copied, put right from the picture's own words ("Fantasy" read as "Fantastic"
+            // on it): kept when at least three of four of its words are there, each as written or by its start.
+            fun fromPicture(t: String): String? {
+                val ws = t.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val telling = ws.map { it.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), "") }.filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
+                if (telling.size < 2) return null
+                fun near(w: String) = if (w in onPics) w else if (w.length >= 5) onPics.firstOrNull { it.length >= 5 && it.take(5) == w.take(5) } else null
+                if (telling.count { near(it) != null } * 4 < telling.size * 3) return null
+                return ws.joinToString(" ") { w -> val k = w.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), ""); (near(k) ?: k).replaceFirstChar { c -> c.uppercase() } }
+            }
+            // What's on the picture or in the caption, to check what the model says against: it sometimes
+            // names a better-known book ("The Devil in the White City" for "The Devil by Name").
+            val known = onPics + capWords
+            fun onPost(w: String) = w in known || (w.length >= 5 && known.any { o -> kotlin.math.abs(o.length - w.length) <= 1 && CoverGrid.edits(o, w) <= 1 })
+            fun shown(f: Found): Boolean {
+                val ws = Matcher.baseTitle(f.title).lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 && it !in setOf("the", "and", "for", "from", "with") }
+                val titleOk = ws.isEmpty() || ws.count(::onPost) * 10 >= ws.size * 6
+                val surname = f.author?.lowercase()?.split(Regex("[^\\p{L}]+"))?.lastOrNull { it.length >= 3 }
+                return titleOk || (surname != null && onPost(surname) && ws.any(::onPost))
+            }
+            // Nothing seen on a post of a picture or two (a cover in a script the text reader can't read,
+            // Bengali, Tamil…, or a book the model doesn't call "shown"), with nothing found but words off
+            // the picture: the model copies the cover's big lettering as written, and that's searched for.
+            if (seen.isEmpty() && found.none { it.from != "picture" } && files.size <= 2) {
+                val m = io.github.prithirajn.readync.ai.Ai.model()
+                for (f in files) {
+                    val text = runCatching { m?.look(f.path, "Copy the biggest lettering on this picture (a book cover's title, then its author's name) exactly as written, in its own script and language. Don't translate. Answer with JSON only: {\"title\":\"…\",\"author\":\"… or null\"}") }.getOrNull() ?: continue
+                    android.util.Log.i("CoverGrid", "AI copied: " + text.replace('\n', ' ').take(300))
+                    val o = runCatching { JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)) }.getOrNull() ?: continue
+                    val t = o.optString("title").takeIf { !o.isNull("title") && it.isNotBlank() && it != "null" } ?: continue
+                    val hit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { CoverGrid.lookUpCopied(t, o.optString("author").takeIf { !o.isNull("author") && it.isNotBlank() && it != "null" }, post.caption) }.getOrNull()
+                    }
+                    val got = hit?.copy(from = "picture-ai")
+                        // Not listed anywhere yet, but every word of it is on the picture: as written.
+                        ?: (fromPicture(t)
+                            // Listed nowhere and the picture's words unreadable, but a full title (three words or more) copied off the cover: as copied.
+                            ?: t.split(Regex("\\s+")).filter { w -> w.length >= 3 && w.lowercase() !in setOf("the", "and", "from", "with") }.takeIf { it.size >= 3 && t.length <= 80 }?.let { t.split(Regex("\\s+")).joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } } })?.let { Found(it, o.optString("author").takeIf { a -> !o.isNull("author") && a.isNotBlank() && a != "null" && authorInCaption(a) }, null, null, null, "picture-unlisted") }
+                    if (got != null) {
+                        // The book on the cover stands; names from the picture's other words (a spine behind it) go.
+                        found.retainAll { it.from != "picture" }
+                        found += got
+                    }
+                }
+            }
+            // The model looked and saw no book: names taken only from the picture's words (a shop's name,
+            // a spine in the background) aren't what the post shows.
+            if (seen.isEmpty() && files.isNotEmpty()) found.retainAll { it.from != "picture" }
             files.forEach { it.delete() }
             if (seen.isNotEmpty()) {
-                progress("Checking what it saw against Google Books")
-                found += kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    seen.mapNotNull { g -> runCatching { verify(g) ?: g.author?.let { verify(g.copy(author = null)) } }.getOrNull() }
-                        .filterNot { letters(Matcher.baseTitle(it.title)) in comps || isAuthorName(it.title, priced) }
+                progress("Checking what it saw")
+                val saw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    seen.mapNotNull { g ->
+                        runCatching {
+                            verify(g)?.takeIf(::shown)
+                                // Found only without the author the model gave: kept when that book's author is on the picture or in the caption.
+                                ?: g.author?.let { verify(g.copy(author = null))?.takeIf { f -> shown(f) && f.author?.lowercase()?.split(Regex("[^\\p{L}]+"))?.lastOrNull { it.length >= 3 }?.let(::onPost) == true } }
+                        }.getOrNull()
+                            // A title in another script (Bengali, Tamil…): searched for as written, with the caption's names.
+                            ?: g.query.takeIf { q -> q.any { c -> c.isLetter() && c.code > 0x24F } }?.let { q -> runCatching { CoverGrid.lookUpCopied(q, g.author, post.caption) }.getOrNull()?.copy(from = "picture-ai")
+                                // Not in any catalogue (small Bengali presses rarely are): as the model copied it, when it's a title of two words or more.
+                                ?: q.takeIf { it.trim().split(Regex("\\s+")).size >= 2 && it.length <= 80 }?.let { Found(it.trim(), g.author, null, null, null, "picture-unlisted") } }
+                            // Not listed anywhere yet (a book just out), but the model and the words on the picture agree: as written.
+                            ?: g.takeIf { backedUp(it.query) || authorInCaption(it.author) }?.let { Found(it.query.split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } }, it.author, null, null, null, "picture-unlisted") }
+                    }.filterNot { letters(Matcher.baseTitle(it.title)) in comps || isAuthorName(it.title, priced) }
+                }
+                if (saw.isNotEmpty()) {
+                    // What the model saw on the pictures stands; names taken only from a picture's words that
+                    // it didn't see as books (a blurb, a price, a shop's name) go.
+                    val sawKeys = saw.map { letters(Matcher.baseTitle(it.title)) }.toSet()
+                    found.retainAll { it.from != "picture" || letters(Matcher.baseTitle(it.title)) in sawKeys }
+                    found += saw
                 }
                 dedupe(found)
             }
@@ -830,7 +1131,10 @@ ${picture.joinToString("\n").take(800)}"""
             val theirs: (Found) -> Boolean = { f -> f.author?.let { a -> letters(a).contains(letters(about).takeLast(6)) || letters(about).contains(letters(a).takeLast(6)) } == true }
             if (found.any(theirs)) found.retainAll { f -> theirs(f) || f.from == "caption" }
         }
-        return Trap(post, found, System.currentTimeMillis() / 1000, picture.take(40))
+        // Each cover's own big lettering first in "Missing one?" (tap one that's a title).
+        val coverLines = covers.map { CoverGrid.title(it) }.filter { it.length >= 3 }
+        val tidy = found.map { it.copy(title = tidyTitle(it.title), author = it.author?.let(::unescape)) }
+        return Trap(post, tidy, System.currentTimeMillis() / 1000, (coverLines + picture).distinct().take(60), slots.map { sl -> sl.copy(title = sl.title?.let(::tidyTitle)) })
     }
 
     /** The same book found twice (by its words and by its picture): kept once, the first time. */

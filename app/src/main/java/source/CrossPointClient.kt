@@ -221,6 +221,26 @@ class CrossPointClient(private val account: Account) {
         send("DELETE", "/api/v1/progress/${doc(document)}")
     }
 
+    /** A reading session your device measured: when it began (unix seconds), how long, and the UTC offset it was read at. */
+    data class ReadingSession(val document: String, val start: Long, val secs: Int, val offsetMin: Int)
+
+    /**
+     * The reading sessions your devices measured (GET /api/v1/stats/sessions/export, the session
+     * log as JSON Lines). The log also holds stand-ins for days known only as a total (offset 1,
+     * at noon); those are left out.
+     */
+    fun sessions(tzOffsetMinutes: Int): List<ReadingSession> {
+        val r = Http.request("GET", account.server + "/api/v1/stats/sessions/export?tz=$tzOffsetMinutes", headers() + ("Accept" to "application/x-ndjson"), timeoutMs = 30_000)
+        check(r)
+        return r.body.lineSequence().mapNotNull { line ->
+            val o = runCatching { JSONObject(line.trim().takeIf { it.startsWith("{") } ?: return@mapNotNull null) }.getOrNull() ?: return@mapNotNull null
+            val tz = o.optInt("tz", 1)
+            if (tz == 1) return@mapNotNull null
+            val doc = o.optString("doc").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            ReadingSession(doc, o.optLong("start"), o.optInt("secs"), tz)
+        }.toList()
+    }
+
     /** Every book's pages read and finish date (GET /api/v1/stats/activity). */
     fun activity(tzOffsetMinutes: Int): List<BookActivity> {
         val o = get("/api/v1/stats/activity?tz=$tzOffsetMinutes")

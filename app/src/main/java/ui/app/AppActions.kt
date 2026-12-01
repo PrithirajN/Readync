@@ -27,6 +27,8 @@ sealed interface AppAction {
     data object Deals : AppAction
     /** The Highlights tab (the Library's "see all", a highlight notification). */
     data object Highlights : AppAction
+    /** Real spines from a photo of a shelf; [fromRoom]: closing it goes back to the reading room. */
+    data class ScanShelf(val fromRoom: Boolean = false) : AppAction
 }
 
 /** Which of the Catalogs tab's views to show (Search, Posts, Deals), when something outside it asks. */

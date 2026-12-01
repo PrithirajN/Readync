@@ -85,15 +85,24 @@ class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     private suspend fun post(app: ReadyncApp, key: String, url: String) {
         ShareJobs.progress(key, "Reading the post")
+        // A live alert while it works: each step, with a count and a bar where there is one, and Stop.
+        val live = io.github.prithirajn.readync.ui.LiveUpdates
+        live.handlers["post.stop:$key"] = { ShareJobs.stop(app, key) }
+        live.postReading(app, key, "Reading the post", 0, 0)
         val r = try {
-            kotlin.Result.success(PostBooks.find(app, url) { ShareJobs.progress(key, it) })
+            kotlin.Result.success(PostBooks.find(app, url, { ShareJobs.progress(key, it); live.postReading(app, key, it, 0, 0) },
+                { text, done, total -> ShareJobs.progress(key, text); live.postReading(app, key, text, done, total) }))
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Stopped (by you, or by Android after too long): not an error with the post.
             if (!isStopped) ShareJobs.postError.value = url to "It took too long; tap Find the books to try again"
+            live.handlers.remove("post.stop:$key")
+            live.postDone(app)
             throw e
         } catch (e: Exception) {
             kotlin.Result.failure(e)
         }
+        live.handlers.remove("post.stop:$key")
+        live.postDone(app)
         r.onSuccess { t ->
             synchronized(PostBooks) {
                 PostBooks.save(app, listOf(t) + PostBooks.saved(app).filter { PostBooks.keyOf(it.post.url) != PostBooks.keyOf(t.post.url) && PostBooks.keyOf(it.post.url) != PostBooks.keyOf(url) })

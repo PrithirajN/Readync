@@ -372,6 +372,69 @@ internal fun RhythmCard(r: Rhythm) {
     }
 }
 
+/** "10 pm", "6 am", "noon": an hour of the day as people say it. */
+private fun hourName(h: Int): String = when (h) {
+    0 -> "midnight"; 12 -> "noon"
+    else -> "${if (h % 12 == 0) 12 else h % 12} ${if (h < 12) "am" else "pm"}"
+}
+
+/**
+ * When in the day you read, from the sessions your CrossPoint device measures: the 24 hours as
+ * bars of ink (your peak hour in full ink), then how many sessions, a typical one and the longest.
+ */
+@Composable
+internal fun WhenCard(state: io.github.prithirajn.readync.data.Snapshot, w: io.github.prithirajn.readync.sync.ReadingSessions.Summary) {
+    val c = Cp.colors
+    val peak = w.peak
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 26.dp).fillMaxWidth()) {
+        Text("When you read", style = CpType.bodyStrong, color = c.text)
+        Text(
+            when {
+                peak == null -> "A few sessions so far from your CrossPoint device"
+                w.nightShare >= 40 -> "Mostly around ${hourName(peak)}: ${w.nightShare}% of it after 9 pm"
+                else -> "Mostly around ${hourName(peak)}"
+            },
+            fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, fontSize = 19.sp, lineHeight = 22.sp, color = c.textMid,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        val max = (w.hours.maxOrNull() ?: 0).coerceAtLeast(1)
+        val spoken = w.hours.withIndex().filter { it.value > 0 }.joinToString(", ") { (h, m) -> "${hourName(h)} $m minutes" }
+        Row(Modifier.fillMaxWidth().height(72.dp).semantics { contentDescription = "Minutes read by hour of the day: $spoken" }, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+            w.hours.forEachIndexed { h, m ->
+                Box(
+                    Modifier.weight(1f).fillMaxHeight((m.toFloat() / max).coerceIn(0.04f, 1f))
+                        .growIn(h / 3)
+                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 1.dp, bottomStart = 1.dp, bottomEnd = 3.dp))
+                        .background(if (m <= 0) c.track else if (h == peak) c.accent else c.accent.copy(alpha = 0.45f)),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth()) {
+            for (label in listOf("12a", "6a", "12p", "6p")) Text(label, style = CpType.mono, color = c.quiet, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.text.copy(alpha = 0.6f)))
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            val longestTitle = w.longestDoc?.let { d -> state.books[d] ?: state.books.values.firstOrNull { d in it.aliases } }?.displayTitle
+            val figures = listOf(
+                w.count.toString() to "sessions · ${w.sinceDays / 30} months",
+                "${w.typicalMin} min" to "a typical session",
+                "${w.longestMin} min" to ("longest" + (longestTitle?.let { " · $it" } ?: "")),
+            )
+            for ((n, label) in figures) {
+                Column(Modifier.weight(1f)) {
+                    FigureText(n, CpType.screenSmall, c.text, maxLines = 1)
+                    Text(label, style = CpType.mono, color = c.accentText, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.text.copy(alpha = 0.2f)))
+    }
+}
+
 /**
  * Everything made from your year in one place (before: Wrapped and the shelf poster here, the top
  * books image and the year's image set under Your library): pick one to make.

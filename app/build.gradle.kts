@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 35
-        versionCode = 545
-        versionName = "4.29.12"
+        versionCode = 612
+        versionName = "4.45.9"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -27,6 +27,9 @@ android {
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
+
+    // The reading sim's pack (pro) is read in place by Godot, which needs it stored uncompressed.
+    androidResources { noCompress += "pck" }
 
     // Each edition has its own signing key, the same for every build of it, on any PC or on GitHub
     // Actions. Android only installs an update over an app (keeping its data, including tracker
@@ -77,12 +80,21 @@ android {
     // The parts that aren't in the public code live in src/private, which only the private repo
     // has: the Book photo studio, and the Kindle, Libby and Audible connections. Without it (the
     // public repo), the build uses the stand-ins in src/stubs, so it still builds and runs.
-    // The shared edition never gets Kindle, Libby or Audible, even when building privately.
+    // The shared edition never gets Kindle, Libby or Audible, even when building privately, nor
+    // the reading corner (it keeps the reading room).
     val hasPrivate = file("src/private").exists()
     sourceSets {
         getByName("main") { java.srcDir(if (hasPrivate) "src/private/studio" else "src/stubs/studio") }
-        getByName("full") { java.srcDir(if (hasPrivate) "src/private/connectors" else "src/stubs/connectors") }
-        getByName("lite") { java.srcDir("src/stubs/connectors") }
+        getByName("full") {
+            java.srcDir(if (hasPrivate) "src/private/connectors" else "src/stubs/connectors")
+            // The reading corner (pro only): its activity, page and manifest entry.
+            java.srcDir(if (hasPrivate) "src/private/corner/java" else "src/stubs/corner")
+            if (hasPrivate) {
+                assets.srcDir("src/private/corner/assets")
+                manifest.srcFile("src/private/corner/AndroidManifest.xml")
+            }
+        }
+        getByName("lite") { java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner") }
     }
 
     buildTypes {
@@ -119,6 +131,8 @@ kotlin {
 }
 
 dependencies {
+    // The reading sim's engine (pro only; Godot 4 as an Android library).
+    if (file("src/private").exists()) "fullImplementation"("org.godotengine:godot:4.7.2.stable")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
 
@@ -127,6 +141,7 @@ dependencies {
     // Web page view in dark mode (algorithmic darkening) on WebViews that support it.
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.compose.ui:ui")
@@ -145,6 +160,11 @@ dependencies {
     // A live barcode scanner (Google's, run by Play services): a framing box over the camera that
     // reads the ISBN the moment it's in view. Needs no camera permission in this app.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Google Books: your Google account's permission for your Books library, asked through Google's
+    // own sheet on the phone (Play services' authorization), so no password or client secret here.
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Plain JVM tests (src/test): SnapshotLimitTest guards the 255-slot limit that kept 4.33.0 from starting.
+    testImplementation("junit:junit:4.13.2")
     // Reading an ISBN live off the camera when it's only printed (no barcode): the camera's
     // frames, read for a barcode and for text as they come.
     implementation("androidx.camera:camera-camera2:1.4.2")

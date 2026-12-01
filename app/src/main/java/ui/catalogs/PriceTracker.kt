@@ -48,6 +48,9 @@ import io.github.prithirajn.readync.ui.theme.CpShapes
 import io.github.prithirajn.readync.ui.theme.CpType
 import io.github.prithirajn.readync.ui.theme.Lora
 
+/** [rupees], for other parts of the app (the reading room's bookshop). */
+fun rupeesText(v: Double): String = rupees(v)
+
 /** "₹1,299" (Indian grouping, no paise unless there are some). */
 internal fun rupees(v: Double): String {
     val nf = java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).apply { maximumFractionDigits = if (v % 1.0 == 0.0) 0 else 2 }

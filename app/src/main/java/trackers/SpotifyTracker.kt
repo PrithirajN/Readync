@@ -296,4 +296,32 @@ object SpotifyTracker : Tracker {
     }
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {}
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {}
+
+    // ---- Audiobooks you listen to only on Spotify ----
+
+    override val readsLibrary = true
+
+    /**
+     * Your saved Spotify audiobooks that you've started, with where you are (from each chapter's
+     * resume point). Spotify gives no time with a place, so a change is dated when it's first seen.
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val out = ArrayList<LibraryBook>()
+        for (raw in pages(session, "/me/audiobooks?limit=50", max = 4).take(40)) {
+            val a = raw.optJSONObject("audiobook") ?: raw
+            val id = a.textOf("id") ?: continue
+            val title = a.textOf("name") ?: continue
+            val p = runCatching { place(chapters(session, id), null) }.getOrNull() ?: continue
+            if (!p.finished && p.share <= 0.0) continue
+            val at = seenSince(session, "libSeen", id, if (p.finished) "done" else "${p.chapter}:${p.offsetMs / 60_000}")
+            out += LibraryBook(
+                id = id, title = title, author = a.optJSONArray("authors").objs().firstOrNull()?.textOf("name"),
+                coverUrl = a.optJSONArray("images").objs().firstOrNull()?.textOf("url"),
+                status = if (p.finished) ReadStatus.FINISHED else ReadStatus.READING,
+                fraction = if (p.finished) 1.0 else p.share, updatedAt = at, keys = setOf("spotify:$id"),
+                finishedAt = if (p.finished) at else null, mediaKind = "audiobook",
+            )
+        }
+        return out
+    }
 }

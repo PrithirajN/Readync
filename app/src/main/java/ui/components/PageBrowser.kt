@@ -93,6 +93,55 @@ object PageBrowser {
      * [ready]: what the page must contain before it's handed back (search results a shop's script
      * fills in after the page itself has loaded); it's looked at again every second or so until then.
      */
+    /**
+     * Loads a page in the unseen browser, waits until its rendered page matches [ready], then runs
+     * [script] there. The script sets `window.__rd` to a string when it's done (it may click
+     * through the page first); that string comes back. Blocking; null on timeout.
+     */
+    fun runScript(context: Context, url: String, ready: Regex, script: String, timeoutMs: Long = 40_000): String? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        val main = Handler(Looper.getMainLooper())
+        val latch = CountDownLatch(1)
+        var out: String? = null
+        var view: WebView? = null
+        val started = System.currentTimeMillis()
+        main.post {
+            val w = runCatching { WebView(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
+            view = w
+            w.settings.javaScriptEnabled = true
+            w.settings.domStorageEnabled = true
+            // A phone-sized page, as people see it.
+            w.layout(0, 0, 1080, 2400)
+            var ran = false
+            var polling = false
+            fun poll() {
+                if (latch.count == 0L) return
+                if (System.currentTimeMillis() - started > timeoutMs) { latch.countDown(); return }
+                if (!ran) {
+                    w.evaluateJavascript("(function(){return document.documentElement.outerHTML})()") { raw ->
+                        val page = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                        if (ready.containsMatchIn(page)) { ran = true; w.evaluateJavascript(script, null) }
+                        main.postDelayed({ poll() }, 800)
+                    }
+                } else {
+                    w.evaluateJavascript("(function(){return window.__rd===undefined||window.__rd===null?null:String(window.__rd)})()") { raw ->
+                        val v = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+                        if (v != null) { out = v; latch.countDown() } else main.postDelayed({ poll() }, 600)
+                    }
+                }
+            }
+            w.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(v: WebView?, u: String?) {
+                    if (!polling) { polling = true; main.postDelayed({ poll() }, 600) }
+                }
+            }
+            w.loadUrl(url)
+        }
+        latch.await(timeoutMs + 2_000, TimeUnit.MILLISECONDS)
+        main.post { view?.run { stopLoading(); destroy() } }
+        return out
+    }
+
     fun fetch(context: Context, url: String, timeoutMs: Long = 25_000, ready: Regex? = null): String? {
         if (Looper.myLooper() == Looper.getMainLooper()) return null // never block the screen
         val main = Handler(Looper.getMainLooper())

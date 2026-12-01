@@ -175,13 +175,22 @@ object Http {
             for ((k, v) in conn.headerFields) {
                 if (k != null) hs[k.lowercase()] = v
             }
+            timeoutsInARow.set(0)
             return HttpResponse(code, hs, text, conn.url.toString())
         } catch (e: IOException) {
+            if (e is java.net.SocketTimeoutException) timeoutsInARow.incrementAndGet()
             throw NetworkException(e.message ?: "Network error", e)
         } finally {
             conn.disconnect()
         }
     }
+
+    /**
+     * Requests that ran out of time one after another, with no answer between (any answer resets
+     * it). A sync stops taking on new parts at a few: the connection is too slow then, and waiting
+     * out every request (20 s each) kept syncs going for many minutes (Bookmarks 298 s, 28 Nov).
+     */
+    val timeoutsInARow = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun request(
         method: String,

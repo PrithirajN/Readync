@@ -45,11 +45,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (PERIODIC_TAG in tags && s.settings.isQuiet(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))) {
             return@withContext Result.success()
         }
-        val result = SyncEngine(app.store).run()
+        // Inside the job's ten minutes: what isn't done by then waits for the next sync.
+        val began = System.currentTimeMillis()
+        val engine = SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = began + JOB_BUDGET_MS }
+        val result = engine.run()
         Notices.after(applicationContext, app.store.snapshot.settings, result, app.store)
-        runCatching { Notices.priceDrops(applicationContext, app.store) }
-        // New highlights out to Threads, when you've turned that on.
-        runCatching { io.github.prithirajn.readync.ui.ThreadsAuto.run(applicationContext, app.store) }
+        if (!isStopped) runCatching { Notices.priceDrops(applicationContext, app.store) }
+        // New highlights out to Threads, when you've turned that on (with time left; else its own check does it).
+        if (!isStopped && System.currentTimeMillis() - began < THREADS_BEFORE_MS) runCatching { io.github.prithirajn.readync.ui.ThreadsAuto.run(applicationContext, app.store) }
         // Everything written out before the system may close the app.
         app.store.flush()
         Result.success()
@@ -59,6 +62,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val PERIODIC = "tracker-sync-periodic"
         private const val NOW = "tracker-sync-now"
         private const val PERIODIC_TAG = "scheduled"
+        /** A background job gets ten minutes; the sync stops taking on new parts after this. */
+        const val JOB_BUDGET_MS = 8 * 60_000L
+        private const val THREADS_BEFORE_MS = 7 * 60_000L
 
         private fun constraints(wifiOnly: Boolean) = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
@@ -520,7 +526,7 @@ object Notices {
 class ExtrasWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
-        SyncEngine(app.store).runExtras()
+        SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = System.currentTimeMillis() + SyncWorker.JOB_BUDGET_MS }.runExtras()
         runCatching { Notices.priceDrops(applicationContext, app.store) }
         app.store.flush()
         Result.success()

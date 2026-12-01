@@ -145,4 +145,33 @@ object JellyfinTracker : Tracker {
             else -> Unit
         }
     }
+
+    // ---- Books you read or listen to only on Jellyfin ----
+
+    override val readsLibrary = true
+
+    /** Your Jellyfin books and audiobooks being read or played through, with where you are. */
+    override fun library(session: Session): List<LibraryBook> {
+        val q = "/Users/${Http.enc(user(session))}/Items?Recursive=true&IncludeItemTypes=Book,AudioBook&Fields=People,RunTimeTicks,UserData&EnableUserData=true&SortBy=DatePlayed&SortOrder=Descending&Limit=100"
+        val items = (get(session, "$q&Filters=IsResumable")?.optJSONArray("Items").objs() +
+            get(session, "$q&Filters=IsPlayed")?.optJSONArray("Items").objs()).distinctBy { it.textOf("Id") }
+        return items.mapNotNull { item ->
+            val id = item.textOf("Id") ?: return@mapNotNull null
+            val title = item.textOf("Name") ?: return@mapNotNull null
+            val ud = item.optJSONObject("UserData") ?: return@mapNotNull null
+            val done = ud.optBoolean("Played")
+            val ticks = item.numOf("RunTimeTicks") ?: 0.0
+            val f = if (done) 1.0 else fraction(ud.numOf("PlayedPercentage"), hundred = true)
+                ?: ud.numOf("PlaybackPositionTicks")?.takeIf { ticks > 0 }?.let { fraction(it / ticks) }
+            if (!done && (f ?: 0.0) <= 0.0) return@mapNotNull null
+            val at = isoSeconds(ud.opt("LastPlayedDate"))
+            LibraryBook(
+                id = id, title = title, author = author(item), coverUrl = null,
+                status = if (done || (f ?: 0.0) >= 0.999) ReadStatus.FINISHED else ReadStatus.READING,
+                fraction = f, updatedAt = at, keys = setOf("jellyfin:$id"),
+                finishedAt = if (done) at.takeIf { it > 0 } else null,
+                mediaKind = if (item.textOf("Type") == "AudioBook") "audiobook" else "ebook",
+            )
+        }
+    }
 }

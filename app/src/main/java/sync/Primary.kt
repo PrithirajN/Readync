@@ -313,7 +313,7 @@ object Primary {
         }
         val origin = s.books[doc]?.origin
         // Mihon only for manga and comics.
-        return (ranking(s, doc) + connected.filter { it != "mihon" || origin == "mihon" || origin == "anilist" || origin == "logged" }).distinct()
+        return (ranking(s, doc) + connected.filter { it != "mihon" || origin == "mihon" || origin == "anilist" || origin == "myanimelist" || origin == "logged" }).distinct()
     }
 
     /**

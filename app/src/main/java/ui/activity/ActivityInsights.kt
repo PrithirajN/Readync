@@ -65,6 +65,10 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
     item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column(Modifier.riseIn(1)) { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
     // How you read (the Library already lists what you're reading).
     data.rhythm?.let { r -> item(key = "rhythm", contentType = "rhythm") { DebugTimed("rhythm") { RhythmCard(r) } } }
+    // When in the day you read, from your CrossPoint device's measured sessions.
+    io.github.prithirajn.readync.sync.ReadingSessions.fromJson(state.extras[io.github.prithirajn.readync.sync.ReadingSessions.KEY])?.takeIf { it.count > 0 }?.let { w ->
+        item(key = "when", contentType = "when") { DebugTimed("when") { WhenCard(state, w) } }
+    }
     item(key = "heat", contentType = "heat") { DebugTimed("heat") { HeatmapCard(state, data) } }
     item(key = "year", contentType = "year") { DebugTimed("year") { YearCard(vm, state, data.year) } }
 }
@@ -130,7 +134,8 @@ internal fun NeedsCard(state: Snapshot, needs: List<Insights.Need>, quietWhenEmp
                                 is Insights.Need.SignIn -> AppActions.pending.value = AppAction.Services
                                 // Straight to that source's own page in Sync, where Sign in is.
                                 is Insights.Need.Source -> AppActions.pending.value = n.page?.let { AppAction.ServicePage(it) } ?: AppAction.Services
-                                is Insights.Need.Matches -> openBook(n.documents.first())
+                                // All of them in one sheet, to tick through (one book: its own page).
+                                is Insights.Need.Matches -> if (n.documents.size == 1) openBook(n.documents.first()) else io.github.prithirajn.readync.ui.MatchReview.open.value = true
                                 is Insights.Need.Positions -> openBook(n.documents.first())
                                 is Insights.Need.Rate -> AppActions.pending.value = AppAction.Rate(n.documents.first())
                             }

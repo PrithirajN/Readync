@@ -316,6 +316,12 @@ class Store(private val file: File, private val secrets: Secrets) {
         o.put("anilistError", s.anilistError ?: JSONObject.NULL)
         o.put("alSeries", JSONObject().also { r -> s.alSeries.forEach { (k, v) -> r.put(k, v) } })
         o.put("alSent", JSONObject().also { r -> s.alSent.forEach { (k, v) -> r.put(k, v) } })
+        s.mal?.let { o.put("mal", it.toJson(secrets.seal(it.token), secrets.seal(it.refresh))) }
+        o.put("malClientId", s.malClientId ?: JSONObject.NULL)
+        o.put("malOkAt", s.malOkAt)
+        o.put("malError", s.malError ?: JSONObject.NULL)
+        o.put("malSeries", JSONObject().also { r -> s.malSeries.forEach { (k, v) -> r.put(k, v) } })
+        o.put("malSent", JSONObject().also { r -> s.malSent.forEach { (k, v) -> r.put(k, v) } })
         o.put("comicMaps", JSONObject().also { r -> s.comicMaps.forEach { (k, v) -> r.put(k, v.toJson()) } })
         o.put("comicMissing", JSONObject().also { r -> s.comicMissing.forEach { (k, v) -> r.put(k, v) } })
         o.put("comicPerVolume", JSONObject().also { r -> s.comicPerVolume.forEach { (k, v) -> r.put(k, v) } })
@@ -613,6 +619,7 @@ class Store(private val file: File, private val secrets: Secrets) {
             mangaUpdatesError = o.str("mangaUpdatesError"),
             muSeries = o.obj("muSeries")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             muSent = o.obj("muSent")?.let { r -> r.keys().asSequence().associateWith { r.optInt(it) } } ?: emptyMap(),
+            mangaLinks = MangaLinks(
             anilist = o.obj("anilist")?.let { m -> secrets.open(m.optString("token"))?.let { AniListAccount.fromJson(m, it) } },
             metronToken = o.optString("metronToken").takeIf { it.isNotBlank() }?.let { secrets.open(it) },
             anilistClientId = o.str("anilistClientId"),
@@ -620,6 +627,13 @@ class Store(private val file: File, private val secrets: Secrets) {
             anilistError = o.str("anilistError"),
             alSeries = o.obj("alSeries")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             alSent = o.obj("alSent")?.let { r -> r.keys().asSequence().associateWith { r.optInt(it) } } ?: emptyMap(),
+            mal = o.obj("mal")?.let { m -> secrets.open(m.optString("token"))?.let { t -> MalAccount.fromJson(m, t, secrets.open(m.optString("refresh")).orEmpty()) } },
+            malClientId = o.str("malClientId"),
+            malOkAt = o.long("malOkAt") ?: 0L,
+            malError = o.str("malError"),
+            malSeries = o.obj("malSeries")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
+            malSent = o.obj("malSent")?.let { r -> r.keys().asSequence().associateWith { r.optInt(it) } } ?: emptyMap(),
+            ),
             comicMaps = o.obj("comicMaps")?.let { r -> r.keys().asSequence().mapNotNull { k -> r.optJSONObject(k)?.let { k to io.github.prithirajn.readync.source.ComicCollections.Map.fromJson(it) } }.toMap() } ?: emptyMap(),
             comicMissing = o.obj("comicMissing")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             comicPerVolume = o.obj("comicPerVolume")?.let { r -> r.keys().asSequence().associateWith { r.optInt(it) } } ?: emptyMap(),

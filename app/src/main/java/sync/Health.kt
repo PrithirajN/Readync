@@ -191,6 +191,17 @@ object Health {
         }
     }
 
+    fun mal(s: Snapshot): Status? {
+        val a = s.mal ?: return null
+        val error = s.malError
+        return when {
+            !a.read && !a.send -> Status(Level.OFF, "MyAnimeList is off", "Your list isn't read and nothing is sent until you switch one back on.")
+            error != null -> Status(Level.BAD, "MyAnimeList needs attention", error)
+            s.malOkAt == 0L -> Status(Level.WARN, "MyAnimeList not read yet", "Your list is read on the next sync. Tap to read it now.")
+            else -> Status(Level.GOOD, "MyAnimeList is linked as ${a.name}", "Chapters on your MAL list reach your trackers as volumes; chapters read here go to MAL.")
+        }
+    }
+
     fun audible(s: Snapshot, now: Long = System.currentTimeMillis()): Status? {
         val a = s.audible ?: return null
         val label = "Audible ${a.store}"

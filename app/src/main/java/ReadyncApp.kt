@@ -1,6 +1,7 @@
 package io.github.prithirajn.readync
 
 import android.app.Application
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebSettings
@@ -55,10 +56,22 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) io.github.prithirajn.readync.ai.LocalModel.release()
     }
 
+    private fun isSimProcess(): Boolean {
+        val name = if (Build.VERSION.SDK_INT >= 28) getProcessName()
+        else runCatching { File("/proc/self/cmdline").readText().trimEnd('\u0000') }.getOrDefault("")
+        return name.endsWith(":sim")
+    }
+
     override fun onCreate() {
         val appStart = android.os.SystemClock.elapsedRealtime()
         Startup.note("before app", Startup.sinceStart())
         super.onCreate()
+        // The reading sim (pro) runs its 3D engine in a process of its own (":sim"); nothing of the
+        // app's own start (the store, syncs, posting, migrations) may run there, or two processes
+        // would write the same files.
+        if (isSimProcess()) return
+        // Which work started in the app should hand over to a background job when you leave it.
+        runCatching { io.github.prithirajn.readync.sync.AppVisibility.follow() }
         // Started first thing (not earlier, in attachBaseContext: the keystore that opens your sign-ins
         // must be ready, or they'd read as missing).
         storeLoad = java.util.concurrent.FutureTask {

@@ -105,6 +105,45 @@ object MangaSources {
         return out
     }
 
+    fun fromMal(e: io.github.prithirajn.readync.source.MyAnimeList.Entry): MihonBackup.Series {
+        val comic = false
+        return MihonBackup.Series(
+            source = -3, url = "mal:${e.mediaId}", title = e.title, author = e.author, coverUrl = e.coverUrl, favorite = true,
+            chapters = (1..e.chapters.coerceAtLeast(0)).map { n ->
+                MihonBackup.Chapter("mal:$n", "Chapter $n", n.toDouble(), true, 0, if (n == e.chapters) e.updatedAt else null)
+            },
+            tracking = listOf(MihonBackup.Tracking(MihonBackup.MYANIMELIST, e.mediaId, e.chapters.toDouble())),
+            origin = "myanimelist", otherTitles = e.otherTitles, comic = comic,
+        )
+    }
+
+    /** A series caught up with what MyAnimeList says you've read. */
+    fun withMal(s: MihonBackup.Series, e: io.github.prithirajn.readync.source.MyAnimeList.Entry): MihonBackup.Series {
+        val tracking = s.tracking.filter { it.trackerId != MihonBackup.MYANIMELIST } + MihonBackup.Tracking(MihonBackup.MYANIMELIST, e.mediaId, e.chapters.toDouble())
+        val read = s.chapters.filter { it.read }.mapNotNull { it.number }.maxOrNull() ?: 0.0
+        if (e.chapters <= read) return s.copy(tracking = tracking, otherTitles = (s.otherTitles + e.otherTitles + e.title).distinct())
+        val have = s.chapters.mapNotNull { it.number?.toInt() }.toSet()
+        val chapters = s.chapters.map { c ->
+            val n = c.number ?: return@map c
+            if (n <= e.chapters + 1e-6 && !c.read) c.copy(read = true, readAt = if (n.toInt() == e.chapters) (e.updatedAt ?: c.readAt) else c.readAt) else c
+        } + (1..e.chapters).filter { it !in have }.map { n ->
+            MihonBackup.Chapter("mal:$n", "Chapter $n", n.toDouble(), true, 0, if (n == e.chapters) e.updatedAt else null)
+        }
+        return s.copy(chapters = chapters, tracking = tracking, otherTitles = (s.otherTitles + e.otherTitles + e.title).distinct())
+    }
+
+    /** [list] with your MyAnimeList entries: each one on a series already here (by MAL id, else by title) catches it up; the rest are added. */
+    fun withMalList(list: List<MihonBackup.Series>, mal: List<io.github.prithirajn.readync.source.MyAnimeList.Entry>): List<MihonBackup.Series> {
+        if (mal.isEmpty()) return list
+        val used = HashSet<Long>()
+        val out = list.map { s ->
+            val e = mal.firstOrNull { it.mediaId == s.malId }
+                ?: if (s.malId == null) mal.firstOrNull { e -> e.mediaId !in used && (listOf(e.title) + e.otherTitles).any { t -> (listOf(s.title) + s.otherTitles).any { Matcher.baseTitle(it) == Matcher.baseTitle(t) } } } else null
+            if (e == null) s else { used += e.mediaId; withMal(s, e) }
+        }
+        return out + mal.filter { it.mediaId !in used }.map(::fromMal)
+    }
+
     /** Both lists as one: each Mihon series with its AniList entry (by AniList id, else by title), then AniList's others. */
     fun merge(mihon: List<MihonBackup.Series>, anilist: List<AniList.Entry>): List<MihonBackup.Series> {
         val used = HashSet<Long>()

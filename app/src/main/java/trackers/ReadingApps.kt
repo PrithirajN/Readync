@@ -246,3 +246,37 @@ object Anchors {
         return runCatching { java.io.File(io.github.prithirajn.readync.source.BookCopies.dir(ctx), c.file).readBytes() }.getOrNull()
     }
 }
+// ---- Bringing in books read only in a reading app (their own library) ----
+
+/** A field's text, or null when missing, null or blank. */
+internal fun JSONObject.textOf(k: String): String? = if (!has(k) || isNull(k)) null else optString(k, "").trim().takeIf { it.isNotEmpty() }
+
+/** A field's number, or null. */
+internal fun JSONObject.numOf(k: String): Double? = if (!has(k) || isNull(k)) null else (opt(k) as? Number)?.toDouble() ?: optString(k).toDoubleOrNull()
+
+/** The objects in a JSON array (skipping anything else). */
+internal fun JSONArray?.objs(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+/**
+ * When [id]'s place [value] was first seen as it is now (unix seconds), for services that give no
+ * time with a place: a change is dated when this app first sees it. Kept in [session] under [key].
+ */
+internal fun seenSince(session: Session, key: String, id: String, value: String): Long {
+    val seen = session.data.optJSONObject(key) ?: JSONObject()
+    val was = seen.optJSONObject(id)
+    if (was != null && was.optString("v") == value) return was.optLong("at")
+    val at = System.currentTimeMillis() / 1000
+    session.put(key, seen.put(id, JSONObject().put("v", value).put("at", at)))
+    return at
+}
+
+/**
+ * Books once listed as being read there, so one that leaves its "continue reading" list (finished,
+ * put down) is still looked up. Adds [now] and gives back the earlier ones not in it (newest 200 kept).
+ */
+internal fun earlierListed(session: Session, key: String, now: Collection<String>): List<String> {
+    val old = session.data.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+    val all = (now + old).distinct().take(200)
+    if (all != old) session.put(key, JSONArray(all))
+    return old.filter { it !in now }
+}

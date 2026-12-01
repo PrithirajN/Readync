@@ -166,12 +166,19 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     val c = Cp.colors
 
     // From outside the screen: a notification ("rate it"), a shortcut, a shared link.
+    var scanningShelf by remember { mutableStateOf(false) }
+    var scanFromRoom by remember { mutableStateOf(false) }
+    // Opened from the reading room's camera button: closing it (or saving) goes back into the room.
+    if (scanningShelf) ShelfScanDialog(state,
+        onClose = { scanningShelf = false; if (scanFromRoom) io.github.prithirajn.readync.RoomEntry.open(listContext) },
+        onOpenRoom = { scanningShelf = false; io.github.prithirajn.readync.RoomEntry.open(listContext) })
     val pending by AppActions.pending.collectAsState()
     LaunchedEffect(pending) {
         when (val a = pending) {
             is AppAction.Rate -> { open = null; rating = a.document; AppActions.pending.value = null }
             is AppAction.AddBook -> { addQuery = ""; adding = true; AppActions.pending.value = null }
             is AppAction.OpenBook -> { open = a.document; AppActions.pending.value = null }
+            is AppAction.ScanShelf -> { scanningShelf = true; scanFromRoom = a.fromRoom; AppActions.pending.value = null }
             is AppAction.AddFromShare -> { addQuery = a.query; adding = true; AppActions.pending.value = null }
             is AppAction.Snap -> {
                 // The physical book you were last on; none yet means adding one first.
@@ -230,6 +237,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 TabHeader("your library", greeting()) {
                     // With an on-device model: ask about your reading.
                     if (aiReady) IconCircleButton(R.drawable.lucide_sparkles, "Ask about your reading", { asking = true }, tint = c.textMid)
+                    // The reading room: your books as a library you can walk round, in 3D.
+                    IconCircleButton(R.drawable.lucide_library_big, io.github.prithirajn.readync.RoomEntry.label, { io.github.prithirajn.readync.RoomEntry.open(listContext) }, tint = c.textMid)
                     IconCircleButton(R.drawable.lucide_search, "Search", { searching = !searching; if (!searching) query = "" }, tint = if (searching) c.accentText else c.textMid)
                     // a physical book: added from Hardcover or Seekquel, updated by photo or page.
                     IconCircleButton(R.drawable.lucide_plus, "Add a book", { addQuery = ""; adding = true }, tint = c.textMid)
@@ -276,6 +285,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     it is io.github.prithirajn.readync.sync.Insights.Need.SignIn || it is io.github.prithirajn.readync.sync.Insights.Need.Source || it is io.github.prithirajn.readync.sync.Insights.Need.Matches
                 }
                 if (needs.isNotEmpty()) item(key = "needs") { Box(Modifier.animateItem()) { NeedsCard(state, needs, quietWhenEmpty = true) } }
+                // The same book here twice (from two places)?
+                item(key = "dupes") { Box(Modifier.animateItem()) { DuplicatesCard(vm, state) } }
                 if (toCheck.isNotEmpty()) item(key = "to-check") {
                     Row(
                         Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().clip(CpShapes.card).background(c.accentTint)
@@ -1476,6 +1487,7 @@ internal fun originLabel(origin: String): String? = when (origin.lowercase()) {
     "everand" -> "Everand"
     "mihon" -> "Mihon"
     "anilist" -> "AniList"
+    "myanimelist" -> "MyAnimeList"
     "logged" -> "your log"
     "moonreader" -> "Moon+ Reader"
     "koreader" -> "KOReader"

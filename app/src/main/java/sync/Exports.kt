@@ -76,7 +76,13 @@ object Exports {
         val token = s.readwiseToken ?: return
         // Readwise linked on the crosspoint-sync server too: it sends CrossPoint's own highlights there.
         val cpIds = if ("readwise" in s.serverLinked) s.cpClips.map { it.id }.toSet() else emptySet()
-        val todo = books(s).flatMap { (b, items) -> items.filter { it.clip.id !in s.readwiseDone && it.clip.id !in cpIds }.map { b to it } }
+        // Books matched in Readwise Reader with its highlights on get them there, on the book's
+        // document (the same Readwise account): sent here as well they'd show twice.
+        val reader = s.service("readwise-reader").takeIf { it.linked && it.enabled && it.highlights && !it.needsReauth }
+        fun inReader(b: Book) = reader != null &&
+            s.link("readwise-reader", b.document)?.let { it.externalId != null && it.source != io.github.prithirajn.readync.data.LinkSource.NONE } == true
+        val todo = books(s).filter { (b, _) -> !inReader(b) }
+            .flatMap { (b, items) -> items.filter { it.clip.id !in s.readwiseDone && it.clip.id !in cpIds }.map { b to it } }
         if (todo.isEmpty()) return
         // In batches; each batch remembered as sent once Readwise has it.
         for (batch in todo.chunked(100)) {

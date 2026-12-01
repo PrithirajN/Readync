@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.width
 import io.github.prithirajn.readync.R
 import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.source.PostBooks
@@ -151,7 +152,7 @@ fun PostBooksView(vm: AppViewModel, state: Snapshot) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         VSpace(14)
         Text("Books in a post", style = CpType.section, color = c.text)
-        Quiet("Paste a TikTok, Instagram, Threads or YouTube post (or share it to Readync) and the books it names are found: from its caption, the words on its picture and its hashtags, each checked against Google Books. For books only shown in the video, share screenshots or a screen recording of it.")
+        Quiet("Paste a TikTok, Instagram, Threads, X or YouTube post (or share it to Readync) and the books it names are found: from its caption, the words on its picture and its hashtags, each checked against Goodreads, Google Books and Open Library. For books only shown in the video, share screenshots or a screen recording of it.")
         VSpace(10)
         CpTextField(link, { link = it; error = null }, "Post link", placeholder = "https://www.tiktok.com/@…/video/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
         VSpace(8)
@@ -189,6 +190,13 @@ fun PostBooksView(vm: AppViewModel, state: Snapshot) {
                 if (i >= 0) { traps[i] = traps[i].copy(books = traps[i].books + f); PostBooks.save(context, traps) }
                 if (error != null && traps.firstOrNull()?.at == t.at) error = null
             },
+            onSlot = { n, title ->
+                val i = traps.indexOfFirst { it.at == t.at && it.post.url == t.post.url }
+                if (i >= 0 && n in traps[i].covers.indices) {
+                    traps[i] = traps[i].copy(covers = traps[i].covers.mapIndexed { k, s2 -> if (k == n) s2.copy(title = title) else s2 })
+                    PostBooks.save(context, traps)
+                }
+            },
         )
     }
     }
@@ -196,7 +204,7 @@ fun PostBooksView(vm: AppViewModel, state: Snapshot) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew: Boolean = false, onRemove: () -> Unit, onAgain: () -> Unit, onAdd: (PostBooks.Found) -> Unit) {
+private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew: Boolean = false, onRemove: () -> Unit, onAgain: () -> Unit, onAdd: (PostBooks.Found) -> Unit, onSlot: (Int, String) -> Unit = { _, _ -> }) {
     val c = Cp.colors
     val context = LocalContext.current
     fun inLibrary(f: PostBooks.Found) = state.books.values.any { b ->
@@ -211,6 +219,8 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
     var showWords by remember(t.at) { mutableStateOf(t.books.isEmpty()) }
     var typed by remember(t.at) { mutableStateOf("") }
     var looking by remember(t.at) { mutableStateOf<String?>(null) }
+    // The cut-out cover being named by hand, if any: what's found is written on it.
+    var naming by remember(t.at) { mutableStateOf<Int?>(null) }
     fun look(name: String) {
         if (looking != null || name.isBlank()) return
         looking = name
@@ -223,6 +233,7 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                 f == null -> said = "Couldn't look that up"
                 t.books.any { Matcher.sameBook(it.title, it.author, f.title, f.author) } -> said = "${f.title} is already here"
                 else -> {
+                    naming?.let { onSlot(it, f.title) }; naming = null
                     focus = f.title; onAdd(f); typed = ""
                     said = if (f.from == "typed") "Added as written (Google Books doesn't list it yet)" else "Found ${f.title}"
                 }
@@ -289,6 +300,34 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                     PillButton("Details", { details = f }, Modifier.weight(1f))
                     PillButton(if (inLibrary(f)) "In library" else "Want to read", { vm.addPostBooks(listOf(f)) { said = it } }, Modifier.weight(1f), outlined = inLibrary(f))
                     PillButton("Track", { vm.trackPostBooks(listOf(f)) { said = it } }, Modifier.weight(1f))
+                }
+            }
+        }
+        // Each cover cut out of its pictures, with the book it turned out to be, or "Not recognised"
+        // to name it yourself (its lettering is put in the box to correct).
+        if (t.covers.isNotEmpty()) {
+            VSpace(10)
+            val known = t.covers.count { it.title != null }
+            Quiet("Covers in its pictures: $known of ${t.covers.size} recognised. Tap one that isn't to name it.", color = c.textMid)
+            VSpace(6)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                t.covers.forEachIndexed { i, slot ->
+                    val on = naming == i || (slot.title != null && slot.title == focus)
+                    Column(
+                        Modifier.width(64.dp).clip(RoundedCornerShape(8.dp))
+                            .bouncyClickable(RoundedCornerShape(8.dp), pressedScale = 0.96f, onClickLabel = slot.title ?: "Name this cover") {
+                                if (slot.title != null) { focus = slot.title; naming = null }
+                                else { naming = i; showWords = true; typed = slot.words }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) c.accent else if (slot.title == null) c.errorText.copy(alpha = 0.5f) else c.hairline, RoundedCornerShape(6.dp))) {
+                            BookCover("file:" + slot.file, slot.words, 60.dp, 88.dp)
+                        }
+                        VSpace(3)
+                        Text(slot.title ?: "Not recognised", style = CpType.small.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = if (slot.title == null) c.errorText else c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

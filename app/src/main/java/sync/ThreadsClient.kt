@@ -142,19 +142,44 @@ object ThreadsClient {
             if (round == 1) { if (unreachable == 0) break; Thread.sleep(6_000); errors.clear(); unreachable = 0 }
             for (i in hosts.indices.sortedBy { if (it == lastGood) -1 else it }) {
                 try {
-                    return hosts[i].put(bytes, fileName, type).also { lastGood = i }
+                    val url = hosts[i].put(bytes, fileName, type)
+                    // A file that arrived cut short (a connection dropped mid-upload) shows half grey on
+                    // Instagram and Threads: checked before it's used, and the next host tried.
+                    if (!arrivedWhole(url, bytes)) { errors += "${hosts[i].name}: the file arrived cut short"; continue }
+                    lastGood = i
+                    return url
                 } catch (e: Exception) {
                     if (io.github.prithirajn.readync.net.Http.isOffline(e)) unreachable++
                     errors += "${hosts[i].name}: " + (e.message ?: "failed")
                 }
             }
         }
-        // None of them reachable by name: the phone's internet, or its DNS (a Private DNS or ad blocker
-        // that blocks file hosts), not the hosts themselves.
-        val why = if (unreachable == hosts.size)
-            "Couldn't reach any picture host for Threads. Check the internet; if it's on, a Private DNS or ad blocker may be blocking file hosts (Settings › Network › Private DNS)."
-        else "Couldn't put the picture up for Threads"
-        throw ThreadsException("$why (" + errors.joinToString("; ") + ")")
+        // None of them reachable by name. Usually Readync had no internet just then: Android cuts a
+        // background app off while the phone sleeps (or when its background data is limited), and
+        // every name then fails at once. Told apart by asking for a name that's never blocked.
+        if (unreachable == hosts.size) {
+            val online = runCatching { java.net.InetAddress.getAllByName("connectivitycheck.gstatic.com").isNotEmpty() }.getOrDefault(false)
+            if (!online) throw io.github.prithirajn.readync.net.NetworkException("No internet for Readync just then (the phone asleep, or its background data limited); it goes up at the next chance")
+            throw ThreadsException(
+                "None of the picture hosts could be reached, though the internet works: something on this network is blocking them " +
+                    "(an ad-blocking app or VPN, a Private DNS, or the Wi-Fi's router). (" + errors.joinToString("; ") + ")",
+            )
+        }
+        throw ThreadsException("Couldn't put the picture up (" + errors.joinToString("; ") + ")")
+    }
+
+    /**
+     * Whether the file at [url] is all of [sent]: its size from the host (HEAD), or for a picture the
+     * host doesn't give a size for, the file fetched back and compared. A big video without a size
+     * given is taken as it is (too costly to fetch back).
+     */
+    private fun arrivedWhole(url: String, sent: ByteArray): Boolean {
+        val head = runCatching { io.github.prithirajn.readync.net.Http.request("HEAD", url, emptyMap(), timeoutMs = 15_000) }.getOrNull()
+        val len = head?.takeIf { it.ok }?.header("content-length")?.toLongOrNull()
+        if (len != null && len > 0) return len == sent.size.toLong()
+        if (sent.size > 6_000_000) return true
+        val got = io.github.prithirajn.readync.net.Http.bytes(url, maxBytes = sent.size + 4096, timeoutMs = 30_000) ?: return false
+        return got.size == sent.size && got.copyOfRange(maxOf(0, got.size - 64), got.size).contentEquals(sent.copyOfRange(maxOf(0, sent.size - 64), sent.size))
     }
 
     /** Waits until Threads has fetched a picture for [container] (up to about a minute). */

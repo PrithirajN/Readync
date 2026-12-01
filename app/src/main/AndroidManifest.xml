@@ -48,6 +48,14 @@
         <!-- Shares from other apps land here, unseen, in the app you shared from: a book post or a
              shop's page is handled in the background (so Back takes you straight back), anything
              else is passed on to the one Readync window. -->
+        <!-- The reading room: a 3D library of your books (assets/library). -->
+        <activity
+            android:name=".LibraryRoomActivity"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity
             android:name=".ShareActivity"
             android:exported="true"

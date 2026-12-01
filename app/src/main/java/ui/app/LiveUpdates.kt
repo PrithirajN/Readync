@@ -160,6 +160,25 @@ object LiveUpdates {
     private fun mb(bytes: Long): String =
         if (bytes >= 1_000_000) String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0) else "${(bytes / 1000).coerceAtLeast(1)} KB"
 
+    // ---- 3. A post being read for its books ----
+
+    const val POST_ID = 4102
+
+    /**
+     * A shared post being read: the step ("Reading cover 7 of 18", "Looking up cover 3 of 18") with
+     * its count on the chip and a bar, and Stop. [total] 0 = a step with no count yet.
+     */
+    fun postReading(context: Context, key: String, step: String, done: Int, total: Int) {
+        val b = base(context, "Finding the books in a post", step, if (total > 0) "$done/$total" else "Reading")
+            .setContentIntent(open(context, 48))
+            .addAction(0, "Stop", button(context, "post.stop:$key", 49))
+            .setProgress(total.coerceAtLeast(0), done.coerceIn(0, total.coerceAtLeast(0)), total <= 0)
+        post(context, POST_ID, b)
+    }
+
+    /** The post's reading done (or stopped): the live alert goes (the result has its own notification). */
+    fun postDone(context: Context) = cancel(context, POST_ID)
+
     // ---- 4. A sync you started ----
 
     /** A sync you started: which step it's on (on the chip, "Syncing"), the time it's taken. */
@@ -185,6 +204,7 @@ class LiveUpdateReceiver : BroadcastReceiver() {
             when {
                 action.startsWith("timer.") -> LiveUpdates.cancel(context, LiveUpdates.TIMER_ID)
                 action.startsWith("download.cancel:") -> LiveUpdates.cancel(context, LiveUpdates.downloadId(action.removePrefix("download.cancel:")))
+                action.startsWith("post.stop:") -> LiveUpdates.cancel(context, LiveUpdates.POST_ID)
             }
         }
     }

@@ -56,7 +56,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** What the ⋯ menu on a book opens. */
-enum class BookAction { EDIT, COVER, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK }
+enum class BookAction { EDIT, COVER, SPINE, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK }
 
 /**
  * The companion app's ⋯ menu for a book: edit title & author, change cover, reading dates,
@@ -124,6 +124,10 @@ private fun EditBookSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose
                 RowDivider()
                 NavRow(R.drawable.lucide_image, "Cover", "Its other editions, other sites, or one from your photos") { sub = BookAction.COVER }
                 RowDivider()
+                val spineCtx = androidx.compose.ui.platform.LocalContext.current
+                val hasSpine = remember(book.document, sub) { io.github.prithirajn.readync.data.SpinePhotos.get(spineCtx, book.document) != null }
+                NavRow(R.drawable.lucide_camera, "Spine photo", if (hasSpine) "Your copy's spine, on the reading room's shelves" else "Photograph your copy's spine for the reading room") { sub = BookAction.SPINE }
+                RowDivider()
                 NavRow(R.drawable.lucide_calendar_days, "Reading dates", "When you started and finished") { sub = BookAction.DATES }
                 RowDivider()
                 NavRow(R.drawable.lucide_hash, "Print pages", book.pageCount?.let { "$it pages" } ?: "Not set") { sub = BookAction.PAGES }
@@ -186,6 +190,7 @@ fun BookActionSheet(vm: AppViewModel, state: Snapshot, book: Book, action: BookA
         BookAction.COPY -> androidx.compose.runtime.LaunchedEffect(book.document) { vm.toggleBookCopy(book.document); onClose() }
         BookAction.EDIT -> EditDetailsSheet(vm, book, onClose)
         BookAction.COVER -> CoverSheet(vm, book, onClose)
+        BookAction.SPINE -> SpinePhotoSheet(book, onClose)
         BookAction.DATES -> DatesSheet(vm, book, onClose)
         BookAction.PAGES -> PagesSheet(vm, book, onClose)
         BookAction.KOSYNC -> KosyncLinkSheet(vm, state, book, onClose)

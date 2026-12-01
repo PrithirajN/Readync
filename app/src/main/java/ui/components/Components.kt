@@ -474,6 +474,12 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
     "bookorbit" -> Color(0xFF3A3A3A)
     "spotify" -> Color(0xFF1DB954)
     "readest" -> Color(0xFFD9822B)
+    "literal" -> Color(0xFF7A7A7A)
+    "bookwyrm" -> Color(0xFF3D7CC9)
+    "openlibrary", "open" -> Color(0xFF0376B8)
+    "kavita" -> Color(0xFF4AC694)
+    "komga" -> Color(0xFF005ED3)
+    "googlebooks" -> Color(0xFF4285F4)
     "micro.blog" -> Color(0xFF3B7DD8)
     "kindle" -> Color(0xFF1F7FA6)
     "libby" -> Color(0xFFB0285A)
@@ -482,6 +488,7 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
     "everand" -> Color(0xFF1E7B85)
     "mihon" -> Color(0xFF3D6FD8)
     "anilist" -> Color(0xFF0B8FD9)
+    "myanimelist" -> Color(0xFF2E51A2)
     "mangaupdates" -> Color(0xFFD9542B)
     else -> {
         val h = (name.hashCode() and 0x7fffffff) % 360
@@ -496,6 +503,19 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
 @Composable
 fun ServiceTile(name: String, size: Dp = 36.dp, muted: Boolean = false) {
     val c = Cp.colors
+    // The service's own app icon, when it has one here: faded to grey while paused.
+    serviceLogo(name)?.let { res ->
+        val fade by androidx.compose.animation.core.animateFloatAsState(if (muted) 1f else 0f, Motion.medium(), label = "logoFade")
+        val matrix = androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1f - fade) }
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(res), contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(matrix),
+            alpha = 1f - 0.5f * fade,
+            modifier = Modifier.size(size).clip(serviceTileShape(size)),
+        )
+        return
+    }
     // A paused service's stamp is printed faded into the paper (solid, so nothing shows through).
     val col by animateColorAsState(if (muted) androidx.compose.ui.graphics.lerp(serviceColor(name), c.track, 0.7f) else serviceColor(name), Motion.medium(), label = "tile")
     val ink by animateColorAsState(if (muted) c.quiet else Color.White, Motion.medium(), label = "tileInk")
@@ -546,3 +566,56 @@ internal fun serviceTileShape(size: androidx.compose.ui.unit.Dp) =
 
 /** Keeps a word with an apostrophe in it (Cookbook's, Anarchist’s) on one line: a word joiner after the apostrophe. */
 fun String.wholeWords(): String = replace(Regex("([’'])(?=\\p{L})"), "$1\u2060")
+
+/** The app icon for a service, by its name as shown ("Google Books", "Moon+ Reader", "KOSync server"…), or null. */
+fun serviceLogo(name: String): Int? {
+    val key = name.lowercase().let { n ->
+        when {
+            "kindle" in n -> "kindle"
+            "kosync" in n || "koreader" in n -> "koreader"
+            "moon" in n -> "moonreader"
+            "readwise" in n -> "readwise"
+            "crosspoint" in n -> "crosspoint"
+            "manga & comics" in n -> "mihon"
+            else -> n.filter { it.isLetterOrDigit() }
+        }
+    }
+    return LOGOS[key]
+}
+
+// Each service's own app icon (from its app store listing or project), in res/drawable-nodpi.
+private val LOGOS = mapOf(
+    "anilist" to io.github.prithirajn.readync.R.drawable.svc_anilist,
+    "audible" to io.github.prithirajn.readync.R.drawable.svc_audible,
+    "audiobookshelf" to io.github.prithirajn.readync.R.drawable.svc_audiobookshelf,
+    "bookfusion" to io.github.prithirajn.readync.R.drawable.svc_bookfusion,
+    "bookorbit" to io.github.prithirajn.readync.R.drawable.svc_bookorbit,
+    "bookwyrm" to io.github.prithirajn.readync.R.drawable.svc_bookwyrm,
+    "crosspoint" to io.github.prithirajn.readync.R.drawable.svc_crosspoint,
+    "everand" to io.github.prithirajn.readync.R.drawable.svc_everand,
+    "fable" to io.github.prithirajn.readync.R.drawable.svc_fable,
+    "goodreads" to io.github.prithirajn.readync.R.drawable.svc_goodreads,
+    "googlebooks" to io.github.prithirajn.readync.R.drawable.svc_googlebooks,
+    "hardcover" to io.github.prithirajn.readync.R.drawable.svc_hardcover,
+    "hoopla" to io.github.prithirajn.readync.R.drawable.svc_hoopla,
+    "jellyfin" to io.github.prithirajn.readync.R.drawable.svc_jellyfin,
+    "kavita" to io.github.prithirajn.readync.R.drawable.svc_kavita,
+    "kindle" to io.github.prithirajn.readync.R.drawable.svc_kindle,
+    "komga" to io.github.prithirajn.readync.R.drawable.svc_komga,
+    "koreader" to io.github.prithirajn.readync.R.drawable.svc_koreader,
+    "libby" to io.github.prithirajn.readync.R.drawable.svc_libby,
+    "librarything" to io.github.prithirajn.readync.R.drawable.svc_librarything,
+    "literal" to io.github.prithirajn.readync.R.drawable.svc_literal,
+    "mangaupdates" to io.github.prithirajn.readync.R.drawable.svc_mangaupdates,
+    "microblog" to io.github.prithirajn.readync.R.drawable.svc_microblog,
+    "mihon" to io.github.prithirajn.readync.R.drawable.svc_mihon,
+    "moonreader" to io.github.prithirajn.readync.R.drawable.svc_moonreader,
+    "myanimelist" to io.github.prithirajn.readync.R.drawable.svc_myanimelist,
+    "openlibrary" to io.github.prithirajn.readync.R.drawable.svc_openlibrary,
+    "pagebound" to io.github.prithirajn.readync.R.drawable.svc_pagebound,
+    "readest" to io.github.prithirajn.readync.R.drawable.svc_readest,
+    "readwise" to io.github.prithirajn.readync.R.drawable.svc_readwise,
+    "seekquel" to io.github.prithirajn.readync.R.drawable.svc_seekquel,
+    "spotify" to io.github.prithirajn.readync.R.drawable.svc_spotify,
+    "storygraph" to io.github.prithirajn.readync.R.drawable.svc_storygraph
+)

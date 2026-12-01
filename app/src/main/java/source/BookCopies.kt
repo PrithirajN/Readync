@@ -142,6 +142,13 @@ object BookCopies {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, EpubText.Book>?) = size > 2
     }
 
+    /** The copy's chapters (titles and where each starts), for reading it in the reading room. Blocking. */
+    fun outline(context: Context, document: String): List<EpubText.Heading> {
+        val c = get(context, document) ?: return emptyList()
+        val bytes = runCatching { File(dir(context), c.file).readBytes() }.getOrNull() ?: return emptyList()
+        return EpubText.outline(bytes)
+    }
+
     /** The copy of [document], opened (the last two are kept open). */
     fun open(context: Context, document: String): EpubText.Book? {
         synchronized(opened) { opened[document]?.let { return it } }

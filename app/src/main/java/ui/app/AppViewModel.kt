@@ -2682,7 +2682,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val t = token?.trim()?.ifBlank { null }
             val ok = t == null || io { io.github.prithirajn.readync.source.UpcomingSff.metronTokenWorks(t) }
             if (ok) io {
-                store.update { it.copy(metronToken = t, releasesChecked = it.releasesChecked - "metron:pull" - "sff:comics", extras = it.extras - "metron.refused") }
+                store.update { it.copy(mangaLinks = it.mangaLinks.copy(metronToken = t), releasesChecked = it.releasesChecked - "metron:pull" - "sff:comics", extras = it.extras - "metron.refused") }
                 if (t == null) store.update { st -> st.copy(releases = st.releases.filterKeys { !it.startsWith("metron:") }) }
             }
             done(ok)
@@ -2891,7 +2891,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps the API client id you registered on AniList, ready for sign-in. */
     fun setAniListClient(id: String) {
-        viewModelScope.launch { io { store.update { it.copy(anilistClientId = id.trim().takeIf { s -> s.isNotEmpty() }) } } }
+        viewModelScope.launch { io { store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistClientId = id.trim().takeIf { s -> s.isNotEmpty() })) } } }
     }
 
     /** Checks a token AniList gave and links the account with it. */
@@ -2903,10 +2903,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val me = io { io.github.prithirajn.readync.source.AniList.viewer(t) }
                 io {
                     store.update {
-                        it.copy(
+                        it.copy(mangaLinks = it.mangaLinks.copy(
                             anilist = io.github.prithirajn.readync.data.AniListAccount(it.anilistClientId.orEmpty(), t, me.id, me.name, read = it.anilist?.read ?: true, send = it.anilist?.send ?: true),
                             anilistOkAt = 0L, anilistError = null,
-                        )
+                        ))
                     }
                 }
                 done(null)
@@ -2921,7 +2921,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAniListOptions(read: Boolean? = null, send: Boolean? = null) {
         viewModelScope.launch {
-            io { store.update { st -> st.anilist?.let { a -> st.copy(anilist = a.copy(read = read ?: a.read, send = send ?: a.send)) } ?: st } }
+            io { store.update { st -> st.anilist?.let { a -> st.copy(mangaLinks = st.mangaLinks.copy(anilist = a.copy(read = read ?: a.read, send = send ?: a.send))) } ?: st } }
         }
     }
 
@@ -2934,8 +2934,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeAniList() {
         viewModelScope.launch {
-            io { store.update { it.copy(anilist = null, anilistOkAt = 0L, anilistError = null, alSent = emptyMap()) } }
+            io { store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilist = null, anilistOkAt = 0L, anilistError = null, alSent = emptyMap())) } }
             notify("AniList disconnected", "Nothing was changed on AniList; your volumes remain in your library.")
+        }
+    }
+
+    // ---- MyAnimeList ----
+
+    fun setMalClient(id: String) {
+        viewModelScope.launch { io { store.update { it.copy(mangaLinks = it.mangaLinks.copy(malClientId = id.trim().takeIf { s -> s.isNotEmpty() })) } } }
+    }
+
+    /** Swaps the code MAL's sign-in page gave for tokens, and links the account. */
+    fun linkMal(clientId: String, code: String, verifier: String, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val t = io { io.github.prithirajn.readync.source.MyAnimeList.exchange(clientId, code, verifier) }
+                val me = io { io.github.prithirajn.readync.source.MyAnimeList.me(t.access) }
+                io {
+                    store.update {
+                        it.copy(mangaLinks = it.mangaLinks.copy(
+                            mal = io.github.prithirajn.readync.data.MalAccount(clientId.trim(), t.access, t.refresh, t.expiresAt, me.second, read = it.mal?.read ?: true, send = it.mal?.send ?: true),
+                            malClientId = clientId.trim(), malOkAt = 0L, malError = null,
+                        ))
+                    }
+                }
+                done(null)
+                notify("MyAnimeList linked", "Signed in as ${me.second}. Reading your manga list.")
+                checkMal()
+            } catch (e: Exception) {
+                done(e.message ?: "Couldn't sign in to MyAnimeList")
+            }
+        }
+    }
+
+    fun setMalOptions(read: Boolean? = null, send: Boolean? = null) {
+        viewModelScope.launch {
+            io { store.update { st -> st.mal?.let { a -> st.copy(mangaLinks = st.mangaLinks.copy(mal = a.copy(read = read ?: a.read, send = send ?: a.send))) } ?: st } }
+        }
+    }
+
+    fun checkMal() {
+        viewModelScope.launch {
+            io { io.github.prithirajn.readync.sync.Primary.within("mihon") { SyncEngine(store).pullManga() } }
+            Health.mal(store.snapshot)?.let { notify(it.title, it.detail, error = it.level == Health.Level.BAD) }
+        }
+    }
+
+    fun removeMal() {
+        viewModelScope.launch {
+            io { store.update { it.copy(mangaLinks = it.mangaLinks.copy(mal = null, malOkAt = 0L, malError = null, malSent = emptyMap())) } }
+            notify("MyAnimeList disconnected", "Nothing was changed on MyAnimeList; your volumes remain in your library.")
         }
     }
 
@@ -3480,8 +3529,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     kotlinx.coroutines.delay(500)
                 }
             }
+            val Away = io.github.prithirajn.readync.sync.AppVisibility
             val result = io {
-                SyncEngine(store).runThen({ r ->
+                // Leaving the app mid-sync: it stops at its next step and a background job finishes it.
+                SyncEngine(store).apply { stopCheck = { Away.awayFor(15_000) } }.runThen({ r ->
                     told = true
                     live?.cancel(); io.github.prithirajn.readync.ui.LiveUpdates.cancel(app, io.github.prithirajn.readync.ui.LiveUpdates.SYNC_ID)
                     if (!quiet) viewModelScope.launch { notify(r.message, error = r.needsAttention.isNotEmpty()) }
@@ -3489,11 +3540,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // The extras as a background job (it survives you leaving the app; a busy app in the background doesn't).
             runCatching { io.github.prithirajn.readync.sync.ExtrasWorker.enqueue(app) }
+            // Stopped because you left: the rest as a background job.
+            if (Away.awayFor(15_000)) {
+                runCatching { io.github.prithirajn.readync.sync.SyncWorker.runNow(app) }
+                runCatching { io.github.prithirajn.readync.sync.ThreadsWorker.schedule(app, 0) }
+                live?.cancel(); io.github.prithirajn.readync.ui.LiveUpdates.cancel(app, io.github.prithirajn.readync.ui.LiveUpdates.SYNC_ID)
+                return@launch
+            }
             live?.cancel(); io.github.prithirajn.readync.ui.LiveUpdates.cancel(app, io.github.prithirajn.readync.ui.LiveUpdates.SYNC_ID)
             if (!quiet && !told) notify(result.message, error = result.needsAttention.isNotEmpty())
             // New highlights out to Threads, when you've turned that on.
-            io { runCatching { ThreadsAuto.run(getApplication(), store) } }
-            io { runCatching { io.github.prithirajn.readync.sync.Notices.priceDrops(getApplication(), store) } }
+            // In the app while you're in it; left, a background job does it.
+            if (Away.awayFor(5_000)) runCatching { io.github.prithirajn.readync.sync.ThreadsWorker.schedule(app, 0) }
+            else io { runCatching { ThreadsAuto.run(getApplication(), store) } }
+            if (!Away.awayFor(5_000)) io { runCatching { io.github.prithirajn.readync.sync.Notices.priceDrops(getApplication(), store) } }
         }
     }
 
@@ -3958,6 +4018,104 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (on) syncNow(quiet = true)
         }
+    }
+
+    /** One book a source would bring in, for the preview: whether it's already here (and as what). */
+    data class ImportPreview(val book: io.github.prithirajn.readync.trackers.LibraryBook, val already: String?)
+
+    /**
+     * What [tracker] would bring in, before anything goes anywhere: its books (Want to Read left out,
+     * as the import does), each marked when it's already here (on CrossPoint, or brought in before).
+     */
+    fun previewImport(tracker: Tracker, done: (List<ImportPreview>?, String?) -> Unit) {
+        viewModelScope.launch {
+            val r = io {
+                runCatching {
+                    val svc = store.snapshot.service(tracker.id)
+                    val session = io.github.prithirajn.readync.trackers.Session(svc.credential)
+                    val list = tracker.library(session)
+                    if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) }
+                    val s = store.snapshot
+                    val own = s.books.values.filter { it.origin == null || it.origin == io.github.prithirajn.readync.sync.ManualBooks.ORIGIN }
+                    list.filter { it.status != null && it.status != io.github.prithirajn.readync.data.ReadStatus.TO_READ }
+                        .sortedByDescending { it.updatedAt }
+                        .map { b ->
+                            val doc = SyncEngine.importedDocument(tracker.id, b.id)
+                            val already = when {
+                                doc in s.books -> "Already here"
+                                b.keys.any { k -> k.startsWith("hash:") && own.any { it.document == k.removePrefix("hash:") } } ||
+                                    own.any { o -> o.title != null && io.github.prithirajn.readync.sync.Matcher.sameBook(b.title, b.author, o.title, o.author) } -> "On CrossPoint"
+                                else -> null
+                            }
+                            ImportPreview(b, already)
+                        }
+                }
+            }
+            r.onSuccess { done(it, null) }.onFailure { done(null, it.message ?: "Couldn't read your ${tracker.name} library") }
+        }
+    }
+
+    /** Turns on bringing in [tracker]'s reading, leaving out the books with these ids (picked in the preview). */
+    fun startImport(tracker: Tracker, leftOut: Set<String>) {
+        viewModelScope.launch {
+            io {
+                store.update { s ->
+                    val k = SyncEngine.skipKey(tracker.id)
+                    s.copy(extras = if (leftOut.isEmpty()) s.extras - k else s.extras + (k to leftOut.joinToString("\n")))
+                }
+                store.updateService(tracker.id) { it.copy(importReading = true) }
+            }
+            notify("Bringing in your ${tracker.name} reading", if (leftOut.isEmpty()) null else "${leftOut.size} left out")
+            syncNow(quiet = true)
+        }
+    }
+
+    /** The books left out in the preview come in after all. */
+    fun bringLeftOut(tracker: Tracker) {
+        viewModelScope.launch {
+            io { store.update { s -> s.copy(extras = s.extras - SyncEngine.skipKey(tracker.id)) } }
+            syncNow(quiet = true)
+        }
+    }
+
+    /** Several found matches checked at once (Confirm matches): each book's first sync there goes ahead. */
+    fun confirmMatches(pairs: List<Pair<String, String>>) {
+        viewModelScope.launch {
+            io {
+                for ((trackerId, document) in pairs) {
+                    store.snapshot.link(trackerId, document)?.takeIf { it.externalId != null }?.let { store.putLink(it.copy(confirmed = true)) }
+                    SyncEngine.queue(store, trackerId, listOf(document))
+                }
+            }
+            notify("${pairs.size} match${if (pairs.size == 1) "" else "es"} confirmed", "Sending to your trackers.")
+            syncNow(quiet = true)
+        }
+    }
+
+    /** Two books that looked the same but aren't: not suggested again. */
+    fun notSameBooks(a: String, b: String) {
+        viewModelScope.launch {
+            io {
+                store.update { s ->
+                    val key = listOf(a, b).sorted().joinToString("|")
+                    val had = s.extras[NOT_SAME]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+                    s.copy(extras = s.extras + (NOT_SAME to (had + key).distinct().takeLast(300).joinToString("\n")))
+                }
+            }
+        }
+    }
+
+    /** Using the app without a CrossPoint account (reading only in other apps): past the sign-in. */
+    fun startWithoutCrossPoint() {
+        viewModelScope.launch {
+            io { store.update { s -> s.copy(extras = s.extras + (NO_CROSSPOINT to "1")) } }
+            AppActions.pending.value = AppAction.ServicePage("add-source")
+        }
+    }
+
+    /** Back to the CrossPoint sign-in (from "Sign in with CrossPoint" on the Sources page). */
+    fun wantCrossPoint() {
+        viewModelScope.launch { io { store.update { s -> s.copy(extras = s.extras - NO_CROSSPOINT) } } }
     }
 
     /** Brings in (or, switched off, removes) the books the user is reading on [tracker]. */
@@ -4590,3 +4748,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** Extras key: the app is used without a CrossPoint account ("1"). */
+const val NO_CROSSPOINT = "noCrossPoint"
+
+/** Extras key: pairs of books you said aren't the same ("docA|docB", one per line). */
+const val NOT_SAME = "notSame"

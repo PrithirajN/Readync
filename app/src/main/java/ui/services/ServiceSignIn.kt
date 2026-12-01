@@ -212,3 +212,90 @@ private fun OAuthPage(t: Tracker, start: OAuthStart, onClose: () -> Unit, onCode
         }
     }
 }
+
+/** This app's package and the SHA-1 of the key it's signed with: what Google asks for to register it. */
+private fun googleIds(context: android.content.Context): Pair<String, String> {
+    val pkg = context.packageName
+    val sha1 = runCatching {
+        val info = context.packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val cert = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray() ?: return@runCatching "?"
+        java.security.MessageDigest.getInstance("SHA-1").digest(cert).joinToString(":") { "%02X".format(it) }
+    }.getOrDefault("?")
+    return pkg to sha1
+}
+
+/**
+ * Google Books: Google's own account sheet on the phone asks you to let Readync use your Books
+ * library (Play services' authorization); no password or secret passes through the app.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var needsSetup by remember { mutableStateOf(false) }
+    val c = Cp.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val gb = io.github.prithirajn.readync.trackers.GoogleBooksTracker
+    fun failed(e: Throwable) {
+        busy = false
+        val x = gb.explain(e)
+        error = x.message
+        needsSetup = (e as? com.google.android.gms.common.api.ApiException)?.statusCode == 10
+    }
+    fun finish(r: com.google.android.gms.auth.api.identity.AuthorizationResult) {
+        val token = r.accessToken
+        if (token.isNullOrBlank()) { busy = false; error = "Google gave no permission for your Books library"; return }
+        val email = runCatching { r.toGoogleSignInAccount()?.email }.getOrNull()
+        vm.linkTracker(t, { gb.signInWithAccessToken(token, email) }) { e ->
+            busy = false
+            if (e == null) onClose() else error = e
+        }
+    }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { res ->
+        if (res.resultCode != android.app.Activity.RESULT_OK) { busy = false; error = "Sign-in was cancelled"; return@rememberLauncherForActivityResult }
+        runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data) }
+            .onSuccess { finish(it) }
+            .onFailure { failed(it) }
+    }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            Text("Link ${t.name}", style = CpType.section, color = c.text)
+            Quiet("Google asks which account, and whether Readync may manage your Google Books library. Your place in Play Books goes both ways (as a page, never moved back), the highlights and notes you make in Play Books come here with their page, and Google Books' To read / Reading now / Have read shelves go both ways (they show on books.google.com › My library; the new Play Books library doesn't show them). Books are matched in your Play Books library first; when matching by hand you can paste the book's Play Books link. Google's API takes no stars or reviews.")
+            error?.let { VSpace(10); Text(it, style = CpType.small, color = c.errorText) }
+            if (needsSetup) {
+                val (pkg, sha1) = remember { googleIds(context) }
+                VSpace(10)
+                Quiet(gb.setupHelp.format(pkg, sha1))
+                VSpace(8)
+                PillButton("Copy package and SHA-1", { clipboard.setText(AnnotatedString("$pkg\n$sha1")) })
+            }
+            VSpace(16)
+            BigButton(
+                "Sign in with Google",
+                onClick = {
+                    busy = true; error = null; needsSetup = false
+                    com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context)
+                        .authorize(gb.authorizationRequest())
+                        .addOnSuccessListener { r ->
+                            val pi = r.pendingIntent
+                            if (r.hasResolution() && pi != null) {
+                                runCatching { launcher.launch(androidx.activity.result.IntentSenderRequest.Builder(pi.intentSender).build()) }.onFailure { failed(it) }
+                            } else finish(r)
+                        }
+                        .addOnFailureListener { failed(it) }
+                },
+                busy = busy,
+            )
+            VSpace(12)
+            Quiet("Nothing is kept but your account's email: each sync asks Google for a fresh permission, and you can take it back in your Google account (Security › Third-party access).", color = c.faint)
+        }
+    }
+}

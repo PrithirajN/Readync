@@ -124,7 +124,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             .fillMaxSize()
             .background(Cp.colors.page)
     ) {
-        Crossfade(state.account == null, animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
+        // Signed out: no CrossPoint account, and not chosen to go without one.
+        Crossfade(state.account == null && state.extras[NO_CROSSPOINT] != "1", animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
             if (signedOut) {
                 SignInScreen(vm)
             } else {
@@ -249,6 +250,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             }
                         }
                     }
+                    // Every match waiting on you, in one sheet (from Needs you, or a source's page).
+                    if (MatchReview.open.value) MatchReviewSheet(vm, state) { MatchReview.open.value = false }
                     // The thumb cuts float over the page, which runs on under them and fades into the
                     // paper there, instead of stopping at a hard edge above them.
                     // Debug builds only: how smoothly frames are drawing, small, at the top.

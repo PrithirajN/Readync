@@ -1294,7 +1294,20 @@ object HardcoverTracker : Tracker {
         val id = res?.idString("id")
         if (id == null) {
             val err = res?.arr("errors")?.let { if (it.length() > 0) it.opt(0)?.toString() else null }
-            throw ServiceException("Hardcover didn't save the quote" + (err?.let { ": $it" } ?: ""))
+            if (err != null) throw ServiceException("Hardcover didn't save the quote: $err")
+            // Hardcover can save the quote and still answer without its id (crosspoint-sync #148/#150):
+            // an answer with no errors counts as saved, never sent again (that would post a copy). Its
+            // id is looked up by its words, for a later edit or removal.
+            return runCatching {
+                val found = gql(
+                    session,
+                    """query (${"$"}b: Int!) { me { reading_journals(where: { book_id: { _eq: ${"$"}b }, event: { _eq: "quote" } }, order_by: { id: desc }, limit: 50) { id entry } } }""",
+                    JSONObject().put("b", bookId),
+                )
+                val me = me(found)
+                me?.optJSONArray("reading_journals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }
+                    ?.firstOrNull { it.optString("entry").trim() == entry.trim() }?.idString("id")
+            }.getOrNull()
         }
         return id
     }

@@ -130,13 +130,14 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     var adding by remember { mutableStateOf(false) }
     // Which kind the Add sheet is for: book trackers, or reading apps and servers.
     var addingApps by remember { mutableStateOf(false) }
+    var addingSource by remember { mutableStateOf(false) }
     var servicesTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     // Opened from elsewhere (the KOReader card on Reading, a book's page).
     val pendingAction by AppActions.pending.collectAsState()
     LaunchedEffect(pendingAction) {
         (pendingAction as? AppAction.ServicePage)?.let {
             // "share" and "log" are tabs of this page; the rest are its screens.
-            when (it.page) { "share" -> servicesTab = 2; "log" -> servicesTab = 3; else -> page = it.page }
+            when (it.page) { "share" -> servicesTab = 2; "log" -> servicesTab = 3; "add-source" -> { servicesTab = 1; addingSource = true }; else -> page = it.page }
             AppActions.pending.value = null
         }
     }
@@ -254,7 +255,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         RisoList {
                             linkedTrackers.forEachIndexed { i, t ->
                                 if (i > 0) RowDivider()
-                                Box(Modifier.riseIn(i + 1)) { LinkedRow(vm, state, t, onOpen = { settings = t }, onRelink = { signingIn = t }) }
+                                Box(Modifier.riseIn(i + 1)) { LinkedRow(vm, state, t, onOpen = { settings = t }, onRelink = { signingIn = t }, onRemove = { unlinking = t }) }
                             }
                         }
                     }
@@ -276,109 +277,117 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     VSpace(16)
                     RisoList {
                         NavRow(
-                            R.drawable.lucide_library_big, "CrossPoint",
-                            listOfNotNull(state.account?.username, state.sourceOkAt.takeIf { it > 0 }?.let { "reached ${ago(it)}" }).joinToString(" · ").ifEmpty { null },
-                            trailing = { Health.source(state)?.let { h -> HealthLight(h) { vm.checkCrossPoint() } } },
+                            R.drawable.lucide_library_big, "CrossPoint", tile = "CrossPoint", tags = if (state.account == null) emptyList() else listOf("\u21C4 Two-way"),
+                            summary = if (state.account == null) "Not signed in · for a CrossPoint reader" else listOfNotNull(state.account?.username, state.sourceOkAt.takeIf { it > 0 }?.let { "reached ${ago(it)}" }).joinToString(" · ").ifEmpty { null },
+                            trailing = { if (state.account != null) Health.source(state)?.let { h -> HealthLight(h) { vm.checkCrossPoint() } } },
                         ) { page = "crosspoint" }
-                        RowDivider()
-                        // Kindle, Libby and Audible: only in the full edition (the shared one leaves them out).
-                        if (io.github.prithirajn.readync.Edition.full) {
+                        // Only the sources you've set up are listed; the rest wait under "Add a source".
+                        val full = io.github.prithirajn.readync.Edition.full
+                        if (full && state.kindle != null) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_book_open, "Amazon Kindle",
-                                when {
-                                    state.kindle == null -> "Not linked"
+                                R.drawable.lucide_book_open, "Amazon Kindle", tile = "Kindle", tags = listOf("\u2190 Brings in"),
+                                summary = when {
                                     state.kindleError != null -> "Needs you to sign in again"
                                     else -> state.kindleOkAt.takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Linked"
                                 },
-                                summaryWarn = state.kindle != null && state.kindleError != null,
+                                summaryWarn = state.kindleError != null,
                                 trailing = { Health.kindle(state)?.let { h -> HealthLight(h) { vm.checkKindle() } } },
                             ) { page = "kindle" }
-                            RowDivider()
+                        }
+                        if (full && state.libby != null) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_library_big, "Libby",
-                                when {
-                                    state.libby == null -> "Not linked · or open a Reading Journey"
+                                R.drawable.lucide_library_big, "Libby", tile = "Libby", tags = listOf("\u2190 Brings in"),
+                                summary = when {
                                     state.libbyError != null -> "Needs you to link again"
                                     else -> state.libbyOkAt.takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Linked"
                                 },
-                                summaryWarn = state.libby != null && state.libbyError != null,
+                                summaryWarn = state.libbyError != null,
                                 trailing = { Health.libby(state)?.let { h -> HealthLight(h) { vm.checkLibby() } } },
                             ) { page = "libby" }
-                            RowDivider()
+                        }
+                        if (full && state.audible != null) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_headphones, "Audible",
-                                when {
-                                    state.audible == null -> "Not linked"
+                                R.drawable.lucide_headphones, "Audible", tile = "Audible", tags = listOf("\u2190 Brings in"),
+                                summary = when {
                                     state.audibleError != null -> "Needs you to sign in again"
                                     else -> state.audibleOkAt.takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Linked"
                                 },
-                                summaryWarn = state.audible != null && state.audibleError != null,
+                                summaryWarn = state.audibleError != null,
                                 trailing = { Health.audible(state)?.let { h -> HealthLight(h) { vm.checkAudible() } } },
                             ) { page = "audible" }
-                            RowDivider()
+                        }
+                        if (full && state.hoopla != null) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_library_big, "hoopla",
-                                when {
-                                    state.hoopla == null -> "Not linked"
+                                R.drawable.lucide_library_big, "hoopla", tile = "hoopla", tags = listOf("\u2190 Brings in"),
+                                summary = when {
                                     state.hooplaError != null -> "Needs you to sign in again"
                                     else -> state.hooplaOkAt.takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Linked"
                                 },
-                                summaryWarn = state.hoopla != null && state.hooplaError != null,
+                                summaryWarn = state.hooplaError != null,
                                 trailing = { Health.hoopla(state)?.let { h -> HealthLight(h) { vm.checkHoopla() } } },
                             ) { page = "hoopla" }
-                            RowDivider()
+                        }
+                        if (full && state.everand != null) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_headphones, "Everand",
-                                when {
-                                    state.everand == null -> "Not linked"
+                                R.drawable.lucide_headphones, "Everand", tile = "Everand", tags = listOf("\u2190 Brings in"),
+                                summary = when {
                                     state.everandError != null -> "Needs you to sign in again"
                                     else -> state.everandOkAt.takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Linked"
                                 },
-                                summaryWarn = state.everand != null && state.everandError != null,
+                                summaryWarn = state.everandError != null,
                                 trailing = { Health.everand(state)?.let { h -> HealthLight(h) { vm.checkEverand() } } },
                             ) { page = "everand" }
+                        }
+                        if (state.mihon != null || state.anilist != null) { RowDivider()
+                            NavRow(
+                                R.drawable.lucide_book_open, "Manga & comics", tile = if (state.mihon == null && state.anilist != null) "AniList" else "Mihon", tags = listOf("\u21C4 Two-way"),
+                                summary = when {
+                                    state.mihonError != null || state.anilistError != null -> "Needs attention"
+                                    else -> listOfNotNull(state.mihon?.let { "Mihon" }, state.anilist?.let { "AniList" }).joinToString(" + ")
+                                },
+                                summaryWarn = (state.mihon != null && state.mihonError != null) || (state.anilist != null && state.anilistError != null),
+                                trailing = {
+                                    (Health.mihon(state)?.takeIf { it.level == Health.Level.BAD } ?: Health.anilist(state)?.takeIf { it.level == Health.Level.BAD } ?: Health.mihon(state) ?: Health.anilist(state))
+                                        ?.let { h -> HealthLight(h) { vm.checkMihon() } }
+                                },
+                            ) { page = "mihon" }
+                        }
+                        state.kosync?.let { k -> RowDivider()
+                            NavRow(
+                                R.drawable.lucide_server, "KOSync server", tile = "KOReader", tags = listOf("\u21C4 Two-way"), summary = k.username + " · " + k.server.substringAfter("://"),
+                                trailing = { Health.kosync(state)?.let { h -> HealthLight(h) { vm.checkKosync() } } },
+                            ) { page = "kosync" }
+                        }
+                        state.moon?.let { m -> RowDivider()
+                            NavRow(
+                                R.drawable.lucide_moon, "Moon+ Reader", tile = "Moon+ Reader", tags = listOf("\u2190 Brings in"), summary = m.username + " · " + m.server.substringAfter("://").substringBefore('/'),
+                                trailing = { Health.moon(state)?.let { h -> HealthLight(h) { vm.checkMoon() } } },
+                            ) { page = "moon" }
+                        }
+                        // Reading apps and servers linked here, in the same list: one place for everything you read in.
+                        linkedApps.forEachIndexed { i, t ->
                             RowDivider()
-                        }
-                        NavRow(
-                            R.drawable.lucide_book_open, "Manga & comics",
-                            when {
-                                state.mihon == null && state.anilist == null -> "Not set up"
-                                state.mihonError != null || state.anilistError != null -> "Needs attention"
-                                else -> listOfNotNull(state.mihon?.let { "Mihon" }, state.anilist?.let { "AniList" }).joinToString(" + ")
-                            },
-                            summaryWarn = (state.mihon != null && state.mihonError != null) || (state.anilist != null && state.anilistError != null),
-                            trailing = {
-                                (Health.mihon(state)?.takeIf { it.level == Health.Level.BAD } ?: Health.anilist(state)?.takeIf { it.level == Health.Level.BAD } ?: Health.mihon(state) ?: Health.anilist(state))
-                                    ?.let { h -> HealthLight(h) { vm.checkMihon() } }
-                            },
-                        ) { page = "mihon" }
-                        RowDivider()
-                        NavRow(
-                            R.drawable.lucide_server, "KOSync server",
-                            state.kosync?.let { k -> k.username + " · " + k.server.substringAfter("://") } ?: "Not set up",
-                            trailing = { Health.kosync(state)?.let { h -> HealthLight(h) { vm.checkKosync() } } },
-                        ) { page = "kosync" }
-                        RowDivider()
-                        NavRow(
-                            R.drawable.lucide_moon, "Moon+ Reader",
-                            state.moon?.let { m -> m.username + " · " + m.server.substringAfter("://").substringBefore('/') } ?: "Not set up",
-                            trailing = { Health.moon(state)?.let { h -> HealthLight(h) { vm.checkMoon() } } },
-                        ) { page = "moon" }
-                    }
-                    // Reading apps and servers linked here: most go both ways, a few only bring your place in.
-                    if (linkedApps.isNotEmpty()) {
-                        VSpace(16)
-                        RisoList {
-                            linkedApps.forEachIndexed { i, t ->
-                                if (i > 0) RowDivider()
-                                Box(Modifier.riseIn(i + 1)) { LinkedRow(vm, state, t, onOpen = { settings = t }, onRelink = { signingIn = t }) }
-                            }
+                            Box(Modifier.riseIn(i + 1)) { LinkedRow(vm, state, t, onOpen = { settings = t }, onRelink = { signingIn = t }, onRemove = { unlinking = t }) }
                         }
                     }
-                    if (moreApps.isNotEmpty()) {
+                    val unsetSources = buildList {
+                        val full = io.github.prithirajn.readync.Edition.full
+                        if (full && state.kindle == null) add(Triple("kindle", "Amazon Kindle", "Your Kindle reading progress and highlights"))
+                        if (full && state.libby == null) add(Triple("libby", "Libby", "Library loans, or a Reading Journey export"))
+                        if (full && state.audible == null) add(Triple("audible", "Audible", "Audiobook listening progress"))
+                        if (full && state.hoopla == null) add(Triple("hoopla", "hoopla", "Borrowed ebooks and audiobooks"))
+                        if (full && state.everand == null) add(Triple("everand", "Everand", "Ebooks and audiobooks"))
+                        if (state.mihon == null && state.anilist == null) add(Triple("mihon", "Manga & comics", "Mihon, AniList, MangaUpdates"))
+                        if (state.kosync == null) add(Triple("kosync", "KOSync server", "KOReader's progress sync"))
+                        if (state.moon == null) add(Triple("moon", "Moon+ Reader", "Its WebDAV sync"))
+                    }
+                    // One way to add anything you read in: sources and reading apps alike, grouped, each with tags.
+                    val choices = sourceChoices(unsetSources, moreApps, onPage = { addingSource = false; page = it }, onApp = { addingSource = false; signingIn = it })
+                    if (choices.isNotEmpty()) {
                         VSpace(12)
-                        AddServiceRow("Add a reading app or server") { addingApps = true; adding = true }
+                        AddServiceRow("Add a source") { addingSource = true }
                     }
+                    if (addingSource) AddSourceSheet(choices, onClose = { addingSource = false })
                     }
                     // The sync log (moved here from Activity): what each tracker and source did, and what went wrong.
                     3 -> { VSpace(12); SyncLogPanel(state) }
@@ -478,7 +487,14 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             onClose = { page = null },
         ) {
             when (p) {
-                "crosspoint" -> CpCard {
+                "crosspoint" -> if (state.account == null) CpCard {
+                    // Used without CrossPoint so far: signing in is the one thing to do here.
+                    Column(Modifier.padding(16.dp)) {
+                        Quiet("Have a CrossPoint reader (Xteink and others)? Sign in with its CrossPoint Sync account and its books join the ones from your other apps; a book on both is kept once.")
+                        VSpace(12)
+                        BigButton("Sign in with CrossPoint", { page = null; vm.wantCrossPoint() })
+                    }
+                } else CpCard {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         ServiceTile(state.account?.username ?: "?", 40.dp)
                         HSpace(12)
@@ -536,13 +552,14 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             SignInKind.DEVICE_CODE -> PairSheet(vm, t) { signingIn = null }
             SignInKind.SERVER -> ServerSignInSheet(vm, t) { signingIn = null }
             SignInKind.OAUTH -> OAuthSignInSheet(vm, t) { signingIn = null }
+            SignInKind.GOOGLE -> GoogleSignInSheet(vm, t) { signingIn = null }
         }
     }
     unlinking?.let { t ->
         ConfirmSheet(
-            title = "Unlink ${t.name}?",
-            body = "Its book matches and any queued syncs are removed. Nothing is changed on ${t.name}.",
-            action = "Unlink",
+            title = "Remove ${t.name}?",
+            body = "It comes off your list, with its book matches and any queued syncs. Nothing is changed on ${t.name}; you can link it again from Add.",
+            action = "Remove",
             onConfirm = { vm.unlinkTracker(t) },
             onClose = { unlinking = null },
         )
@@ -741,7 +758,7 @@ private fun DirectionTag(t: Tracker) {
 }
 
 @Composable
-private fun LinkedRow(vm: AppViewModel, state: Snapshot, t: Tracker, onOpen: () -> Unit, onRelink: () -> Unit) {
+private fun LinkedRow(vm: AppViewModel, state: Snapshot, t: Tracker, onOpen: () -> Unit, onRelink: () -> Unit, onRemove: () -> Unit) {
     val c = Cp.colors
     val svc = state.service(t.id)
     val (line, bad) = summary(state, t)
@@ -797,6 +814,8 @@ private fun AvailableRow(t: Tracker, onServer: Boolean = false, onLink: () -> Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose: () -> Unit, onUnlink: () -> Unit) {
+    var previewing by remember { mutableStateOf(false) }
+    if (previewing) ImportPreviewSheet(vm, t) { previewing = false }
     val c = Cp.colors
     val svc = state.service(t.id)
     val waiting = state.pending.values.count { it.service == t.id }
@@ -845,6 +864,18 @@ private fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose:
                 }
             }
 
+            // Without CrossPoint, what you read in this app is the point: offered first.
+            if (state.account == null && t.readsLibrary && !svc.importReading) {
+                VSpace(16)
+                CpCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Bring in what you read in ${t.name}", style = CpType.bodyStrong, color = c.text)
+                        Quiet("Your books there, with where you are and what you finished, come into your Library and go on to your trackers. You see the list first.")
+                        VSpace(12)
+                        BigButton("See what's there", { previewing = true })
+                    }
+                }
+            }
             VSpace(16)
             CpCard {
                 Option(if (t.writes) "Sync to ${t.name}" else "Read my place from ${t.name}", if (t.writes) null else t.privacyNote) {
@@ -897,10 +928,13 @@ private fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose:
                     RowDivider()
                     Option(
                         "Send my ${t.name} reading to other trackers",
-                        "Books you're reading here that aren't on CrossPoint show up in your Library and sync to your other trackers. Past books (finished, paused, did not finish) come in too, and go out only when you pick them.",
+                        (if (state.account == null) "Books you read in ${t.name} show up in your Library" else "Books you read in ${t.name} that aren't on CrossPoint show up in your Library") +
+                            " and sync to your other trackers. Past books (finished, paused, did not finish) come in too, and go out only when you pick them. You see the list first.",
                     ) {
-                        CpToggle(svc.importReading, { vm.setImportReading(t, it) }, "Send ${t.name} reading to other trackers")
+                        // On: the preview first (what it would bring in, to untick any); off: they go.
+                        CpToggle(svc.importReading, { on -> if (on) previewing = true else vm.setImportReading(t, false) }, "Send ${t.name} reading to other trackers")
                     }
+                    if (svc.importReading) { RowDivider(); ImportSummary(vm, state, t) }
                 }
             }
 
@@ -914,7 +948,7 @@ private fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose:
                 )
             }
             VSpace(24)
-            BigButton("Unlink ${t.name}", onUnlink, filled = false, danger = true)
+            BigButton("Remove ${t.name}", onUnlink, filled = false, danger = true)
         }
     }
 }
@@ -2629,6 +2663,8 @@ private fun MihonCard(
     SectionTitle("From any device")
     VSpace(8)
     AniListCard(vm, state, onLinkAl, onRemoveAl)
+    VSpace(10)
+    MalCard(vm, state)
     VSpace(16)
     SectionTitle("On this phone")
     VSpace(8)
@@ -2924,6 +2960,177 @@ private fun AniListCard(vm: AppViewModel, state: Snapshot, onLink: () -> Unit, o
                     PillButton("Disconnect", onRemove, danger = true)
                 }
             }
+        }
+    }
+}
+
+/**
+ * MyAnimeList: your manga list read here, and chapters read here sent there (like AniList). Linking
+ * and disconnecting live in the card itself.
+ */
+@Composable
+private fun MalCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val a = state.mal
+    var linking by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            if (a == null) {
+                Quiet("Keep your manga on MyAnimeList? Link it: your MAL list (chapters read in Mihon or MAL's apps anywhere) reaches your book trackers as volumes, and chapters read here go to MAL.")
+                VSpace(12)
+                PillButton("Link MyAnimeList", { linking = true })
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ServiceTile("MyAnimeList", 40.dp)
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name, style = CpType.bodyStrong, color = c.text)
+                        Quiet("MyAnimeList" + (state.malSent.size.takeIf { it > 0 }?.let { " \u00B7 $it series sent" } ?: ""), maxLines = 1)
+                        val err = state.malError
+                        if (err != null) AnimatedQuiet(err, color = c.errorText, maxLines = 3)
+                        else state.malOkAt.takeIf { it > 0 }?.let { AnimatedQuiet("List read ${ago(it)}", color = c.faint, maxLines = 1) }
+                    }
+                    Health.mal(state)?.let { h -> HealthLight(h) { vm.checkMal() } }
+                }
+                VSpace(12)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Read my MyAnimeList list", style = CpType.body, color = c.text)
+                        Quiet("What you read on other devices", color = c.faint)
+                    }
+                    CpToggle(a.read, { vm.setMalOptions(read = it) }, "Read my MyAnimeList list")
+                }
+                VSpace(8)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Send chapters to MyAnimeList", style = CpType.body, color = c.text)
+                        Quiet("Read here (Mihon on this phone, or AniList); never moves you back", color = c.faint)
+                    }
+                    CpToggle(a.send, { vm.setMalOptions(send = it) }, "Send chapters to MyAnimeList")
+                }
+                VSpace(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.malError != null) PillButton("Sign in again", { linking = true })
+                    PillButton("Disconnect", { removing = true }, danger = true)
+                }
+            }
+        }
+    }
+    if (linking) MalSheet(vm, state) { linking = false }
+    if (removing) ConfirmSheet(
+        title = "Disconnect MyAnimeList?",
+        body = "Your MAL list stops being read here, and chapters stop going there. Nothing is changed on MyAnimeList; your volumes remain in your library.",
+        action = "Disconnect",
+        onConfirm = { vm.removeMal() },
+        onClose = { removing = false },
+    )
+}
+
+/** Linking MyAnimeList: MAL gives each app its own client, so you register one once, then sign in on MAL's own page. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MalSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) {
+    val c = Cp.colors
+    val context = LocalContext.current
+    var clientId by remember { mutableStateOf(state.malClientId ?: state.mal?.clientId.orEmpty()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var web by remember { mutableStateOf<Pair<String, String>?>(null) } // verifier, state
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            Text("Link MyAnimeList", style = CpType.section, color = c.text)
+            VSpace(6)
+            Quiet("MyAnimeList gives every app its own key. Make one for ${io.github.prithirajn.readync.Edition.name} once; it takes a minute.")
+            VSpace(14)
+            Text("1. On myanimelist.net: Account Settings \u2192 API \u2192 Create ID", style = CpType.label, color = c.text)
+            VSpace(4)
+            Quiet("App Type: other. App Name: ${io.github.prithirajn.readync.Edition.name}. App Redirect URL: the one below. Fill the rest as you like, agree, and submit.")
+            VSpace(8)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(io.github.prithirajn.readync.source.MyAnimeList.REDIRECT, style = CpType.small, color = c.textMid, modifier = Modifier.weight(1f))
+                PillButton("Copy", {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Redirect URL", io.github.prithirajn.readync.source.MyAnimeList.REDIRECT))
+                    said = "Redirect URL copied."
+                })
+            }
+            VSpace(4)
+            PillButton("Open MyAnimeList's API page", {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://myanimelist.net/apiconfig"))) }
+            })
+            said?.let { VSpace(6); AnimatedQuiet(it, color = c.faint) }
+            VSpace(14)
+            Text("2. The app's Client ID", style = CpType.label, color = c.text)
+            VSpace(6)
+            CpTextField(clientId, { v -> clientId = v.trim(); error = null }, "Client ID")
+            VSpace(12)
+            BigButton(
+                if (busy) "Checking\u2026" else "3. Sign in on MyAnimeList",
+                { vm.setMalClient(clientId); web = io.github.prithirajn.readync.source.MyAnimeList.newVerifier() to io.github.prithirajn.readync.trackers.randomUrlSafe(12) },
+                busy = busy,
+                enabled = clientId.length >= 16 && !busy,
+            )
+            error?.let { VSpace(8); Quiet(it, color = c.errorText) }
+        }
+    }
+    web?.let { (verifier, st) ->
+        MalWebDialog(
+            url = io.github.prithirajn.readync.source.MyAnimeList.authorizeUrl(clientId, verifier, st),
+            onCode = { code, back ->
+                web = null
+                if (back != null && back != st) { error = "The sign-in came back for another request; try again." } else {
+                    busy = true; error = null
+                    vm.linkMal(clientId, code, verifier) { e -> busy = false; if (e == null) onClose() else error = e }
+                }
+            },
+            onClose = { web = null },
+        )
+    }
+}
+
+/** MAL's sign-in and allow page; the code it sends to the redirect URL is caught. */
+@Composable
+private fun MalWebDialog(url: String, onCode: (String, String?) -> Unit, onClose: () -> Unit) {
+    val c = Cp.colors
+    var done by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onClose, properties = FullScreen) {
+        Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sign in to MyAnimeList", style = CpType.bodyStrong, color = c.text)
+                    Quiet("Then tap Allow")
+                }
+                PillButton("Close", onClose)
+            }
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        fun check(u: String?): Boolean {
+                            val got = u?.let { io.github.prithirajn.readync.source.MyAnimeList.codeFrom(it) } ?: return false
+                            if (!done) { done = true; onCode(got.first, got.second) }
+                            return true
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: android.webkit.WebResourceRequest?): Boolean = check(request?.url?.toString())
+                            override fun onPageStarted(view: WebView?, u: String?, favicon: android.graphics.Bitmap?) { if (check(u)) view?.stopLoading() }
+                        }
+                        loadUrl(url)
+                    }
+                },
+            )
         }
     }
 }
@@ -4447,4 +4654,226 @@ private fun CheckHighlightsCard(vm: AppViewModel, state: Snapshot) {
         }
     }
     if (checking) HighlightCheckSheet(vm, state) { checking = false }
+}
+
+
+/** The sources not set up yet: pick one to open its page and link it there. */
+@OptIn(ExperimentalMaterial3Api::class)
+/** Something that can be added under Sources: a place you read in, with what it does. */
+private class SourceChoice(val name: String, val note: String, val tags: List<String>, val group: Int, val pick: () -> Unit)
+
+private val GROUPS = listOf("Reading apps", "Your own servers", "Stores and libraries", "Manga and comics")
+
+/** Which group a source goes in: 0 reading apps, 1 your own servers, 2 stores and libraries, 3 manga and comics. */
+private fun groupOf(id: String) = when (id) {
+    "audiobookshelf", "jellyfin", "kavita", "komga", "bookorbit" -> 1
+    "kindle", "libby", "audible", "hoopla", "everand", "spotify" -> 2
+    "mihon" -> 3
+    else -> 0
+}
+
+/** The sources not set up yet, and the reading apps and servers not linked yet, as one list. */
+private fun sourceChoices(unset: List<Triple<String, String, String>>, apps: List<Tracker>, onPage: (String) -> Unit, onApp: (Tracker) -> Unit): List<SourceChoice> {
+    val brings = "\u2190 Brings in"; val both = "\u21C4 Two-way"
+    val fixed = mapOf(
+        "kindle" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
+        "hoopla" to listOf(brings, "Highlights"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
+        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"),
+    )
+    val out = unset.map { (id, name, note) -> SourceChoice(name, note, fixed[id].orEmpty(), groupOf(id)) { onPage(id) } } +
+        apps.map { t ->
+            val tags = buildList {
+                add(if (t.writes && t.bringsPositions) both else if (!t.writes) brings else "\u2192 Sends")
+                if (t.highlights != HighlightSupport.NONE || t.bringsHighlights) add("Highlights")
+                if (t.readsLibrary) add("Your library")
+                if (t.id in setOf("audiobookshelf", "spotify")) add("Audiobooks")
+                if (t.beta) add("Beta")
+            }
+            SourceChoice(t.name, t.hint ?: "", tags, groupOf(t.id)) { onApp(t) }
+        }
+    return out.sortedWith(compareBy({ it.group }, { it.name.lowercase() }))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddSourceSheet(choices: List<SourceChoice>, onClose: () -> Unit) {
+    val c = Cp.colors
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            Text("Add a source", style = CpType.section, color = c.text)
+            VSpace(4)
+            Quiet("Where you read or listen. \u21C4 Two-way: your place goes there and theirs comes back. \u2190 Brings in: your reading there comes here. Your library: books you read only there come in too.")
+            VSpace(10)
+            var query by remember { mutableStateOf("") }
+            CpTextField(query, { query = it }, "Search", placeholder = "Kindle, audiobooks, highlights…")
+            val q = query.trim().lowercase()
+            val shown = if (q.isEmpty()) choices else choices.filter { ch ->
+                ch.name.lowercase().contains(q) || ch.note.lowercase().contains(q) || ch.tags.any { it.lowercase().contains(q) } || GROUPS[ch.group].lowercase().contains(q)
+            }
+            if (shown.isEmpty()) { VSpace(12); Quiet("Nothing called that yet.", color = c.faint) }
+            for ((g, title) in GROUPS.withIndex()) {
+                val list = shown.filter { it.group == g }
+                if (list.isEmpty()) continue
+                VSpace(16)
+                DeviceLabel(title, color = c.quiet, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+                RisoList {
+                    list.forEachIndexed { i, ch ->
+                        if (i > 0) RowDivider()
+                        SourceChoiceRow(ch)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SourceChoiceRow(ch: SourceChoice) {
+    val c = Cp.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ServiceTile(ch.name, 40.dp)
+        HSpace(12)
+        Column(Modifier.weight(1f)) {
+            Text(ch.name, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1)
+            if (ch.note.isNotBlank()) Quiet(ch.note, maxLines = 2)
+            if (ch.tags.isNotEmpty()) {
+                VSpace(4)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ch.tags.forEach { Chip(it, color = if (it.startsWith("\u21C4")) c.accentText else c.textMid) }
+                }
+            }
+        }
+        HSpace(8)
+        PillButton("Add", ch.pick)
+    }
+}
+
+/**
+ * What [t] would bring in, before anything goes anywhere: its books with where you are, each ticked
+ * (untick ones to leave out); books already here are shown but not brought in twice.
+ */
+@Composable
+private fun ImportPreviewSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
+    val c = Cp.colors
+    var list by remember { mutableStateOf<List<AppViewModel.ImportPreview>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var out by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(t.id) { vm.previewImport(t) { l, e -> list = l; error = e } }
+    SettingsSheet("Your ${t.name} reading", onClose = onClose) {
+        val l = list
+        when {
+            error != null -> { Quiet(error!!, color = c.errorText); VSpace(12); BigButton("Close", onClose, filled = false) }
+            l == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp); HSpace(10); Quiet("Reading your ${t.name} library…")
+            }
+            l.isEmpty() -> { Quiet("Nothing being read or read there yet (books you only want to read stay out)."); VSpace(12); BigButton("Turn it on anyway", { vm.startImport(t, emptySet()); onClose() }) }
+            else -> {
+                val fresh = l.filter { it.already == null }
+                val reading = fresh.filter { it.book.status == io.github.prithirajn.readync.data.ReadStatus.READING }
+                val past = fresh - reading.toSet()
+                val taking = fresh.count { it.book.id !in out }
+                Quiet("Untick any you don't want here. Books you're reading go on to your trackers once you've checked their matches; past ones come in held, sent only when you pick them.")
+                @Composable
+                fun group(title: String, rows: List<AppViewModel.ImportPreview>) {
+                    if (rows.isEmpty()) return
+                    VSpace(14)
+                    DeviceLabel("$title · ${rows.size}", color = c.quiet, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+                    RisoList {
+                        rows.forEachIndexed { i, p ->
+                            if (i > 0) RowDivider()
+                            val b = p.book
+                            val on = p.already == null && b.id !in out
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable(enabled = p.already == null) { out = if (b.id in out) out - b.id else out + b.id }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BookCover(b.coverUrl, b.title, 32.dp, 48.dp)
+                                HSpace(10)
+                                Column(Modifier.weight(1f)) {
+                                    Text(b.title, style = CpType.body, color = if (p.already != null) c.quiet else c.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Quiet(listOfNotNull(
+                                        b.author,
+                                        when (b.status) {
+                                            io.github.prithirajn.readync.data.ReadStatus.FINISHED -> "finished"
+                                            io.github.prithirajn.readync.data.ReadStatus.DNF -> "did not finish"
+                                            io.github.prithirajn.readync.data.ReadStatus.PAUSED -> "paused"
+                                            else -> b.fraction?.let { "${Math.round(it * 100)}%" }
+                                        },
+                                    ).joinToString(" · "), maxLines = 1)
+                                }
+                                HSpace(8)
+                                if (p.already != null) Chip(p.already) else CpToggle(on, { v -> out = if (v) out - b.id else out + b.id }, "Bring in ${b.title}")
+                            }
+                        }
+                    }
+                }
+                group("Reading", reading)
+                group("Finished and earlier", past)
+                group("Already in your Library", l.filter { it.already != null })
+                VSpace(16)
+                BigButton(if (taking == 0) "Turn on, bring none of these" else "Bring in $taking book${if (taking == 1) "" else "s"}", {
+                    vm.startImport(t, out); onClose()
+                })
+            }
+        }
+    }
+}
+
+/**
+ * What [t] brought in: its last check (books listed, new, moved on, highlights so far), the books
+ * from it in your Library, any left out in the preview, and the matches they're waiting on.
+ */
+@Composable
+private fun ImportSummary(vm: AppViewModel, state: Snapshot, t: Tracker) {
+    val c = Cp.colors
+    val sum = remember(state.extras[io.github.prithirajn.readync.sync.SyncEngine.summaryKey(t.id)]) {
+        state.extras[io.github.prithirajn.readync.sync.SyncEngine.summaryKey(t.id)]?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+    }
+    val mine = remember(state.books) { state.books.values.filter { it.origin == t.id }.sortedByDescending { it.timestamp } }
+    val waiting = remember(state.links, mine) {
+        val docs = mine.map { it.document }.toSet()
+        state.links.values.count { it.document in docs && it.externalId != null && !it.confirmed && it.source != io.github.prithirajn.readync.data.LinkSource.NONE }
+    }
+    val left = state.extras[io.github.prithirajn.readync.sync.SyncEngine.skipKey(t.id)]?.split('\n')?.count { it.isNotEmpty() } ?: 0
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text("What came in", style = CpType.label, color = c.text)
+        Quiet(
+            if (sum == null) "Not checked yet: it happens with the next sync."
+            else listOfNotNull(
+                "Last check ${ago(sum.optLong("at"))}: ${mine.size} book${if (mine.size == 1) "" else "s"} from ${t.name} in your Library",
+                sum.optInt("added").takeIf { it > 0 }?.let { "$it new" },
+                sum.optInt("moved").takeIf { it > 0 }?.let { "$it moved on" },
+                sum.optInt("hl").takeIf { it > 0 }?.let { "$it highlight${if (it == 1) "" else "s"} so far" },
+            ).joinToString(" · "),
+        )
+        for (b in mine.take(6)) {
+            VSpace(6)
+            Row(
+                Modifier.fillMaxWidth().clickable { AppActions.pending.value = AppAction.OpenBook(b.document) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BookCover(b.coverUrl, b.displayTitle, 22.dp, 33.dp)
+                HSpace(8)
+                Text(b.displayTitle, style = CpType.small, color = c.textMid, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Quiet(if (b.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED) "finished" else "${b.percent}%", maxLines = 1)
+            }
+        }
+        if (mine.size > 6) { VSpace(4); Quiet("and ${mine.size - 6} more in your Library", color = c.faint) }
+        if (waiting > 0 || left > 0) {
+            VSpace(10)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (waiting > 0) PillButton("Confirm $waiting match${if (waiting == 1) "" else "es"}", { io.github.prithirajn.readync.ui.MatchReview.open.value = true }, outlined = false)
+                if (left > 0) PillButton("Bring in the $left left out", { vm.bringLeftOut(t) })
+            }
+        }
+    }
 }

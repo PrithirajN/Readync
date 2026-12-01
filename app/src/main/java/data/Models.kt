@@ -237,6 +237,30 @@ data class AniListAccount(
 }
 
 /**
+ * MyAnimeList: your own API client's id, the tokens it gave (kept encrypted), when the access token
+ * runs out (unix seconds), who you are there, and whether your list is read here and chapters sent.
+ */
+data class MalAccount(
+    val clientId: String,
+    val token: String,
+    val refresh: String,
+    val expiresAt: Long,
+    val name: String,
+    val read: Boolean = true,
+    val send: Boolean = true,
+) {
+    fun toJson(sealedToken: String? = null, sealedRefresh: String? = null): JSONObject = JSONObject().put("clientId", clientId)
+        .put("token", sealedToken ?: token).put("refresh", sealedRefresh ?: refresh).put("expiresAt", expiresAt)
+        .put("name", name).put("read", read).put("send", send)
+
+    companion object {
+        fun fromJson(o: JSONObject, token: String, refresh: String) = MalAccount(
+            o.optString("clientId"), token, refresh, o.optLong("expiresAt"), o.optString("name"), o.optBoolean("read", true), o.optBoolean("send", true),
+        )
+    }
+}
+
+/**
  * A manga or comic whose progress you tell the app yourself (read on a device it can't see):
  * the chapter or issue you've reached, and the page when you're part-way through it.
  */
@@ -1636,6 +1660,26 @@ data class ReadDay(val pages: Int? = null, val minutes: Int? = null, val reached
 /** A highlight that comes with a reading history (a Hardcover quote…), before it's put on a book. Times are unix seconds. */
 data class ImportedQuote(val text: String, val note: String? = null, val createdAt: Long? = null, val page: Int? = null, val percent: Double? = null)
 
+/** AniList and MyAnimeList, grouped out of [Snapshot] (see [Snapshot.mangaLinks]). */
+data class MangaLinks(
+    val anilist: AniListAccount? = null,
+    /** Your Metron API token (metron.cloud › your account), for upcoming comics and your pull list; kept sealed. */
+    val metronToken: String? = null,
+    /** An AniList client id typed in but not signed in yet. */
+    val anilistClientId: String? = null,
+    val anilistOkAt: Long = 0L,
+    val anilistError: String? = null,
+    val alSeries: Map<String, Long> = emptyMap(),
+    val alSent: Map<String, Int> = emptyMap(),
+    /** MyAnimeList, the same way: the sign-in, a client id typed in, how it last went, its series per series here, and the chapter last sent. */
+    val mal: MalAccount? = null,
+    val malClientId: String? = null,
+    val malOkAt: Long = 0L,
+    val malError: String? = null,
+    val malSeries: Map<String, Long> = emptyMap(),
+    val malSent: Map<String, Int> = emptyMap(),
+)
+
 data class Snapshot(
     val account: Account? = null,
     val cursor: Long = 0L,
@@ -1850,15 +1894,12 @@ data class Snapshot(
     val muSeries: Map<String, Long> = emptyMap(),
     val muSent: Map<String, Int> = emptyMap(),
     /** AniList: the sign-in, when it last worked or what went wrong, its series for each series here, and the chapter last sent. */
-    val anilist: AniListAccount? = null,
-    /** Your Metron API token (metron.cloud › your account), for upcoming comics and your pull list; kept sealed. */
-    val metronToken: String? = null,
-    /** An AniList client id typed in but not signed in yet. */
-    val anilistClientId: String? = null,
-    val anilistOkAt: Long = 0L,
-    val anilistError: String? = null,
-    val alSeries: Map<String, Long> = emptyMap(),
-    val alSent: Map<String, Int> = emptyMap(),
+    /**
+     * AniList and MyAnimeList (accounts, what's been sent), kept as one field: the JVM and Android
+     * cap a constructor at 255 argument slots, and Snapshot's defaults constructor sits close to
+     * it (4.31 went over: the app couldn't start). New fields belong in a group like this one.
+     */
+    val mangaLinks: MangaLinks = MangaLinks(),
     /** Each comic's collected volumes (series key -> which issues each holds), and when a lookup found none. */
     val comicMaps: Map<String, io.github.prithirajn.readync.source.ComicCollections.Map> = emptyMap(),
     val comicMissing: Map<String, Long> = emptyMap(),
@@ -2064,6 +2105,20 @@ data class Snapshot(
     val sffSky: SffSky = SffSky(),
     val settings: SyncSettings = SyncSettings(),
 ) {
+    val anilist get() = mangaLinks.anilist
+    val metronToken get() = mangaLinks.metronToken
+    val anilistClientId get() = mangaLinks.anilistClientId
+    val anilistOkAt get() = mangaLinks.anilistOkAt
+    val anilistError get() = mangaLinks.anilistError
+    val alSeries get() = mangaLinks.alSeries
+    val alSent get() = mangaLinks.alSent
+    val mal get() = mangaLinks.mal
+    val malClientId get() = mangaLinks.malClientId
+    val malOkAt get() = mangaLinks.malOkAt
+    val malError get() = mangaLinks.malError
+    val malSeries get() = mangaLinks.malSeries
+    val malSent get() = mangaLinks.malSent
+
     fun service(id: String): ServiceState = services[id] ?: ServiceState(id)
     fun link(service: String, document: String): Link? = links[Link.key(service, document)]
 }

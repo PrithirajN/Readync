@@ -23,6 +23,9 @@ object EpubText {
         private val chapters = HashMap<Int, Chapter?>()
         val size: Int get() = spine.size
 
+        /** A chapter's own XHTML, as it is in the file (for showing it as paragraphs). */
+        fun html(index: Int): String? = spine.getOrNull(index)?.let { files[it] }?.let { String(it, Charsets.UTF_8) }
+
         fun chapter(index: Int): Chapter? = chapters.getOrPut(index) {
             val bytes = spine.getOrNull(index)?.let { files[it] } ?: return@getOrPut null
             runCatching { Chapter.parse(index, String(bytes, Charsets.UTF_8)) }.getOrNull()

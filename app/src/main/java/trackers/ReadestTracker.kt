@@ -35,7 +35,7 @@ object ReadestTracker : Tracker {
     override val name = "Readest"
     override val signInKind = SignInKind.DEVICE_CODE
     override val beta = true
-    override val betaNote = "Beta: follows crosspoint-sync's Readest connection. Only CrossPoint books' places go to Readest (it needs their exact place); highlights need the book in your Readest Cloud library."
+    override val betaNote = "Beta: follows crosspoint-sync's Readest connection. Only CrossPoint books' places go to Readest (it needs their exact place); highlights need the book in your Readest Cloud library. Books read only in Readest come in from your Readest Cloud library when \"Send my Readest reading\" is on."
     override val highlights = HighlightSupport.PRIVATE_JOURNAL
     override val highlightsNote = "Added as highlights in Readest's copy of the book (it has to be in your Readest Cloud library), with your notes."
     override val oneEntryPerHighlight = true
@@ -46,7 +46,7 @@ object ReadestTracker : Tracker {
     override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
     override val matchesByDocument = true
     override val bringsPositions = true
-    override val hint = "Syncs your place with Readest"
+    override val hint = "Syncs your place with Readest, and can bring in books you read only there"
     override val pairingHelp = "Open web.readest.com/link, sign in to Readest, and enter this code."
 
     private const val BASE = "https://web.readest.com"
@@ -194,7 +194,9 @@ object ReadestTracker : Tracker {
      * Each is placed by the chapter its CFI points into. (After crosspoint-sync eafd58c/6dc24bd.)
      */
     override fun highlights(session: Session, link: Link): List<io.github.prithirajn.readync.source.Clipping> {
-        val hashes = listOfNotNull(runCatching { readestBook(session, link)?.first }.getOrNull(), link.document).distinct()
+        // A book brought in from Readest is known by its Readest hash (its id there).
+        val own = link.externalId?.takeIf { link.document == "$id:$it" }
+        val hashes = (if (own != null) listOf(own) else listOfNotNull(runCatching { readestBook(session, link)?.first }.getOrNull(), link.document)).distinct()
         val out = LinkedHashMap<String, io.github.prithirajn.readync.source.Clipping>()
         for (hash in hashes) {
             // A copy Readest doesn't hold mustn't hide the other one.
@@ -269,6 +271,78 @@ object ReadestTracker : Tracker {
         clip.note?.trim()?.takeIf { it.isNotEmpty() }?.let { note.put("note", it) }
         sync(session, "POST", "", JSONObject().put("books", JSONArray()).put("configs", JSONArray()).put("notes", JSONArray().put(note)))
         return id
+    }
+
+    // ---- Your Readest library, for books read only in Readest ----
+
+    override val readsLibrary = true
+    override val highlightsForOwnBooks = true
+
+    /**
+     * Every book in your Readest Cloud library with where you are in it: the library row's page
+     * ([current, total], 1-based) and reading status, or the book's saved place when that's newer.
+     * Unread books with no page turned stay out (they'd be Want to Read). Each book is known by
+     * Readest's file hash, the same one CrossPoint and KOReader use, so a book also read there is
+     * recognised and not brought in twice.
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val books = sync(session, "GET", "?since=0&type=books").arr("books")?.objects().orEmpty()
+        val configs = runCatching { sync(session, "GET", "?since=0&type=configs").arr("configs")?.objects() }.getOrNull().orEmpty()
+            .filter { it.str("deleted_at") == null }.associateBy { it.str("book_hash") }
+        val out = ArrayList<LibraryBook>()
+        for (b in books) {
+            val hash = b.str("book_hash") ?: continue
+            if (b.str("deleted_at") != null) continue
+            val title = b.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            var page = pages(b.opt("progress"))
+            var at = maxOf(isoSeconds(b.opt("updated_at")), isoSeconds(b.opt("reading_status_updated_at")))
+            configs[hash]?.let { c ->
+                val cAt = isoSeconds(c.opt("updated_at"))
+                val cPage = pages(c.opt("progress"))
+                if (cPage != null && (page == null || cAt > at)) { page = cPage; at = maxOf(at, cAt) }
+            }
+            val f = page?.let { (cur, total) -> if (total > 0) (cur.toDouble() / total).coerceIn(0.0, 1.0) else null }
+            val status = when (b.str("reading_status")) {
+                "finished" -> ReadStatus.FINISHED
+                "abandoned" -> ReadStatus.DNF
+                "reading" -> if ((f ?: 0.0) >= 0.98) ReadStatus.FINISHED else ReadStatus.READING
+                // No status set: a book with pages turned is being read.
+                else -> when {
+                    f == null || (page?.first ?: 0) <= 1 -> ReadStatus.TO_READ
+                    f >= 0.98 -> ReadStatus.FINISHED
+                    else -> ReadStatus.READING
+                }
+            }
+            val meta = b.str("metadata")?.let { jsonOrNull(it) }
+            val isbn = meta?.let { m -> (m.str("isbn") ?: m.str("identifier"))?.filter { it.isDigit() || it == 'X' }?.takeIf { it.length == 10 || it.length == 13 } }
+            out += LibraryBook(
+                id = hash,
+                title = title,
+                author = b.str("author")?.trim()?.takeIf { it.isNotEmpty() },
+                coverUrl = null,
+                status = status,
+                fraction = if (status == ReadStatus.FINISHED) 1.0 else f,
+                updatedAt = at,
+                keys = setOfNotNull("hash:$hash", isbn?.let { "isbn:$it" }),
+                finishedAt = if (status == ReadStatus.FINISHED) isoSeconds(b.opt("reading_status_updated_at")).takeIf { it > 0 } ?: at.takeIf { it > 0 } else null,
+                pageCount = (b.opt("page_count") as? Number)?.toInt()?.takeIf { it > 0 },
+                mediaKind = "ebook",
+                description = meta?.str("description")?.takeIf { it.isNotBlank() },
+            )
+        }
+        return out
+    }
+
+    /** A Readest page pair, [current, total], from a JSON array or its text. */
+    private fun pages(v: Any?): Pair<Int, Int>? {
+        val a = when (v) {
+            is JSONArray -> v
+            is String -> runCatching { JSONArray(v) }.getOrNull()
+            else -> null
+        } ?: return null
+        if (a.length() < 2) return null
+        val cur = a.optInt(0, -1); val total = a.optInt(1, -1)
+        return if (cur >= 0 && total > 0) cur to total else null
     }
 
     /** Readest has no separate finished mark: a finished book is its last place, sent as such. */

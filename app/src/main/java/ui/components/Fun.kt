@@ -171,7 +171,7 @@ fun trackerMarks(names: List<String>): List<String> {
 
 /** An icon, a title with a one-line summary, and a chevron: tap to open that setting's own sheet. */
 @Composable
-fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = false, trailing: (@Composable () -> Unit)? = null, tile: String? = null, tags: List<String> = emptyList(), onClick: () -> Unit) {
     val c = Cp.colors
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -190,7 +190,8 @@ fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = fa
         // The icon in a ring of ink that fills in under your finger.
         val fill by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f), label = "navFill")
         val ring = if (summaryWarn) c.error else c.accent
-        Box(
+        // A service with its own icon shows it instead of the inked ring.
+        if (tile != null && serviceLogo(tile) != null) Box(Modifier.offset(y = dip)) { ServiceTile(tile, 40.dp) } else Box(
             Modifier
                 .size(40.dp)
                 .offset(y = dip)
@@ -203,7 +204,10 @@ fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = fa
         ) { LucideIcon(icon, Modifier.size(18.dp), androidx.compose.ui.graphics.lerp(if (summaryWarn) c.errorText else c.text, c.onAccent, fill)) }
         HSpace(14)
         Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                Text(title, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                tags.forEach { Chip(it, color = if (it.startsWith("\u21C4")) c.accentText else c.textMid) }
+            }
             summary?.let { Text(it, style = CpType.small.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = if (summaryWarn) c.errorText else c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         trailing?.let { HSpace(8); it() }

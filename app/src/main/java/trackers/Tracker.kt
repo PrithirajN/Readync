@@ -72,6 +72,9 @@ enum class SignInKind {
 
     /** Your own app's client ID, then the service's sign-in page (OAuth with PKCE, [Tracker.oauthStart]). */
     OAUTH,
+
+    /** Google's own sheet on the phone (Play services' authorization for a scope): Google Books. */
+    GOOGLE,
 }
 
 /** What a [SignInKind.SERVER] sign-in asks for. */
@@ -107,6 +110,19 @@ object ExactPositions {
     @Volatile var lookup: ((document: String) -> Pair<String, Double>?)? = null
     fun of(document: String): Pair<String, Double>? = runCatching { lookup?.invoke(document) }.getOrNull()
 }
+
+/**
+ * Where a highlight's words are in its book as KOReader writes places (start and end XPointers,
+ * "/body/DocFragment[12]/body/div/p[3]/text()[1].42"), worked out from the book's file here.
+ * Null without the file, or when its words aren't found. Set up by the sync engine.
+ */
+object HighlightPlaces {
+    @Volatile var lookup: ((document: String, clip: io.github.prithirajn.readync.source.Clipping) -> Pair<String, String>?)? = null
+    fun of(document: String, clip: io.github.prithirajn.readync.source.Clipping): Pair<String, String>? = runCatching { lookup?.invoke(document, clip) }.getOrNull()
+}
+
+/** A page bookmark on a service ([Tracker.syncsBookmarks]): its id there, its place (a KOReader XPointer), a label, and when made (unix seconds). */
+data class RemoteBookmark(val id: String, val xpath: String, val title: String?, val createdAt: Long)
 
 /** "https://" added when missing, trailing slashes dropped. */
 fun serverBase(server: String): String {
@@ -458,6 +474,9 @@ interface Tracker {
     /** True when [library] can list the user's books, so they can be sent on to other trackers. */
     val readsLibrary: Boolean get() = false
 
+    /** True when [highlights] works for a book brought in by [library] (its link's externalId = the id there). */
+    val highlightsForOwnBooks: Boolean get() = false
+
     /** The user's books with their status and progress. Only for [readsLibrary] trackers. */
     fun library(session: Session): List<LibraryBook> = emptyList()
 
@@ -487,6 +506,17 @@ interface Tracker {
     fun findByIsbn(session: Session, isbn: String): List<RemoteBook> = emptyList()
 
     val highlights: HighlightSupport get() = HighlightSupport.NONE
+
+    /**
+     * True when the service keeps page bookmarks Readync can read and add ([bookmarks],
+     * [addBookmark]): your CrossPoint bookmarks go there, and ones made there come to CrossPoint.
+     */
+    val syncsBookmarks: Boolean get() = false
+    fun bookmarks(session: Session, link: Link): List<RemoteBookmark> = emptyList()
+    /** Adds a bookmark at [xpath] (a KOReader XPointer) with [title]; returns its id there. */
+    fun addBookmark(session: Session, link: Link, xpath: String, title: String?): String? = null
+    /** Deletes a bookmark this app put there or brought from there ([RemoteBookmark.id]). */
+    fun deleteBookmark(session: Session, link: Link, remoteId: String) {}
 
     /**
      * True when highlights go out as posts whose audience is set on the post itself (Fable), so
@@ -556,9 +586,10 @@ object Trackers {
     val all: List<Tracker> =
         listOf(
             HardcoverTracker, FableTracker, PageboundTracker, StoryGraphTracker, GoodreadsTracker, SeekquelTracker, LibraryThingTracker,
+            LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker,
             // Reading apps and servers, as crosspoint-sync connects them.
             ReadwiseReaderTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker,
-            BookOrbitTracker, SpotifyTracker, ReadestTracker, MicroblogTracker,
+            BookOrbitTracker, SpotifyTracker, ReadestTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
         )
     fun byId(id: String): Tracker? = all.firstOrNull { it.id == id }
 }

@@ -150,7 +150,13 @@ object BookOrbitTracker : Tracker {
         if (r.code == 404) return null
         check(r)
         val epubs = jsonOrNull(r.body)?.arr("files")?.objects()?.filter { it.str("format").equals("epub", true) && it.idString("id") != null }.orEmpty()
-        val chosen = (epubs.firstOrNull { it.str("role") == "primary" } ?: epubs.firstOrNull())?.idString("id") ?: return null
+        // A read-along EPUB carries its audio (often too big to be the one): only when there's nothing
+        // else. Then the primary file, else the smallest (crosspoint-sync 525ccbb).
+        val plain = epubs.filter { !it.has("mediaOverlay") || it.isNull("mediaOverlay") || it.opt("mediaOverlay") == false }
+            .filter { !(it.str("filename") ?: "").lowercase().endsWith(".readaloud.epub") }
+        val pool = plain.ifEmpty { epubs }
+        val chosen = (pool.firstOrNull { it.str("role") == "primary" }
+            ?: pool.minByOrNull { it.optLong("sizeBytes", Long.MAX_VALUE) })?.idString("id") ?: return null
         session.put("files", files.put(bookId, chosen))
         return chosen
     }
@@ -276,5 +282,52 @@ object BookOrbitTracker : Tracker {
             // Reading follows from the position sent next (BookOrbit's other status names aren't known here).
             else -> Unit
         }
+    }
+
+    // ---- Books you read or listen to only in BookOrbit ----
+
+    override val readsLibrary = true
+
+    /**
+     * Your BookOrbit reading: its Continue reading and Continue listening shelves, plus books once on
+     * them that have since left (finished, put down), with progress and your reading status.
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val cards = ArrayList<JSONObject>()
+        for (type in listOf("continue-reading", "continue-listening")) {
+            val r = call(session, "GET", "/dashboard/scrollers/$type?limit=50")
+            if (r.code == 404) continue
+            check(r)
+            cards += jsonOrNull(r.body)?.optJSONArray("books").objs()
+        }
+        val now = cards.mapNotNull { it.optLong("id").takeIf { id -> id > 0 }?.toString() }.distinct()
+        val earlier = earlierListed(session, "libBooks", now).take(40).mapNotNull { id ->
+            runCatching { call(session, "GET", "/books/$id") }.getOrNull()?.takeIf { it.ok }?.let { jsonOrNull(it.body) }
+        }
+        val out = ArrayList<LibraryBook>()
+        for (b in (cards + earlier).distinctBy { it.optLong("id") }) {
+            val id = b.optLong("id").takeIf { it > 0 }?.toString() ?: continue
+            val title = b.textOf("title") ?: continue
+            val authors = b.optJSONArray("authors")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.textOf("name") ?: a.optString(i).takeIf { it.isNotBlank() } } }.orEmpty()
+            val rs = b.optJSONObject("readStatus")
+            val f = fraction(b.numOf("readingProgress"), hundred = true)
+            val status = when (rs?.textOf("status")) {
+                "read", "skimmed" -> ReadStatus.FINISHED
+                "abandoned" -> ReadStatus.DNF
+                "on_hold" -> ReadStatus.PAUSED
+                "reading", "rereading" -> ReadStatus.READING
+                else -> if ((f ?: 0.0) >= 0.999) ReadStatus.FINISHED else if ((f ?: 0.0) > 0) ReadStatus.READING else null
+            } ?: continue
+            val at = isoSeconds(rs?.opt("updatedAt")).takeIf { it > 0 } ?: seenSince(session, "libSeen", id, "${status.name}:${f ?: 0.0}")
+            out += LibraryBook(
+                id = id, title = title, author = authors.joinToString(", ").ifEmpty { null }, coverUrl = null,
+                status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else f, updatedAt = at,
+                keys = setOfNotNull("bookorbit:$id", b.textOf("isbn13")?.let { "isbn:$it" }),
+                finishedAt = isoSeconds(rs?.opt("finishedAt")).takeIf { it > 0 } ?: if (status == ReadStatus.FINISHED) at else null,
+                startedAt = isoSeconds(rs?.opt("startedAt")).takeIf { it > 0 },
+                pageCount = b.optInt("pageCount").takeIf { it > 0 },
+            )
+        }
+        return out
     }
 }

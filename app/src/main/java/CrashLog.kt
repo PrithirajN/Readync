@@ -63,6 +63,8 @@ object CrashLog {
         prefs.edit().putLong("exitSeen", exits.maxOf { it.timestamp }).apply()
         val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm")
         for (e in exits) {
+            // The reading sim's process (pro) is Godot's: it ends its own process on purpose.
+            if (e.processName?.endsWith(":sim") == true) continue
             val why = when (e.reason) {
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "a crash in native code"
                 android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding (ANR)"

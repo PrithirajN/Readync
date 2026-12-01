@@ -254,13 +254,15 @@ object LocalModel {
 
             // A picture and a question (Gemma 4 only: the others read text alone).
             override fun look(imagePath: String, prompt: String): String? = synchronized(lock) {
+                // Loaded first: after being let go when idle, whether it sees pictures is only known once it's back.
+                val eng = live()
                 if (!seesImages) return@synchronized null
                 val config = ConversationConfig(
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.1),
                     thinkingConfig = ThinkingConfig(enableThinking = false), maxOutputToken = 600,
                 )
                 try {
-                    live().createConversation(config).use { conversation ->
+                    eng.createConversation(config).use { conversation ->
                         conversation.sendMessage(Message.of(Content.ImageFile(imagePath), Content.Text(prompt))).toString()
                     }
                 } finally { touch() }

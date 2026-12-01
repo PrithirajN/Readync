@@ -192,4 +192,56 @@ object AudiobookshelfTracker : Tracker {
             else -> Unit
         }
     }
+
+    // ---- Books you listen to or read only on Audiobookshelf ----
+
+    override val readsLibrary = true
+
+    /**
+     * Your Audiobookshelf listening and reading: every item you've started or finished (its own
+     * progress list), with where you are and when. Titles and authors are asked once per item and kept.
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val me = get(session, "/api/me") ?: return emptyList()
+        val progress = me.optJSONArray("mediaProgress").objs()
+            .filter { it.textOf("episodeId") == null && it.textOf("libraryItemId") != null }
+            .sortedByDescending { it.optLong("lastUpdate") }.take(150)
+        val listed = runCatching { get(session, "/api/me/items-in-progress") }.getOrNull()?.optJSONArray("libraryItems").objs()
+            .associateBy { it.textOf("id") }
+        val info = session.data.optJSONObject("libInfo") ?: JSONObject()
+        val out = ArrayList<LibraryBook>()
+        for (p in progress) {
+            val id = p.textOf("libraryItemId") ?: continue
+            val done = p.optBoolean("isFinished")
+            val dur = p.numOf("duration") ?: 0.0
+            val f = when {
+                done -> 1.0
+                dur > 0 -> fraction(p.numOf("progress"))?.takeIf { it > 0 } ?: p.numOf("currentTime")?.let { fraction(it / dur) }
+                else -> fraction(p.numOf("ebookProgress"))?.takeIf { it > 0 } ?: fraction(p.numOf("progress"))
+            }
+            if (!done && (f ?: 0.0) <= 0.0) continue
+            var known = info.optJSONObject(id)
+            if (known == null) {
+                val li = listed[id] ?: runCatching { get(session, "/api/items/${Http.enc(id)}") }.getOrNull() ?: continue
+                val media = li.optJSONObject("media") ?: continue
+                val m = media.optJSONObject("metadata") ?: continue
+                val title = m.textOf("title") ?: continue
+                val author = m.textOf("authorName") ?: m.optJSONArray("authors").objs().mapNotNull { it.textOf("name") }.joinToString(", ").ifEmpty { null }
+                known = JSONObject().put("t", title).put("a", author ?: JSONObject.NULL)
+                    .put("audio", (media.numOf("duration") ?: 0.0) > 0 || media.optJSONArray("audioFiles")?.length()?.let { it > 0 } == true)
+                info.put(id, known)
+            }
+            val at = p.optLong("lastUpdate") / 1000
+            out += LibraryBook(
+                id = id, title = known.optString("t"), author = known.textOf("a"), coverUrl = null,
+                status = if (done) ReadStatus.FINISHED else ReadStatus.READING,
+                fraction = f, updatedAt = at, keys = setOf("abs:$id"),
+                finishedAt = if (done) (p.optLong("finishedAt") / 1000).takeIf { it > 0 } ?: at else null,
+                startedAt = (p.optLong("startedAt") / 1000).takeIf { it > 0 },
+                mediaKind = if (known.optBoolean("audio")) "audiobook" else "ebook",
+            )
+        }
+        session.put("libInfo", info)
+        return out
+    }
 }

@@ -40,7 +40,7 @@ fun SignInScreen(vm: AppViewModel) {
         PageTitle(io.github.prithirajn.readync.Edition.name)
         VSpace(8)
         Text(
-            "Sends your CrossPoint reading progress to Fable, Pagebound, StoryGraph and Goodreads.",
+            "Sends your reading progress to Fable, Pagebound, StoryGraph and Goodreads: from your CrossPoint reader, or the apps you read in.",
             style = CpType.body,
             color = Cp.colors.quiet,
         )
@@ -75,6 +75,11 @@ fun SignInScreen(vm: AppViewModel) {
             busy = busy,
             enabled = username.isNotBlank() && password.isNotEmpty(),
         )
+        VSpace(12)
+        // Reading only in other apps (Readest, Kindle, Audiobookshelf, Kavita…): in without CrossPoint.
+        BigButton("I don't use CrossPoint", { vm.startWithoutCrossPoint() }, filled = false)
+        VSpace(4)
+        Quiet("Read in Readest, Kindle, Libby, Audiobookshelf, Kavita, KOReader or another app? Start with that, and add CrossPoint later if you get one.")
         VSpace(16)
         Quiet(
             "Your password is turned into the same key the reader sends and stored encrypted on this phone. " +

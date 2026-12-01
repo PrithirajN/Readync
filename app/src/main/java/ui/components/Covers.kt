@@ -157,7 +157,10 @@ object CoverCache {
         cached(url, maxHeightPx)?.let { return it }
         val dir = File(context.cacheDir, "covers").apply { mkdirs() }
         val file = File(dir, key(url))
-        val bytes = if (file.exists()) {
+        val bytes = if (url.startsWith("file:")) {
+            // A picture kept on the phone (a cover cut out of a post).
+            File(url.removePrefix("file:")).takeIf { it.isFile }?.readBytes() ?: return null
+        } else if (file.exists()) {
             file.readBytes()
         } else {
             val downloaded = Http.bytes(url) ?: return null

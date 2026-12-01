@@ -30,3 +30,14 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.ietf.jgss.**
 -dontwarn org.apache.logging.**
+
+# The reading room calls these from its page (LibraryRoomActivity.Bridge): keep them as they are.
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# The reading sim (pro): Godot calls its Java side through JNI and our bridge's methods by name.
+-keep class org.godotengine.** { *; }
+-dontwarn org.godotengine.**
+-keep class io.github.prithirajn.readync.SimBridge { *; }

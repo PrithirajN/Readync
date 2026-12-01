@@ -19,7 +19,10 @@ import java.util.concurrent.ConcurrentHashMap
  * reading_progress), and a finished book is archived there (and marked seen). Books are matched by
  * title and author across the whole library, archived ones too, so a reread still matches. Reader's
  * own newer place isn't written over (the usual never-move-back rule, as it reads back), and PDFs
- * there take no progress. (After crosspoint-sync d899e02.) For highlights to Readwise, use Export highlights.
+ * there take no progress. (After crosspoint-sync d899e02.) Highlights go on the book's document
+ * there (crosspoint-sync 4ebea39). Any edit in Reader (a highlight, a tag) moves a document's
+ * updated_at, so its place only counts as read on there when it differs from what Readync last
+ * wrote (crosspoint-sync 525ccbb); and only EPUB and PDF documents are books (not articles).
  */
 object ReadwiseReaderTracker : Tracker {
     override val id = "readwise-reader"
@@ -29,11 +32,29 @@ object ReadwiseReaderTracker : Tracker {
     override val privacyNote = "Reader is your own library; nothing is shared."
     override val readsProgress = true
     override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
-    override val hint = "Syncs your place both ways and archives books you finish"
+    override val hint = "Syncs your place both ways, puts your highlights on the book there, and archives books you finish"
     override val tokenHelp = "Copy your access token from readwise.io/access_token and paste it here. Your place goes to Reader and comes back from it; finished books are archived there."
     override val tokenUrl = "https://readwise.io/access_token"
     override val tokenLabel = "Access token"
     override val bringsPositions = true
+    override val highlights = HighlightSupport.PRIVATE_JOURNAL
+    override val highlightsNote = "As highlights on the book's document in Reader"
+    override val oneEntryPerHighlight = true
+
+    // ---- the place Readync last wrote, per document (kept between runs) ----
+
+    private fun written() = io.github.prithirajn.readync.source.BookCopies.appContext?.getSharedPreferences("readwise-reader", android.content.Context.MODE_PRIVATE)
+
+    /** The place Readync last wrote to [id] (0–1) and when (ms), or null. */
+    private fun lastWritten(id: String): Pair<Double, Long>? =
+        written()?.getString("w:$id", null)?.split('|')?.let { p -> p.getOrNull(0)?.toDoubleOrNull()?.let { it to (p.getOrNull(1)?.toLongOrNull() ?: 0L) } }
+
+    private fun rememberWritten(id: String, progress: Double) {
+        written()?.edit()?.putString("w:$id", "$progress|${System.currentTimeMillis()}")?.apply()
+    }
+
+    /** Reader still holds what Readync wrote: only its updated_at moved (an edit there, not reading). */
+    private fun ours(id: String, progress: Double): Boolean = lastWritten(id)?.let { kotlin.math.abs(it.first - progress) < 0.0005 } == true
 
     private const val BASE = "https://readwise.io/api/v3"
     private const val MAX_PAGES = 20
@@ -59,10 +80,10 @@ object ReadwiseReaderTracker : Tracker {
         val key = session.data.str("token") ?: return emptyList()
         pools[key]?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000 }?.let { return it.second }
         val out = LinkedHashMap<String, RemoteBook>()
-        run {
+        for (category in listOf("epub", "pdf")) {
             var cursor: String? = null
             for (page in 0 until MAX_PAGES * 3) {
-                val q = "withHtmlContent=false" + (cursor?.let { "&pageCursor=" + Http.enc(it) } ?: "")
+                val q = "withHtmlContent=false&category=$category" + (cursor?.let { "&pageCursor=" + Http.enc(it) } ?: "")
                 val r = Http.request("GET", "$BASE/list/?$q", headers(session), timeoutMs = 30_000)
                 if (r.code == 429) break
                 checkAnswer(r, name)
@@ -101,6 +122,8 @@ object ReadwiseReaderTracker : Tracker {
     override fun position(session: Session, link: Link): RemotePosition? {
         val d = doc(session, link) ?: return null
         val p = fraction(d.num("reading_progress")) ?: return null
+        // Still the place Readync wrote: nothing read there since (an edit only moved updated_at).
+        link.externalId?.let { if (ours(it, p)) return null }
         val at = isoSeconds(d.opt("updated_at")).takeIf { it > 0 } ?: return null
         return RemotePosition(p, d.str("location") == "archive" && p >= 0.98, at)
     }
@@ -110,10 +133,28 @@ object ReadwiseReaderTracker : Tracker {
         val id = link.externalId ?: return
         val d = doc(session, link) ?: throw SkipException("This document is gone from Readwise Reader")
         if (d.str("category") == "pdf") return
-        val update = JSONObject().put("id", id).put("reading_progress", percent.coerceIn(0, 100) / 100.0)
+        val value = percent.coerceIn(0, 100) / 100.0
+        val update = JSONObject().put("id", id).put("reading_progress", value)
         val r = Http.request("PATCH", "$BASE/bulk_update/", headers(session), JSONObject().put("updates", JSONArray().put(update)).toString())
         if (r.code == 207) throw ServiceException("Readwise Reader didn't take the position; will try again")
         checkAnswer(r, name)
+        rememberWritten(id, value)
+    }
+
+    /** One highlight (and its note) on the book's document in Reader; returns its id there. */
+    override fun postHighlight(session: Session, link: Link, percent: Int, clip: io.github.prithirajn.readync.source.Clipping, previousId: String?): String? {
+        val parent = link.externalId ?: throw SkipException("This book isn't matched in Readwise Reader")
+        val text = clip.text.trim().takeIf { it.isNotEmpty() } ?: return null
+        val body = JSONObject().put("parent_id", parent).put("content", text).put("saved_using", "readync")
+        clip.note?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("notes", it) }
+        val r = Http.request("POST", "$BASE/save/", headers(session) + ("Content-Type" to "application/json"), body.toString())
+        if (r.code == 429) throw io.github.prithirajn.readync.net.BusyException("Readwise Reader is rate-limiting; will retry", io.github.prithirajn.readync.net.BusyException.retryAfter(r))
+        checkAnswer(r, name)
+        return jsonOrNull(r.body)?.str("id")
+    }
+
+    override fun postHighlights(session: Session, link: Link, percent: Int, entries: List<io.github.prithirajn.readync.source.Clipping>) {
+        for (c in entries.sortedBy { it.createdAt }) postHighlight(session, link, percent, c, null)
     }
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {
@@ -129,5 +170,50 @@ object ReadwiseReaderTracker : Tracker {
         if (r.code == 207) throw ServiceException("Readwise Reader didn't apply the change; will try again")
         checkAnswer(r, name)
         pools.clear()
+    }
+
+    // ---- Books you read only in Reader ----
+
+    override val readsLibrary = true
+
+    /**
+     * Your Reader books (EPUB and PDF documents) that you've opened: their reading progress and when
+     * you last opened them. Archived ones you got through count as finished; archived ones barely
+     * started are left out (archiving there is also just tidying up).
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val out = ArrayList<LibraryBook>()
+        for (category in listOf("epub", "pdf")) {
+            var cursor: String? = null
+            for (page in 0 until MAX_PAGES) {
+                val q = "withHtmlContent=false&category=$category" + (cursor?.let { "&pageCursor=" + Http.enc(it) } ?: "")
+                val r = Http.request("GET", "$BASE/list/?$q", headers(session), timeoutMs = 30_000)
+                checkAnswer(r, name)
+                val o = jsonOrNull(r.body) ?: break
+                for (d in o.optJSONArray("results").objs()) {
+                    val id = d.textOf("id") ?: continue
+                    val title = d.textOf("title") ?: continue
+                    val p = fraction(d.numOf("reading_progress")) ?: 0.0
+                    val archived = d.textOf("location") == "archive"
+                    val status = when {
+                        p >= 0.98 || (archived && p >= 0.9) -> ReadStatus.FINISHED
+                        archived -> null
+                        p > 0 -> ReadStatus.READING
+                        else -> null
+                    } ?: continue
+                    val at = isoSeconds(d.opt("last_opened_at")).takeIf { it > 0 } ?: isoSeconds(d.opt("updated_at"))
+                    out += LibraryBook(
+                        id = id, title = title, author = d.textOf("author"), coverUrl = d.textOf("image_url"),
+                        status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else p, updatedAt = at,
+                        keys = setOf("reader:$id"),
+                        finishedAt = if (status == ReadStatus.FINISHED) (isoSeconds(d.opt("last_moved_at")).takeIf { it > 0 } ?: at) else null,
+                        startedAt = isoSeconds(d.opt("first_opened_at")).takeIf { it > 0 },
+                        mediaKind = "ebook",
+                    )
+                }
+                cursor = o.textOf("nextPageCursor") ?: break
+            }
+        }
+        return out
     }
 }

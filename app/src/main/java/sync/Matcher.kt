@@ -63,8 +63,54 @@ object Matcher {
      */
     fun bookKey(title: String): String = baseTitle(volumeLabel.replace(title, "vol "))
 
-    /** Strip a subtitle after a colon or dash, and a trailing "(Series, Book 2)". */
-    fun coreTitle(title: String): String = seriesSuffix.replace(subtitle.replace(title, ""), "").trim()
+    /** The first separator in a title: a colon, or a spaced hyphen, en or em dash. */
+    private val separator = Regex("""\s*:\s|\s+[-–—]\s+|\s*—\s""")
+
+    /** A part before the separator that only gives a place in a series ("241", "Book One", "Vol. 3"); four digits stay a title ("1984"). */
+    private val seriesPosition = Regex("""^(?:(?:book|vol|volume|part|no|band|folge|tome)\s*)?\d{1,3}$|^(?:book|vol|volume|part)\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$""")
+
+    /**
+     * The ways to read a title: whole, and either side of its first separator. "Foundryside: A Novel"
+     * is a title and a subtitle, but "241 - Die drei Fragezeichen" and "Game Changers 6: The Long
+     * Game" have the real title after it; both sides are kept and scored (crosspoint-sync e6ffe0a).
+     */
+    internal data class TitleParts(val full: String, val before: String, val after: String)
+
+    internal fun titleParts(title: String): TitleParts {
+        val full = seriesSuffix.replace(title, "").trim()
+        val m = separator.find(full) ?: return TitleParts(full, full, "")
+        return TitleParts(full, seriesSuffix.replace(full.substring(0, m.range.first), "").trim(), seriesSuffix.replace(full.substring(m.range.last + 1), "").trim())
+    }
+
+    /** The part that names the book: after a bare series position, else before the separator. */
+    private fun mainTitle(p: TitleParts): String =
+        if (p.after.isNotEmpty() && seriesPosition.matches(normalizeText(p.before))) p.after else p.before
+
+    /**
+     * The title without a subtitle or "(Series, Book 2)": "Foundryside: A Novel" is "Foundryside";
+     * a bare series position isn't a title, so "241 - Die drei Fragezeichen" is "Die drei Fragezeichen".
+     */
+    fun coreTitle(title: String): String = mainTitle(titleParts(title))
+
+    /**
+     * How alike two titles are, the best of their readings: the main titles, one's part after the
+     * separator against the other's main title, and the whole titles when one has no separator.
+     * Subtitles are never compared with each other (two books sharing only ": A Novel" aren't alike).
+     */
+    internal fun titleSimilarity(a: String, b: String): Double {
+        val pa = titleParts(a); val pb = titleParts(b)
+        val ma = mainTitle(pa); val mb = mainTitle(pb)
+        val subA = if (ma == pa.before) pa.after else ""
+        val subB = if (mb == pb.before) pb.after else ""
+        val pairs = arrayListOf(ma to mb, subA to mb, ma to subB)
+        if (pa.after.isEmpty() || pb.after.isEmpty()) pairs += pa.full to pb.full
+        var best = 0.0
+        for ((x, y) in pairs) {
+            val nx = normalizeText(x); val ny = normalizeText(y)
+            if (nx.isNotEmpty() && ny.isNotEmpty()) best = maxOf(best, overlap(nx, ny))
+        }
+        return best
+    }
 
     private val bracketed = Regex("\\s*[\\[(][^\\])]*[\\])]")
 
@@ -199,9 +245,7 @@ object Matcher {
     fun score(wantTitle: String, wantAuthor: String?, cand: RemoteBook): Double {
         // A manga or comic volume ("Saga, Vol. 9") is never matched to a single issue, however alike the titles.
         if (mangaVolume.containsMatchIn(wantTitle) && isSingleIssue(cand.title, cand.pages)) return 0.0
-        val wt = normalizeText(coreTitle(wantTitle))
-        val ct = normalizeText(coreTitle(cand.title))
-        var titleScore = if (wt.isNotEmpty() && ct.isNotEmpty()) overlap(wt, ct) else 0.0
+        var titleScore = titleSimilarity(wantTitle, cand.title)
         // Volumes: a different number is a different book (scored low); the same number, where
         // the rest of the title is close, is the one.
         if (differentVolumes(wantTitle, cand.title)) titleScore *= 0.3

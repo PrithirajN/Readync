@@ -6,3 +6,6 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
+
+# The reading sim pack: built by build-pro.ps1 with Godot (too big for git)
+app/src/private/corner/assets/sim/sim.pck
