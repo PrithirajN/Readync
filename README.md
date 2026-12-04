@@ -317,7 +317,10 @@ Either way, you stay signed in to all your trackers.
 | Notion | A page per book: cover, highlights as quotes, notes in callouts |
 | Obsidian | A Markdown note per book in a vault folder you pick |
 
-<details>\n<summary><b>Web novels, sharing, importing, catalogs and price tracking</b></summary>\n\n### Web novels and fan fiction
+<details>
+<summary><b>Web novels, sharing, importing, catalogs and price tracking</b></summary>
+
+### Web novels and fan fiction
 
 | Site | Linked from your EPUB | New-chapter alerts |
 | --- | :---: | --- |
