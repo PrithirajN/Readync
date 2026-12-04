@@ -85,6 +85,17 @@ It's printed like a risograph zine: bold spot inks on grained paper (dark plum b
 
 Five tabs: **Library** (your shelves, book pages and anything that needs you), **Highlights** (every passage, today's one, the daily review and what posts next), **Discover** (SFF news, releases in your series, price deals and your OPDS catalogs), **Stats** (your reading in numbers, and Wrapped) and **Sync** (trackers, reading apps, sharing and the sync log).
 
+<p align="center">
+  <img src="assets/screens.png" alt="Five screens from the sample library: Library with Middlemarch in progress and a 21-day streak; Highlights with the highlight of the day; a Wrapped scene, November was your big one; Stats with 528 pages this week and finishing dates; Sync with three trackers up to date" width="100%">
+</p>
+<p align="center"><sub>Screens from the built-in sample library of public-domain classics.</sub></p>
+
+### Try it first
+- **A short welcome** on first open says what Readync does, in three pages.
+- **Look around with a sample library** before connecting anything: twenty public-domain classics with covers, reading days, highlights, a series and a year to unwrap. Every tab works on it, nothing is saved and nothing is sent, and Leave takes you back.
+- **Getting started**: a card on Library walks you through connecting where you read, linking a tracker, the first sync and this year's goal, then gets out of the way.
+- **Did you know?** One tip a day on Library, with Try it to go straight there and All of them for the full list of things you can do. Close it for today or turn tips off.
+
 ## Features
 
 ### 🔄 One sync, every tracker
@@ -157,6 +168,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 
 ### 📊 Stats that tell you something
 - **Stats, in sections**: *Now* (today and the week; when each book you're reading will be done at your pace, with a finish-by day and the pages a day it takes; the week's recap to share, and a Sunday-evening notification with it; what you were reading on this day in other years), *Patterns* (this month against last month to the same day, your rhythm, when you read, reading days, and your reading speed in pages an hour, by genre), *You* (your genre mix month by month and what's rising, your stars against other readers', gut vs rubric, and where you tend to set books aside), *Up next* (your series and what's next in each, and your to-read pile: its size, the book waiting longest, how long it would take, and short ones to finish this week) and *Your year* (the goal as pages a day, your year's pages as a stack, milestone stamps, and Wrapped).
+- **Fold what you don't need**: each Stats section (Patterns, You, Up next, Your year) folds away with a tap and stays folded.
 - **Library checks and a rating rubric** on the Stats tab: books whose dates or page counts would throw your numbers off, and scores on what matters to you beside your stars (with a gut-vs-rubric chart).
 - **Your rhythm** on the Stats tab: the weekdays you read most (with your big day named), your best day and longest run ever, and what an ordinary reading day holds in pages and minutes.
 - **When you read**: the hours of the day you read in, from the reading sessions your CrossPoint device measures (firmware 2.1 or later), with how many sessions, a typical one and your longest.
