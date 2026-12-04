@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("dev.detekt")
 }
 
 android {
@@ -14,13 +15,15 @@ android {
     defaultConfig {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 612
-        versionName = "4.45.9"
+        targetSdk = 36
+        versionCode = 663
+        versionName = "4.62.3"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // 64-bit ARM only (every phone of the last several years, both test phones): each native
+        // library (on-device AI, text recognition, barcodes) would otherwise come twice.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Native libraries stored compressed in the APK (a smaller download); Android unpacks them on install.
@@ -28,8 +31,8 @@ android {
         jniLibs { useLegacyPackaging = true }
     }
 
-    // The reading sim's pack (pro) is read in place by Godot, which needs it stored uncompressed.
-    androidResources { noCompress += "pck" }
+    // The reading sim is its own app now (Readync Room, app/src/private/room-app): no pack here.
+    androidResources { ignoreAssetsPatterns += "!sim.pck" }
 
     // Each edition has its own signing key, the same for every build of it, on any PC or on GitHub
     // Actions. Android only installs an update over an app (keeping its data, including tracker
@@ -90,6 +93,8 @@ android {
             // The reading corner (pro only): its activity, page and manifest entry.
             java.srcDir(if (hasPrivate) "src/private/corner/java" else "src/stubs/corner")
             if (hasPrivate) {
+                // The pro networks' marks (Instagram), kept out of the public code.
+                res.srcDir("src/private/connectors-res")
                 assets.srcDir("src/private/corner/assets")
                 manifest.srcFile("src/private/corner/AndroidManifest.xml")
             }
@@ -131,8 +136,6 @@ kotlin {
 }
 
 dependencies {
-    // The reading sim's engine (pro only; Godot 4 as an Android library).
-    if (file("src/private").exists()) "fullImplementation"("org.godotengine:godot:4.7.2.stable")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
 
@@ -160,6 +163,8 @@ dependencies {
     // A live barcode scanner (Google's, run by Play services): a framing box over the camera that
     // reads the ISBN the moment it's in view. Needs no camera permission in this app.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Draws your library and bookshop cards' barcodes (Code 128, Code 39, Codabar, EAN, QR) to show at the counter.
+    implementation("com.google.zxing:core:3.5.3")
     // Google Books: your Google account's permission for your Books library, asked through Google's
     // own sheet on the phone (Play services' authorization), so no password or client secret here.
     implementation("com.google.android.gms:play-services-auth:21.3.0")
@@ -170,4 +175,34 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+}
+
+// Code checks. `gradlew detekt` checks the public code against config/detekt/baseline.xml (old findings
+// are listed there, so only new ones fail). The private code has its own baseline inside src/private,
+// so the public baseline never names a private file. New baselines: detektBaseline / detektPrivateBaseline.
+detekt {
+    buildUponDefaultConfig = true
+    parallel = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
+    source.setFrom("src/main/java", "src/lite/java", "src/stubs")
+}
+if (file("src/private").exists()) {
+    val privateSrc = listOf("src/private/connectors", "src/private/corner/java", "src/private/studio", "src/private/room-app/src/main/java")
+    val privateBaseline = file("src/private/detekt-baseline.xml")
+    tasks.register<dev.detekt.gradle.Detekt>("detektPrivate") {
+        buildUponDefaultConfig = true
+        config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+        setSource(files(privateSrc))
+        if (privateBaseline.exists()) baseline.set(privateBaseline)
+        detektClasspath.setFrom(configurations.getByName("detekt"))
+    }
+    tasks.register<dev.detekt.gradle.DetektCreateBaselineTask>("detektPrivateBaseline") {
+        buildUponDefaultConfig = true
+        config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+        setSource(files(privateSrc))
+        baseline.set(privateBaseline)
+        detektClasspath.setFrom(configurations.getByName("detekt"))
+    }
+    tasks.named("detekt") { dependsOn("detektPrivate") }
 }

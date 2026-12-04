@@ -8,6 +8,47 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)")
+private val RX_2 = Regex("tiktok\\.com/.*?/(?:video|photo)/(\\d+)")
+private val RX_3 = Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|live/)|youtu\\.be/)([A-Za-z0-9_-]{6,})")
+private val RX_4 = Regex("threads\\.(?:net|com)/@[^/]+/post/([A-Za-z0-9_-]+)")
+private val RX_5 = Regex("(?:x|twitter)\\.com/[^/]+/status/(\\d+)")
+private val RX_6 = Regex("class=\"Caption\"|EmbeddedMediaImage")
+private val RX_7 = Regex("\\s*View all \\d+ comments\\s*$")
+private val RX_8 = Regex("threads\\.(?:com|net)/share/")
+private val RX_9 = Regex("(?s)^[\\d,.KkMm]+ likes?.*?-\\s*([^ ]+) on [^:]+:\\s*[\"“](.*?)(?:[\"”]\\.?)?\\s*$")
+private val RX_10 = Regex("threads\\.(?:com|net)/(@[^/?#]+)/post/([A-Za-z0-9_-]+)")
+private val RX_11 = Regex("""https://[^"'\s]*/t51\.[0-9]+-15/[^"'\s]+""")
+private val RX_12 = Regex("\"display_url\"\\s*:\\s*\"(https://[^\"\\\\\\s]+)\"")
+private val RX_13 = Regex("<img[^>]*EmbeddedMediaImage[^>]*>")
+private val RX_14 = Regex("src=\"([^\"]+)\"")
+private val RX_15 = Regex("^[\\s\\d.)\\-–—•*]+")
+private val RX_16 = Regex("\\s+[—–-]\\s+|\\s+by\\s+")
+private val RX_17 = Regex("^[\\s\\d.)\\-–—•*#📚📖✨🔥⭐️❤️]+")
+private val RX_18 = Regex("[\\s:;,.!?\\-–—]+$")
+private val RX_19 = Regex("""["“]?([A-Z0-9][^"“”\n]{2,80}?)["”]?\s+(?:by|-|–|—)\s+(@?[\p{L}0-9_][\p{L}0-9_.'\- ]{1,40}?)(?=$|[,.!?;:)(\n]|\s{2}|\s[#@])""")
+private val RX_20 = Regex("@[A-Za-z0-9_.]+")
+private val RX_21 = Regex("""["“]([^"“”]{3,80})["”]""")
+private val RX_22 = Regex("""^\s*(?:\d{1,2}[.)]|[-•*📚📖✨⭐️])\s*(.{3,80})$""")
+private val RX_23 = Regex("^[A-Z0-9]")
+private val RX_24 = Regex("^[A-Za-z0-9]")
+private val RX_25 = Regex("#([A-Za-z][A-Za-z0-9]{4,40})")
+private val RX_26 = Regex("([a-z])([A-Z])")
+private val RX_27 = Regex("\\s+")
+private val RX_28 = Regex("[\\s.]+")
+private val RX_29 = Regex("#[A-Za-z0-9_]+")
+private val RX_30 = Regex("#([A-Z][a-z]+(?:[A-Z][a-z]+){1,3})\\b")
+private val RX_31 = Regex("""([A-Z0-9][^.!?\n—–:;]{2,70}?)\s+meets\s+([A-Z0-9][^.!?\n,—–:;]{2,60})""")
+private val RX_32 = Regex("""(?i)\b(?:author|writer|creator)s?\s+of\s+([^.!?\n—–:;"“”]{3,60})""")
+private val RX_33 = Regex("""(?i)(?:fans of|readers of|if you (?:liked|loved|enjoyed)|perfect for|reminiscent of|in the vein of|comp(?:ed|s)? to)\s+([^.!?\n—–:;]{3,80})""")
+private val RX_34 = Regex(",\\s*|\\s+and\\s+|\\s+or\\s+|\\s*&\\s*")
+private val RX_35 = Regex("(?i)\\b(box(ed)? set|books set|collection|\\d+ books)\\b")
+private val RX_36 = Regex("\\._[A-Z0-9_]+_\\.")
+private val RX_37 = Regex("[^\\p{L}\\p{Nd}]+")
+private val RX_38 = Regex("[^\\p{L}\\p{Nd}]")
+private val RX_39 = Regex("[^\\p{L}]+")
+
 /**
  * The books in a TikTok, Instagram or YouTube post: its caption read (through the platform's
  * public oEmbed, else the page's own tags), the words on its picture read on the phone, the names
@@ -96,11 +137,11 @@ object PostBooks {
      */
     fun keyOf(url: String): String {
         val u = url.trim()
-        Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(u)?.let { return "ig:" + it.groupValues[1] }
-        Regex("tiktok\\.com/.*?/(?:video|photo)/(\\d+)").find(u)?.let { return "tt:" + it.groupValues[1] }
-        Regex("(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|shorts/|live/)|youtu\\.be/)([A-Za-z0-9_-]{6,})").find(u)?.let { return "yt:" + it.groupValues[1] }
-        Regex("threads\\.(?:net|com)/@[^/]+/post/([A-Za-z0-9_-]+)").find(u)?.let { return "th:" + it.groupValues[1] }
-        Regex("(?:x|twitter)\\.com/[^/]+/status/(\\d+)").find(u)?.let { return "x:" + it.groupValues[1] }
+        RX_1.find(u)?.let { return "ig:" + it.groupValues[1] }
+        RX_2.find(u)?.let { return "tt:" + it.groupValues[1] }
+        RX_3.find(u)?.let { return "yt:" + it.groupValues[1] }
+        RX_4.find(u)?.let { return "th:" + it.groupValues[1] }
+        RX_5.find(u)?.let { return "x:" + it.groupValues[1] }
         return u.substringBefore('#').substringBefore('?').trimEnd('/').lowercase()
             .replace("://www.", "://").replace("://m.", "://")
     }
@@ -133,7 +174,7 @@ object PostBooks {
     private val igSeen = java.util.concurrent.ConcurrentHashMap<String, IgEmbed>()
 
     private fun igCode(url: String): String? =
-        Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(url)?.groupValues?.get(1)
+        RX_1.find(url)?.groupValues?.get(1)
 
     /**
      * Instagram's embed page (the one sites use to show a post) is now drawn by its own script, and
@@ -177,14 +218,14 @@ object PostBooks {
             })();
         """.trimIndent()
         val raw = io.github.prithirajn.readync.ui.PageBrowser.runScript(context, "https://www.instagram.com/p/$code/embed/captioned/",
-            Regex("class=\"Caption\"|EmbeddedMediaImage"), js) ?: return null
+            RX_6, js) ?: return null
         val j = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         val user = j.optString("user").trim().ifBlank { null }
         // The caption box starts with the poster's name; the words follow it.
         val cap = j.optString("cap").ifBlank { null }?.let { c ->
             val t = c.trim()
             (if (user != null && t.startsWith(user)) t.removePrefix(user) else t).trim()
-                .replace(Regex("\\s*View all \\d+ comments\\s*$"), "").trim().ifBlank { null }
+                .replace(RX_7, "").trim().ifBlank { null }
         }
         val imgs = j.optJSONArray("imgs")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
             .distinctBy { it.substringBefore('?').substringAfterLast('/') }
@@ -197,8 +238,8 @@ object PostBooks {
     fun read(context: Context, link: String): Post {
         // Short links (vm.tiktok.com, instagr.am…) followed to the post. Threads' share links
         // (threads.com/share/…) redirect only for an ordinary browser, so they're followed as one.
-        val url = if (Regex("threads\\.(?:com|net)/share/").containsMatchIn(link)) {
-            runCatching { Http.request("GET", link, mapOf("User-Agent" to "Mozilla/5.0", "Accept" to "text/html"), followRedirects = false, timeoutMs = 15_000).header("location") }
+        val url = if (RX_8.containsMatchIn(link)) {
+            runCatching { Http.request("GET", link, mapOf("User-Agent" to Http.PLAIN_UA, "Accept" to "text/html"), followRedirects = false, timeoutMs = 15_000).header("location") }
                 .getOrNull()?.takeIf { it.startsWith("http") }?.substringBefore('?') ?: link
         } else runCatching { Http.request("GET", link, mapOf("Accept" to "text/html"), timeoutMs = 15_000).url }.getOrNull()?.ifBlank { null } ?: link
         val platform = platformOf(url) ?: platformOf(link) ?: "Web"
@@ -227,14 +268,14 @@ object PostBooks {
         // Then the page itself (its description and picture tags), through the unseen browser if a plain fetch is turned away.
         if (caption == null || thumb == null) {
             // Threads and X give their page's tags to a plain browser name, not to the app's own.
-            val ua = if (platform == "Threads" || platform == "X") mapOf("User-Agent" to "Mozilla/5.0") else emptyMap()
+            val ua = if (platform == "Threads" || platform == "X") mapOf("User-Agent" to Http.PLAIN_UA) else emptyMap()
             val html = runCatching { Http.request("GET", url, ua + mapOf("Accept" to "text/html", "Accept-Language" to "en-IN,en;q=0.9"), timeoutMs = 15_000).body }.getOrNull()
                 ?.takeIf { meta(it, "og:description") != null || meta(it, "description") != null }
                 ?: runCatching { io.github.prithirajn.readync.ui.PageBrowser.fetch(context, url) }.getOrNull()
             if (html != null) {
                 val desc = meta(html, "og:description") ?: meta(html, "description") ?: meta(html, "twitter:description")
                 // Instagram's: "123 likes, 4 comments - name on Date: "caption"".
-                val ig = desc?.let { Regex("(?s)^[\\d,.KkMm]+ likes?.*?-\\s*([^ ]+) on [^:]+:\\s*[\"“](.*?)(?:[\"”]\\.?)?\\s*$").find(it) }
+                val ig = desc?.let { RX_9.find(it) }
                 if (caption == null) caption = ig?.groupValues?.get(2)?.removeSuffix("...")?.removeSuffix("…") ?: desc ?: meta(html, "og:title")
                 if (creator == null) creator = ig?.groupValues?.get(1) ?: meta(html, "og:site_name")?.takeIf { platform == "Web" }
                 if (thumb == null) thumb = meta(html, "og:image") ?: meta(html, "twitter:image")
@@ -260,7 +301,7 @@ object PostBooks {
         val out = ArrayList<String>()
         if (post.platform == "Instagram") {
             igCode(post.url)?.let { igSeen[it] }?.let { out += it.pictures }
-            if (out.isEmpty()) Regex("instagram\\.com/(?:[^/?#]+/)?(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)").find(post.url)?.groupValues?.get(1)?.let { code ->
+            if (out.isEmpty()) RX_1.find(post.url)?.groupValues?.get(1)?.let { code ->
                 runCatching {
                     Http.request("GET", "https://www.instagram.com/p/$code/embed/captioned/", mapOf("Accept" to "text/html", "Accept-Language" to "en-IN,en;q=0.9"), timeoutMs = 15_000).body
                 }.getOrNull()?.let { out += instagramPictures(it) }
@@ -268,11 +309,11 @@ object PostBooks {
         }
         if (post.platform == "Threads") {
             // Threads' embed page carries every picture of a post (its page only the first).
-            Regex("threads\\.(?:com|net)/(@[^/?#]+)/post/([A-Za-z0-9_-]+)").find(post.url)?.let { m ->
+            RX_10.find(post.url)?.let { m ->
                 runCatching {
-                    Http.request("GET", "https://www.threads.com/${m.groupValues[1]}/post/${m.groupValues[2]}/embed", mapOf("User-Agent" to "Mozilla/5.0", "Accept" to "text/html"), timeoutMs = 15_000).body
+                    Http.request("GET", "https://www.threads.com/${m.groupValues[1]}/post/${m.groupValues[2]}/embed", mapOf("User-Agent" to Http.PLAIN_UA, "Accept" to "text/html"), timeoutMs = 15_000).body
                 }.getOrNull()?.let { html ->
-                    Regex("""https://[^"'\s]*/t51\.[0-9]+-15/[^"'\s]+""").findAll(html.replace("&amp;", "&")).map { it.value }
+                    RX_11.findAll(html.replace("&amp;", "&")).map { it.value }
                         .distinctBy { it.substringBefore('?').substringAfterLast('/') }.forEach { out += it }
                 }
             }
@@ -290,12 +331,12 @@ object PostBooks {
         }
         t = t.replace("&amp;", "&")
         val urls = ArrayList<String>()
-        Regex("\"display_url\"\\s*:\\s*\"(https://[^\"\\\\\\s]+)\"").findAll(t).forEach { urls += it.groupValues[1] }
-        Regex("<img[^>]*EmbeddedMediaImage[^>]*>").findAll(t).forEach { m ->
+        RX_12.findAll(t).forEach { urls += it.groupValues[1] }
+        RX_13.findAll(t).forEach { m ->
             val tag = m.value
             val best = Regex("srcset=\"([^\"]+)\"").find(tag)?.groupValues?.get(1)?.split(',')?.map { it.trim() }
                 ?.maxByOrNull { it.substringAfterLast(' ').removeSuffix("w").toIntOrNull() ?: 0 }?.substringBefore(' ')
-            (best ?: Regex("src=\"([^\"]+)\"").find(tag)?.groupValues?.get(1))?.let { urls += it }
+            (best ?: RX_14.find(tag)?.groupValues?.get(1))?.let { urls += it }
         }
         return urls.filter { it.startsWith("https://") }
     }
@@ -384,9 +425,9 @@ At most six books. With none you're sure of: {"books":[]}"""
             } else {
                 // Not JSON after all: read it as "Title — Author" lines.
                 reply.lines().forEach { l ->
-                    val t = l.replace(Regex("^[\\s\\d.)\\-–—•*]+"), "").trim().trim('*')
+                    val t = l.replace(RX_15, "").trim().trim('*')
                     if (t.isEmpty() || t.equals("NONE", true) || t.startsWith("{") || t.startsWith("}")) return@forEach
-                    val parts = t.split(Regex("\\s+[—–-]\\s+|\\s+by\\s+"), limit = 2)
+                    val parts = t.split(RX_16, limit = 2)
                     val title = parts[0].trim('"', '“', '”', ' ')
                     if (title.length >= 2) out += Guess(title, parts.getOrNull(1)?.trim()?.ifBlank { null }, "cover") to true
                 }
@@ -436,7 +477,7 @@ At most six books. With none you're sure of: {"books":[]}"""
     fun guesses(caption: String?, picture: List<String>, authors: List<String> = pricedNames(caption)): List<Guess> {
         val out = LinkedHashMap<String, Guess>()
         fun add(q: String, a: String?, from: String, handle: String? = null) {
-            val t = q.replace(Regex("^[\\s\\d.)\\-–—•*#📚📖✨🔥⭐️❤️]+"), "").replace(Regex("[\\s:;,.!?\\-–—]+$"), "").trim()
+            val t = q.replace(RX_17, "").replace(RX_18, "").trim()
             if (t.length < 3 || t.split(' ').size > 12) return
             if (t.lowercase().replace(" ", "") in NOT_BOOKS) return
             out.putIfAbsent(t.lowercase(), Guess(t, a?.trim()?.takeIf { it.length in 3..60 }, from, handle))
@@ -445,21 +486,21 @@ At most six books. With none you're sure of: {"books":[]}"""
         val text = caption.orEmpty().lines().filterNot { PRICED.containsMatchIn(it) }.joinToString("\n").replace(PRICED_INLINE, " ")
         // "Title by Author" (also "Title - Author" on a list line).
         for (line in text.split('\n', '•', '|')) {
-            Regex("""["“]?([A-Z0-9][^"“”\n]{2,80}?)["”]?\s+(?:by|-|–|—)\s+(@?[\p{L}0-9_][\p{L}0-9_.'\- ]{1,40}?)(?=$|[,.!?;:)(\n]|\s{2}|\s[#@])""").findAll(line).forEach { m ->
+            RX_19.findAll(line).forEach { m ->
                 // "Behold the cover of Last Song of Ash by aptshadow": the title is the name-like end of the
                 // phrase, and an account's handle (one word, small letters or @) isn't the author.
                 val a = nameRun(m.groupValues[2].trim())
                 val handle = a.startsWith("@") || (!a.contains(' ') && (a.first().isLowerCase() || a.any { it == '_' || it.isDigit() }))
                 // An account credited as the author: the rest of its handle after the words ("@david.scott.hay.official").
-                val full = if (a.startsWith("@")) Regex("@[A-Za-z0-9_.]+").find(line, m.range.first + m.value.indexOf(a))?.value ?: a else a
+                val full = if (a.startsWith("@")) RX_20.find(line, m.range.first + m.value.indexOf(a))?.value ?: a else a
                 add(titleTail(m.groupValues[1]).ifBlank { m.groupValues[1] }, a.takeUnless { handle || a.first().isLowerCase() }, "caption", full.takeIf { handle })
             }
         }
         // Quoted titles.
-        Regex("""["“]([^"“”]{3,80})["”]""").findAll(text).forEach { add(it.groupValues[1], null, "caption") }
+        RX_21.findAll(text).forEach { add(it.groupValues[1], null, "caption") }
         // Numbered or bulleted list lines.
         for (line in text.split('\n')) {
-            Regex("""^\s*(?:\d{1,2}[.)]|[-•*📚📖✨⭐️])\s*(.{3,80})$""").find(line)?.let { add(it.groupValues[1].substringBefore(" by ").substringBefore(" - "), it.groupValues[1].substringAfter(" by ", "").ifBlank { null }, "caption") }
+            RX_22.find(line)?.let { add(it.groupValues[1].substringBefore(" by ").substringBefore(" - "), it.groupValues[1].substringAfter(" by ", "").ifBlank { null }, "caption") }
         }
         // The picture's lines: two or three words or more, in title or capital letters (not the app's
         // own buttons and counts: likes, follow, reply, views…).
@@ -474,25 +515,25 @@ At most six books. With none you're sure of: {"books":[]}"""
         for (l in picture) {
             val byAuthor = authored(l)
             if (byAuthor != null) { if (byAuthor.first.isNotEmpty()) add(byAuthor.first, byAuthor.second, "picture"); continue }
-            if (l.split(' ').size in 2..8 && Regex("^[A-Z0-9]").containsMatchIn(l) && !chrome.containsMatchIn(l)) add(l, null, "picture")
+            if (l.split(' ').size in 2..8 && RX_23.containsMatchIn(l) && !chrome.containsMatchIn(l)) add(l, null, "picture")
         }
         // A cover's title is often split over lines ("LAST SONG" / "OF ASH"): neighbouring short lines put together.
         val short = picture.map { it.trim() }
         for (i in short.indices) for (n in 2..3) {
             if (i + n > short.size) continue
             val part = short.subList(i, i + n)
-            if (part.any { it.split(' ').size > 4 || chrome.containsMatchIn(it) || !Regex("^[A-Za-z0-9]").containsMatchIn(it) }) continue
+            if (part.any { it.split(' ').size > 4 || chrome.containsMatchIn(it) || !RX_24.containsMatchIn(it) }) continue
             val joined = part.joinToString(" ")
             val byAuthor = authored(joined)
             if (byAuthor != null) { if (byAuthor.first.split(' ').size in 2..8) add(byAuthor.first, byAuthor.second, "picture"); continue }
             if (part.any { onlyAuthor(it) }) continue
-            if (joined.split(' ').size in 2..8 && Regex("^[A-Z0-9]").containsMatchIn(joined)) add(joined, null, "picture")
+            if (joined.split(' ').size in 2..8 && RX_23.containsMatchIn(joined)) add(joined, null, "picture")
         }
         // Hashtags that name a book or series (#fourthwing), after the rest; by the post's author when it names one.
         val about = postAuthor(caption)
-        Regex("#([A-Za-z][A-Za-z0-9]{4,40})").findAll(text).map { it.groupValues[1] }.forEach { h ->
+        RX_25.findAll(text).map { it.groupValues[1] }.forEach { h ->
             if (about != null && letters(h) == letters(about)) return@forEach
-            if (h.lowercase() !in NOT_BOOKS && !h.lowercase().startsWith("book")) add(h.replace(Regex("([a-z])([A-Z])"), "$1 $2"), about, "hashtag")
+            if (h.lowercase() !in NOT_BOOKS && !h.lowercase().startsWith("book")) add(h.replace(RX_26, "$1 $2"), about, "hashtag")
         }
         return out.values.toList()
     }
@@ -523,8 +564,8 @@ At most six books. With none you're sure of: {"books":[]}"""
      * The author is found by their surname; the initials, first names and "van"s before it go with it.
      */
     internal fun withoutAuthor(line: String, author: String): String? {
-        val words = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val names = author.split(Regex("[\\s.]+")).map { letters(it) }.filter { it.isNotEmpty() }
+        val words = line.trim().split(RX_27).filter { it.isNotEmpty() }
+        val names = author.split(RX_28).map { letters(it) }.filter { it.isNotEmpty() }
         val surname = names.lastOrNull()?.takeIf { it.length >= 3 } ?: return null
         val at = words.indexOfFirst { letters(it) == surname }
         if (at < 0) return null
@@ -545,9 +586,9 @@ At most six books. With none you're sure of: {"books":[]}"""
     /** A "book" whose title is only a person the post names as an author ("A. E. van Vogt"): not one of its books. */
     fun isAuthorName(title: String, authors: Collection<String>): Boolean {
         val t = letters(Matcher.baseTitle(title))
-        if (t.isEmpty() || title.trim().split(Regex("\\s+")).size > 5) return false
+        if (t.isEmpty() || title.trim().split(RX_27).size > 5) return false
         return authors.any { a ->
-            val surname = a.split(Regex("[\\s.]+")).map { letters(it) }.lastOrNull { it.isNotEmpty() } ?: return@any false
+            val surname = a.split(RX_28).map { letters(it) }.lastOrNull { it.isNotEmpty() } ?: return@any false
             surname.length >= 3 && (t == letters(a) || t.endsWith(surname))
         }
     }
@@ -567,9 +608,9 @@ ${picture.joinToString("\n").take(800)}"""
         val raw = runCatching { m.generate(prompt) }.getOrNull() ?: return emptyList()
         if (raw.trim().equals("NONE", true)) return emptyList()
         return raw.lines().mapNotNull { l ->
-            val t = l.replace(Regex("^[\\s\\d.)\\-–—•*]+"), "").trim()
+            val t = l.replace(RX_15, "").trim()
             if (t.isEmpty() || t.equals("NONE", true)) return@mapNotNull null
-            val parts = t.split(Regex("\\s+[—–-]\\s+|\\s+by\\s+"), limit = 2)
+            val parts = t.split(RX_16, limit = 2)
             Guess(parts[0].trim('"', '“', '”', ' '), parts.getOrNull(1)?.trim(), "ai")
         }.take(20)
     }
@@ -578,7 +619,7 @@ ${picture.joinToString("\n").take(800)}"""
 
     /** The name-like end of a phrase: "Behold the cover of Last Song of Ash" -> "Last Song of Ash". */
     fun titleTail(phrase: String): String {
-        val w = phrase.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val w = phrase.trim().split(RX_27).filter { it.isNotEmpty() }
         var i = w.size
         while (i > 0) {
             val x = w[i - 1]
@@ -601,7 +642,7 @@ ${picture.joinToString("\n").take(800)}"""
      */
     internal fun nameRun(raw: String): String {
         if (raw.startsWith("@") || !raw.contains(' ')) return raw
-        val words = raw.split(Regex("\\s+"))
+        val words = raw.split(RX_27)
         val kept = ArrayList<String>()
         for (w in words) {
             val ok = w.firstOrNull()?.isUpperCase() == true || (kept.isNotEmpty() && w.lowercase() in NAME_PARTICLES)
@@ -617,23 +658,23 @@ ${picture.joinToString("\n").take(800)}"""
      */
     fun postAuthor(caption: String?): String? {
         val text = caption ?: return null
-        val plain = letters(text.replace(Regex("#[A-Za-z0-9_]+"), " "))
-        return Regex("#([A-Z][a-z]+(?:[A-Z][a-z]+){1,3})\\b").findAll(text).map { it.groupValues[1] }
+        val plain = letters(text.replace(RX_29, " "))
+        return RX_30.findAll(text).map { it.groupValues[1] }
             .firstOrNull { h -> h.lowercase() !in NOT_BOOKS && letters(h).length >= 8 && plain.contains(letters(h)) }
-            ?.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+            ?.replace(RX_26, "$1 $2")
     }
 
     fun comparisons(caption: String?): Set<String> {
         val text = caption ?: return emptySet()
         val out = HashSet<String>()
-        Regex("""([A-Z0-9][^.!?\n—–:;]{2,70}?)\s+meets\s+([A-Z0-9][^.!?\n,—–:;]{2,60})""").findAll(text).forEach { m ->
+        RX_31.findAll(text).forEach { m ->
             out += letters(titleTail(m.groupValues[1])); out += letters(m.groupValues[2].trim())
         }
-        Regex("""(?i)\b(?:author|writer|creator)s?\s+of\s+([^.!?\n—–:;"“”]{3,60})""").findAll(text).forEach { m ->
+        RX_32.findAll(text).forEach { m ->
             out += letters(m.groupValues[1].trim().trim('"', '“', '”'))
         }
-        Regex("""(?i)(?:fans of|readers of|if you (?:liked|loved|enjoyed)|perfect for|reminiscent of|in the vein of|comp(?:ed|s)? to)\s+([^.!?\n—–:;]{3,80})""").findAll(text).forEach { m ->
-            m.groupValues[1].split(Regex(",\\s*|\\s+and\\s+|\\s+or\\s+|\\s*&\\s*")).forEach { out += letters(it.trim().trim('"', '“', '”')) }
+        RX_33.findAll(text).forEach { m ->
+            m.groupValues[1].split(RX_34).forEach { out += letters(it.trim().trim('"', '“', '”')) }
         }
         return out.filter { it.length >= 4 }.toSet()
     }
@@ -644,10 +685,10 @@ ${picture.joinToString("\n").take(800)}"""
         val blurb = setOf("novel", "bestseller", "bestselling", "author", "times", "edition", "book", "books", "series", "story", "stories",
             "coming", "cover", "reveal", "new", "york", "sunday", "award", "winning", "winner", "of", "the", "and", "a", "an", "in", "presents")
         return picture.map { it.trim() }.firstOrNull { l ->
-            val w = l.split(Regex("\\s+"))
+            val w = l.split(RX_27)
             w.size in 2..3 && w.all { x -> x.length >= 2 && x.all { it.isLetter() || it == '.' || it == '\'' || it == '-' } && x.lowercase() !in blurb } &&
                 !t.contains(letters(l)) && !letters(l).contains(t)
-        }?.split(Regex("\\s+"))?.joinToString(" ") { x -> if (x.all { !it.isLowerCase() }) x.lowercase().replaceFirstChar { it.uppercase() } else x }
+        }?.split(RX_27)?.joinToString(" ") { x -> if (x.all { !it.isLowerCase() }) x.lowercase().replaceFirstChar { it.uppercase() } else x }
     }
 
     /**
@@ -704,13 +745,13 @@ ${picture.joinToString("\n").take(800)}"""
         for (i in 0 until hits.length()) {
             val h = hits.optJSONObject(i) ?: continue
             val title = unescape(h.optString("bookTitleBare").ifBlank { h.optString("title") }).ifBlank { continue }
-            val author = unescape(h.optJSONObject("author")?.optString("name").orEmpty()).replace(Regex("\\s+"), " ").trim()
+            val author = unescape(h.optJSONObject("author")?.optString("name").orEmpty()).replace(RX_27, " ").trim()
             if (author.isBlank() || author == "Unknown Author" || title.contains(" by ", ignoreCase = true)) continue
             // Box sets and collections name the book inside them: not the book.
-            if (Regex("(?i)\\b(box(ed)? set|books set|collection|\\d+ books)\\b").containsMatchIn(title)) continue
+            if (RX_35.containsMatchIn(title)) continue
             if (!titleFits(g, title)) continue
             if (g.author != null && !letters(author).contains(letters(g.author).takeLast(5))) continue
-            val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }?.replace(Regex("\\._[A-Z0-9_]+_\\."), ".")
+            val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }?.replace(RX_36, ".")
             return Found(title, author, cover, null, h.optInt("numPages").takeIf { it > 0 }, g.from)
         }
         return null
@@ -725,7 +766,7 @@ ${picture.joinToString("\n").take(800)}"""
         return if (t.length > 50 && main.length >= 2 && main.length < t.length) main else t
     }
 
-    private const val GR_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+    private const val GR_UA = Http.DESKTOP_UA
 
     /** Whether a catalogue's [title] is the name [g] gives (the whole title, or its start). */
     private fun titleFits(g: Guess, title: String): Boolean {
@@ -801,6 +842,21 @@ ${picture.joinToString("\n").take(800)}"""
                 g.author, null, null, null, "typed")
     }
 
+    /** The book a quote is from (Goodreads' quotes), checked like a book named in a post. */
+    suspend fun fromQuote(text: String, progress: (String) -> Unit = {}): Trap {
+        progress("Finding which book that's from")
+        val now = System.currentTimeMillis() / 1000
+        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { quoteBook(text) }
+        return Trap(Post("quote:" + text, "Quote", null, text.take(600), null), listOfNotNull(found), now, emptyList())
+    }
+
+    /** The book [text] is quoted from, as found in a post ("quote"), or null. */
+    internal fun quoteBook(text: String): Found? {
+        val hit = runCatching { QuoteFinder.find(text) }.getOrNull() ?: return null
+        val t = hit.title ?: return null
+        return (runCatching { verify(Guess(t, hit.author, "quote")) }.getOrNull() ?: Found(t, hit.author, null, null, null, "quote")).copy(from = "quote")
+    }
+
     /**
      * The books in screenshots or a screen recording of a post (shared to the app, or picked): the
      * words read on each picture, or on a frame of the recording about every second, on the phone.
@@ -864,6 +920,11 @@ ${picture.joinToString("\n").take(800)}"""
                     .distinctBy { letters(Matcher.baseTitle(it.title)) + "|" + letters(it.author ?: "") }
             }
         }
+        // No book named or shown, but the picture is a quote (a quote card, a page): the book it's from.
+        if (foundAll.isEmpty()) QuoteFinder.quoteIn(lines)?.let { q ->
+            progress("Finding which book that quote is from")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { quoteBook(q) }?.let { foundAll = listOf(it) }
+        }
         val label = when {
             videos > 0 && pictures == 0 -> "Screen recording"
             videos == 0 -> if (pictures == 1) "Screenshot" else "$pictures screenshots"
@@ -926,6 +987,8 @@ ${picture.joinToString("\n").take(800)}"""
 
     /** Every book in the post at [link], checked. Blocking (it reads, looks at the picture, asks Google Books). */
     suspend fun find(context: Context, link: String, progress: (String) -> Unit = {}, step: (String, Int, Int) -> Unit = { _, _, _ -> }): Trap {
+        // A quote shared as words ("quote:" and the line): which book it's from.
+        if (link.startsWith("quote:")) return fromQuote(link.removePrefix("quote:"), progress)
         progress("Reading the post")
         val post = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read(context, link) }
         val urls = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pictures(post) }
@@ -944,14 +1007,17 @@ ${picture.joinToString("\n").take(800)}"""
         val perCover: MutableList<Found?> = if (covers.isEmpty()) mutableListOf() else {
             progress("Looking up the ${covers.size} covers in its pictures")
             val done = java.util.concurrent.atomic.AtomicInteger()
+            val got = java.util.concurrent.atomic.AtomicInteger()
             step("Looking up cover 0 of ${covers.size}", 0, covers.size)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
                 try {
                     covers.map { c -> pool.submit(java.util.concurrent.Callable {
-                        runCatching { CoverGrid.lookUp(c) }.getOrNull().also {
+                        runCatching { CoverGrid.lookUp(c) }.getOrNull().also { f ->
                             val n = done.incrementAndGet()
-                            step("Looking up cover $n of ${covers.size}", n, covers.size)
+                            // "· 3 found": the live alert marks a dot on its bar for each book found.
+                            val k = if (f != null) got.incrementAndGet() else got.get()
+                            step("Looking up cover $n of ${covers.size}" + if (k > 0) " · $k found" else "", n, covers.size)
                         }
                     }) }.map { f -> runCatching { f.get(120, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
                 } finally { pool.shutdownNow() }
@@ -959,10 +1025,10 @@ ${picture.joinToString("\n").take(800)}"""
         }
         // Covers whose words found nothing (lettering too stylised to read as text): the on-device AI,
         // when there's one that sees pictures, reads each like a person, and what it reads is looked up.
-        val said = ((post.caption ?: "") + " " + (post.creator ?: "")).lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
+        val said = ((post.caption ?: "") + " " + (post.creator ?: "")).lowercase().split(RX_37).filter { it.length >= 3 }.toSet()
         fun onlySaid(words: String): Boolean {
             // Only words of four letters or more count: "OUR. UT" (Our Cut of Salt) mustn't pass for the caption's "our".
-            val ws = words.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 4 }
+            val ws = words.lowercase().split(RX_37).filter { it.length >= 4 }
             return ws.isNotEmpty() && ws.all { w -> w in said || said.any { s2 -> kotlin.math.abs(s2.length - w.length) <= 2 && CoverGrid.edits(s2, w) <= 2 } }
         }
         val model = io.github.prithirajn.readync.ai.Ai.model()
@@ -1041,32 +1107,32 @@ ${picture.joinToString("\n").take(800)}"""
             val files = pictureFiles(context, urls, max = 8)
             val seen = coverGuesses(context, files, post.caption, about, sellerList = priced.isNotEmpty()) { n, of -> step("AI looking at picture $n of $of", n, of) }
             // Words read off the pictures, to back up a title the catalogues don't list yet.
-            val onPics = picture.joinToString(" ").lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
-            val capWords = (post.caption ?: "").lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.toSet()
-            fun authorInCaption(a: String?): Boolean = a != null && a.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }.let { ws -> ws.isNotEmpty() && ws.all { it in capWords } }
+            val onPics = picture.joinToString(" ").lowercase().split(RX_37).filter { it.length >= 3 }.toSet()
+            val capWords = (post.caption ?: "").lowercase().split(RX_37).filter { it.length >= 3 }.toSet()
+            fun authorInCaption(a: String?): Boolean = a != null && a.lowercase().split(RX_37).filter { it.length >= 3 }.let { ws -> ws.isNotEmpty() && ws.all { it in capWords } }
             // Every word of a title not listed anywhere must be on the picture as it is.
             fun backedUp(t: String): Boolean {
-                val ws = t.lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
+                val ws = t.lowercase().split(RX_37).filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
                 return ws.size >= 2 && ws.all { it in onPics }
             }
             // A title the model copied, put right from the picture's own words ("Fantasy" read as "Fantastic"
             // on it): kept when at least three of four of its words are there, each as written or by its start.
             fun fromPicture(t: String): String? {
-                val ws = t.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val telling = ws.map { it.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), "") }.filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
+                val ws = t.split(RX_27).filter { it.isNotBlank() }
+                val telling = ws.map { it.lowercase().replace(RX_38, "") }.filter { it.length >= 3 && it !in setOf("the", "and", "from", "with") }
                 if (telling.size < 2) return null
                 fun near(w: String) = if (w in onPics) w else if (w.length >= 5) onPics.firstOrNull { it.length >= 5 && it.take(5) == w.take(5) } else null
                 if (telling.count { near(it) != null } * 4 < telling.size * 3) return null
-                return ws.joinToString(" ") { w -> val k = w.lowercase().replace(Regex("[^\\p{L}\\p{Nd}]"), ""); (near(k) ?: k).replaceFirstChar { c -> c.uppercase() } }
+                return ws.joinToString(" ") { w -> val k = w.lowercase().replace(RX_38, ""); (near(k) ?: k).replaceFirstChar { c -> c.uppercase() } }
             }
             // What's on the picture or in the caption, to check what the model says against: it sometimes
             // names a better-known book ("The Devil in the White City" for "The Devil by Name").
             val known = onPics + capWords
             fun onPost(w: String) = w in known || (w.length >= 5 && known.any { o -> kotlin.math.abs(o.length - w.length) <= 1 && CoverGrid.edits(o, w) <= 1 })
             fun shown(f: Found): Boolean {
-                val ws = Matcher.baseTitle(f.title).lowercase().split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 && it !in setOf("the", "and", "for", "from", "with") }
+                val ws = Matcher.baseTitle(f.title).lowercase().split(RX_37).filter { it.length >= 3 && it !in setOf("the", "and", "for", "from", "with") }
                 val titleOk = ws.isEmpty() || ws.count(::onPost) * 10 >= ws.size * 6
-                val surname = f.author?.lowercase()?.split(Regex("[^\\p{L}]+"))?.lastOrNull { it.length >= 3 }
+                val surname = f.author?.lowercase()?.split(RX_39)?.lastOrNull { it.length >= 3 }
                 return titleOk || (surname != null && onPost(surname) && ws.any(::onPost))
             }
             // Nothing seen on a post of a picture or two (a cover in a script the text reader can't read,
@@ -1086,7 +1152,7 @@ ${picture.joinToString("\n").take(800)}"""
                         // Not listed anywhere yet, but every word of it is on the picture: as written.
                         ?: (fromPicture(t)
                             // Listed nowhere and the picture's words unreadable, but a full title (three words or more) copied off the cover: as copied.
-                            ?: t.split(Regex("\\s+")).filter { w -> w.length >= 3 && w.lowercase() !in setOf("the", "and", "from", "with") }.takeIf { it.size >= 3 && t.length <= 80 }?.let { t.split(Regex("\\s+")).joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } } })?.let { Found(it, o.optString("author").takeIf { a -> !o.isNull("author") && a.isNotBlank() && a != "null" && authorInCaption(a) }, null, null, null, "picture-unlisted") }
+                            ?: t.split(RX_27).filter { w -> w.length >= 3 && w.lowercase() !in setOf("the", "and", "from", "with") }.takeIf { it.size >= 3 && t.length <= 80 }?.let { t.split(RX_27).joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } } })?.let { Found(it, o.optString("author").takeIf { a -> !o.isNull("author") && a.isNotBlank() && a != "null" && authorInCaption(a) }, null, null, null, "picture-unlisted") }
                     if (got != null) {
                         // The book on the cover stands; names from the picture's other words (a spine behind it) go.
                         found.retainAll { it.from != "picture" }
@@ -1105,12 +1171,12 @@ ${picture.joinToString("\n").take(800)}"""
                         runCatching {
                             verify(g)?.takeIf(::shown)
                                 // Found only without the author the model gave: kept when that book's author is on the picture or in the caption.
-                                ?: g.author?.let { verify(g.copy(author = null))?.takeIf { f -> shown(f) && f.author?.lowercase()?.split(Regex("[^\\p{L}]+"))?.lastOrNull { it.length >= 3 }?.let(::onPost) == true } }
+                                ?: g.author?.let { verify(g.copy(author = null))?.takeIf { f -> shown(f) && f.author?.lowercase()?.split(RX_39)?.lastOrNull { it.length >= 3 }?.let(::onPost) == true } }
                         }.getOrNull()
                             // A title in another script (Bengali, Tamil…): searched for as written, with the caption's names.
                             ?: g.query.takeIf { q -> q.any { c -> c.isLetter() && c.code > 0x24F } }?.let { q -> runCatching { CoverGrid.lookUpCopied(q, g.author, post.caption) }.getOrNull()?.copy(from = "picture-ai")
                                 // Not in any catalogue (small Bengali presses rarely are): as the model copied it, when it's a title of two words or more.
-                                ?: q.takeIf { it.trim().split(Regex("\\s+")).size >= 2 && it.length <= 80 }?.let { Found(it.trim(), g.author, null, null, null, "picture-unlisted") } }
+                                ?: q.takeIf { it.trim().split(RX_27).size >= 2 && it.length <= 80 }?.let { Found(it.trim(), g.author, null, null, null, "picture-unlisted") } }
                             // Not listed anywhere yet (a book just out), but the model and the words on the picture agree: as written.
                             ?: g.takeIf { backedUp(it.query) || authorInCaption(it.author) }?.let { Found(it.query.split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar { c -> c.uppercase() } }, it.author, null, null, null, "picture-unlisted") }
                     }.filterNot { letters(Matcher.baseTitle(it.title)) in comps || isAuthorName(it.title, priced) }
@@ -1133,6 +1199,11 @@ ${picture.joinToString("\n").take(800)}"""
         }
         // Each cover's own big lettering first in "Missing one?" (tap one that's a title).
         val coverLines = covers.map { CoverGrid.title(it) }.filter { it.length >= 3 }
+        // Nothing found, but the caption (or the picture's words) is a quote: the book it's from.
+        if (found.isEmpty()) {
+            val q = post.caption?.takeIf { QuoteFinder.looksLikeQuote(it) } ?: QuoteFinder.quoteIn(picture)
+            if (q != null) { progress("Finding which book that quote is from"); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { quoteBook(q) }?.let { found += it } }
+        }
         val tidy = found.map { it.copy(title = tidyTitle(it.title), author = it.author?.let(::unescape)) }
         return Trap(post, tidy, System.currentTimeMillis() / 1000, (coverLines + picture).distinct().take(60), slots.map { sl -> sl.copy(title = sl.title?.let(::tidyTitle)) })
     }

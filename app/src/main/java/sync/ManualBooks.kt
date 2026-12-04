@@ -6,6 +6,21 @@ import io.github.prithirajn.readync.data.Store
 import io.github.prithirajn.readync.net.ServiceException
 import java.util.UUID
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("https?://\\S+")
+private val RX_2 = Regex("(?i)\\b(check out|on goodreads|on storygraph|on the storygraph|on hardcover|via)\\b")
+private val RX_3 = Regex("[\"“”|]+")
+private val RX_4 = Regex("\\s+")
+private val RX_5 = Regex("book/show/\\d+[.-]([^/]+)")
+private val RX_6 = Regex("books/([^/]+)")
+private val RX_7 = Regex("^([^/]+)/dp/")
+private val RX_8 = Regex("[_-]+")
+private val RX_9 = Regex("(?i)(?:97[89][\\s-]?)?[\\dOo](?:[\\s-]?[\\dOo]){8}[\\s-]?[\\dXx]")
+private val RX_10 = Regex("[\\s-]")
+private val RX_11 = Regex("\\d{9}")
+private val RX_12 = Regex("^\\s*[(\\[]([^)\\]]{2,40})[)\\]]")
+private val RX_13 = Regex("(?i)(?:m\\.?\\s?r\\.?\\s?p\\.?|price)\\s*[:\\-]?\\s*([0-9]{2,5}(?:\\.[0-9]{1,2})?)\\s*(?:/-)?")
+
 /**
  * Books you track by hand (a physical book, a library copy): added from Hardcover or Seekquel
  * (or typed in), kept only on this phone, and updated by page, percentage, status or a photo
@@ -183,21 +198,21 @@ object ManualBooks {
 object ShareLinks {
     fun query(shared: String): String? {
         val url = Regex("https?://\\S+").find(shared)?.value
-        val rest = shared.replace(Regex("https?://\\S+"), " ")
-            .replace(Regex("(?i)\\b(check out|on goodreads|on storygraph|on the storygraph|on hardcover|via)\\b"), " ")
-            .replace(Regex("[\"“”|]+"), " ").replace(Regex("\\s+"), " ").trim()
+        val rest = shared.replace(RX_1, " ")
+            .replace(RX_2, " ")
+            .replace(RX_3, " ").replace(RX_4, " ").trim()
         val slug = url?.let { u ->
             val path = u.substringAfter("://").substringAfter('/').substringBefore('?').substringBefore('#')
             when {
                 // goodreads.com/book/show/12345.The_Name_of_the_Wind or /12345-the-name-of-the-wind
-                u.contains("goodreads.com") -> Regex("book/show/\\d+[.-]([^/]+)").find(path)?.groupValues?.get(1)
+                u.contains("goodreads.com") -> RX_5.find(path)?.groupValues?.get(1)
                 // hardcover.app/books/the-name-of-the-wind
-                u.contains("hardcover.app") -> Regex("books/([^/]+)").find(path)?.groupValues?.get(1)
+                u.contains("hardcover.app") -> RX_6.find(path)?.groupValues?.get(1)
                 // amazon.*/The-Name-Wind-Kingkiller-Chronicle/dp/0756404746
-                u.contains("amazon.") -> Regex("^([^/]+)/dp/").find(path)?.groupValues?.get(1)
+                u.contains("amazon.") -> RX_7.find(path)?.groupValues?.get(1)
                 else -> null
             }
-        }?.replace(Regex("[_-]+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+        }?.replace(RX_8, " ")?.trim()?.takeIf { it.isNotEmpty() }
         return slug ?: rest.takeIf { it.length >= 2 }
     }
 }
@@ -257,19 +272,19 @@ object Isbn {
         for ((li, line) in lines.withIndex()) {
             val labelled = Regex("(?i)\\bisbn").containsMatchIn(line)
             // Runs of digits (and X at the end), allowing the spaces and hyphens that group them.
-            for (m in Regex("(?i)(?:97[89][\\s-]?)?[\\dOo](?:[\\s-]?[\\dOo]){8}[\\s-]?[\\dXx]").findAll(line)) {
-                val digits = m.value.replace(Regex("[\\s-]"), "").replace('O', '0').replace('o', '0').uppercase()
+            for (m in RX_9.findAll(line)) {
+                val digits = m.value.replace(RX_10, "").replace('O', '0').replace('o', '0').uppercase()
                 val isbn = fromBarcode(digits) ?: continue
                 // What's said about it: on its line, around it (a label can come before or after,
                 // or on the line below: "978-… \n (ebook)").
-                val next = lines.getOrNull(li + 1)?.takeIf { n -> n.length < 30 && !Regex("\\d{9}").containsMatchIn(n.replace(Regex("[\\s-]"), "")) } ?: ""
+                val next = lines.getOrNull(li + 1)?.takeIf { n -> n.length < 30 && !RX_11.containsMatchIn(n.replace(RX_10, "")) } ?: ""
                 val around = line.substring(maxOf(0, m.range.first - 24), minOf(line.length, m.range.last + 28)) + " " + next
                 val electronic = ebook.containsMatchIn(around)
                 val printed = print.containsMatchIn(around)
                 // Its edition, as printed: "(TRADE PAPERBACK)" after it, else the words around it.
                 val after = line.substring(minOf(line.length, m.range.last + 1))
-                val label = (Regex("^\\s*[(\\[]([^)\\]]{2,40})[)\\]]").find(after)?.groupValues?.get(1)
-                    ?: Regex("^\\s*[(\\[]([^)\\]]{2,40})[)\\]]").find(next)?.groupValues?.get(1)
+                val label = (RX_12.find(after)?.groupValues?.get(1)
+                    ?: RX_12.find(next)?.groupValues?.get(1)
                     ?: print.find(around)?.value ?: ebook.find(around)?.value)
                     ?.trim()?.lowercase()?.replaceFirstChar { it.uppercase() }
                 found += Found(isbn, label, (if (printed) 4 else 0) + (if (labelled) 2 else 0) + (if (isbn.length == 13) 1 else 0), electronic)
@@ -290,7 +305,7 @@ object Isbn {
         val money = "(?:₹|rs\\.?|inr|r\\.)\\s*([0-9]{1,5}(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)"
         fun read(r: Regex) = r.findAll(t).mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }.firstOrNull { it in 30.0..20000.0 }
         return read(Regex("(?i)(?:m\\.?\\s?r\\.?\\s?p\\.?|price)[^0-9₹]{0,12}$money"))
-            ?: read(Regex("(?i)(?:m\\.?\\s?r\\.?\\s?p\\.?|price)\\s*[:\\-]?\\s*([0-9]{2,5}(?:\\.[0-9]{1,2})?)\\s*(?:/-)?"))
+            ?: read(RX_13)
             ?: read(Regex("(?i)$money"))
     }
 

@@ -267,6 +267,21 @@ object LocalModel {
                     }
                 } finally { touch() }
             }
+
+            // A recording and a request (Gemma 4 with its listening part; the others don't hear).
+            override fun listen(audioPath: String, prompt: String): String? = synchronized(lock) {
+                val eng = live()
+                if (!hearsAudio) return@synchronized null
+                val config = ConversationConfig(
+                    samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
+                    thinkingConfig = ThinkingConfig(enableThinking = false), maxOutputToken = 300,
+                )
+                try {
+                    eng.createConversation(config).use { conversation ->
+                        conversation.sendMessage(Message.of(Content.AudioFile(audioPath), Content.Text(prompt))).toString()
+                    }
+                } catch (e: Exception) { null } finally { touch() }
+            }
         }
     }
 
@@ -285,6 +300,9 @@ object LocalModel {
             }, IDLE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
     }
+
+    /** Whether the loaded model was started with its listening part (Gemma 4, where this phone runs it). */
+    @Volatile private var hearsAudio = false
 
     /** Whether the loaded model was started with its picture reader (Gemma 4). */
     @Volatile private var seesImages = false
@@ -312,6 +330,8 @@ object LocalModel {
         val vision = if (backend is Backend.GPU) Backend.GPU() else Backend.CPU()
         val tries = buildList {
             if (gemma4) {
+                // With its listening part too (4 Dec), for matching an audiobook to its book by ear; loaded only when a recording is given.
+                add(EngineConfig(modelPath = f.path, backend = backend, visionBackend = vision, audioBackend = Backend.CPU(), cacheDir = cache, maxNumTokens = GEMMA_CONTEXT, maxNumImages = 1, speculativeDecodingConfig = spec))
                 add(EngineConfig(modelPath = f.path, backend = backend, visionBackend = vision, cacheDir = cache, maxNumTokens = GEMMA_CONTEXT, maxNumImages = 1, speculativeDecodingConfig = spec))
                 add(EngineConfig(modelPath = f.path, backend = backend, visionBackend = vision, cacheDir = cache, maxNumTokens = GEMMA_CONTEXT, maxNumImages = 1))
                 add(EngineConfig(modelPath = f.path, backend = backend, cacheDir = cache, maxNumTokens = GEMMA_CONTEXT, speculativeDecodingConfig = spec))
@@ -326,6 +346,7 @@ object LocalModel {
                 e.initialize()
                 thinkingOff = null
                 seesImages = config.visionBackend != null
+                hearsAudio = config.audioBackend != null
                 return e
             } catch (t: Throwable) {
                 runCatching { e?.close() }

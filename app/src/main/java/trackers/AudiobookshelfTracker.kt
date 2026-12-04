@@ -1,5 +1,7 @@
 package io.github.prithirajn.readync.trackers
 
+import io.github.prithirajn.readync.source.EpubText
+
 import io.github.prithirajn.readync.data.Link
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Visibility
@@ -108,8 +110,8 @@ object AudiobookshelfTracker : Tracker {
 
     /**
      * Where reading and listening places map through for this audiobook: its chapters matched to
-     * the book's (worked out once, from the server's own ebook or the copy on this phone; the audio
-     * itself is never downloaded), and your "Not the right spot?" point.
+     * the book's (worked out once, from the server's own ebook or the copy on this phone), the places
+     * found by listening ([AudioAlign]), and your "Not the right spot?" point.
      */
     private fun points(session: Session, link: Link): List<Anchors.Anchor> {
         Anchors.ensureChapters(session, link, tracks = { tracks(session, link, withPlace = false) }, epub = { epub(session, link) })
@@ -128,7 +130,78 @@ object AudiobookshelfTracker : Tracker {
         val dur = p.num("duration") ?: 0.0
         if (dur <= 0) return fraction(p.num("ebookProgress")) ?: fraction(p.num("progress"))
         val audio = fraction(p.num("progress")).takeIf { (it ?: 0.0) > 0 } ?: p.num("currentTime")?.let { fraction(it / dur) }
+        audio?.let { a -> runCatching { heardText(session, link, a * dur, dur) }.getOrNull()?.let { return it } }
         return audio?.let { Anchors.audioToText(it, points(session, link)) }
+    }
+
+    // ---- Exact places by listening (4 Dec) ----
+
+    /** The audiobook's files with where each starts, kept a while per item. */
+    private val partsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<AudioAlign.Part>>>()
+
+    private fun parts(session: Session, id: String): List<AudioAlign.Part> {
+        partsCache[id]?.takeIf { it.first > System.currentTimeMillis() }?.let { return it.second }
+        val media = get(session, "/api/items/${Http.enc(id)}?expanded=1")?.obj("media") ?: return emptyList()
+        val b = base(session)
+        val tracks = media.arr("tracks")?.objects().orEmpty().mapNotNull { tr ->
+            val url = tr.str("contentUrl") ?: return@mapNotNull null
+            AudioAlign.Part(if (url.startsWith("http")) url else b + url, tr.num("startOffset") ?: 0.0, tr.num("duration") ?: 0.0)
+        }
+        val list = tracks.ifEmpty {
+            var run = 0.0
+            media.arr("audioFiles")?.objects().orEmpty().sortedBy { it.num("index") ?: 0.0 }.mapNotNull { f ->
+                val ino = f.idString("ino") ?: return@mapNotNull null
+                val d = f.num("duration") ?: 0.0
+                AudioAlign.Part("$b/api/items/${Http.enc(id)}/file/${Http.enc(ino)}", run, d).also { run += d }
+            }
+        }.filter { it.duration > 0 }.sortedBy { it.start }
+        partsCache[id] = (System.currentTimeMillis() + 3_600_000) to list
+        return list
+    }
+
+    private fun audioHeaders(session: Session) = mapOf("Authorization" to "Bearer ${session.data.str("token") ?: ""}")
+
+    /** The book's text for listening, from its EPUB here or on the server; null without one. */
+    private fun bookText(session: Session, link: Link): AudioAlign.BookText? {
+        val id = link.externalId ?: return null
+        val bytes = epub(session, link) ?: return null
+        return AudioAlign.bookText("abs|${base(session)}|$id", bytes)
+    }
+
+    /** Where you are in the book when listening at [second]: worked out by listening when you've moved on, else null. */
+    private fun heardText(session: Session, link: Link, second: Double, dur: Double): Double? {
+        val id = link.externalId ?: return null
+        if (second < 30 || second > dur - 30 || !AudioAlign.due(session, id, "a", second, 20.0)) return null
+        val bt = bookText(session, link) ?: return null
+        val pts = points(session, link)
+        val guess = (Anchors.audioToText(second / dur, pts) * bt.total).toInt()
+        val found = AudioAlign.toText(bt, parts(session, id), audioHeaders(session), pts, dur, second, guess) ?: return null
+        val share = found.char.toDouble() / bt.total
+        if (share <= 0 || share >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(share, second / dur))
+        return share
+    }
+
+    /** Where in the audiobook (0–1) your exact reading place is, worked out by listening when it has moved on, else null. */
+    private fun heardAudio(session: Session, link: Link, f: Double): Double? {
+        val id = link.externalId ?: return null
+        val xpath = ExactPositions.of(link.document)?.first ?: return null
+        val dur = duration(session, link) ?: return null
+        val bytes = epub(session, link) ?: return null
+        val bt = AudioAlign.bookText("abs|${base(session)}|$id", bytes) ?: return null
+        // CrossPoint's place in this copy of the book: only when it's the same book there (the place lands near the percentage).
+        val pos = runCatching { EpubCfi.position(EpubCfi.cached("abs|${base(session)}|$id") { bytes }, xpath) }.getOrNull() ?: return null
+        if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
+        val n = EpubText.open(bytes)?.size ?: return null
+        val char = bt.charIn(pos.chapterIndex, pos.inBook * n - pos.chapterIndex) ?: return null
+        if (!AudioAlign.due(session, id, "t", char.toDouble(), 150.0)) return null
+        val pts = points(session, link)
+        val guess = Anchors.textToAudio(char.toDouble() / bt.total, pts) * dur
+        val found = AudioAlign.toAudio(bt, parts(session, id), audioHeaders(session), pts, dur, char, guess) ?: return null
+        val audio = found.second / dur
+        if (audio <= 0 || audio >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(char.toDouble() / bt.total, audio))
+        return audio
     }
 
     override fun state(session: Session, link: Link): RemoteState {
@@ -154,7 +227,7 @@ object AudiobookshelfTracker : Tracker {
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
         val f = percent.coerceIn(0, 100) / 100.0
         // The listening side through your calibration for this book; the ebook side stays your reading place.
-        val audio = Anchors.textToAudio(f, points(session, link))
+        val audio = (if (percent < 100) runCatching { heardAudio(session, link, f) }.getOrNull() else null) ?: Anchors.textToAudio(f, points(session, link))
         // No isFinished here: with isFinished false, Audiobookshelf ignores the progress.
         val body = JSONObject().put("progress", audio).put("ebookProgress", f)
         duration(session, link)?.let { d -> body.put("duration", d).put("currentTime", (audio * d).coerceIn(0.0, d)) }

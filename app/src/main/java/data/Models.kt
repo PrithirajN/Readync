@@ -12,6 +12,10 @@ import io.github.prithirajn.readync.util.strings
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)^\\s*(untitled|tba|tbd|tbc|to be announced)\\b|\\bbook\\s+\\d+\\s*$|\\b(untitled|tba|tbd)\\b")
+private val RX_2 = Regex("(?i)complete|finished|ended")
+
 /** Reading status, shared by CrossPoint and every tracker. */
 enum class ReadStatus(val label: String) {
     TO_READ("Want to Read"),
@@ -394,7 +398,7 @@ data class Release(
     companion object {
         /** A listing's stand-in title for a book not written or named yet. */
         fun placeholder(title: String): Boolean =
-            Regex("(?i)^\\s*(untitled|tba|tbd|tbc|to be announced)\\b|\\bbook\\s+\\d+\\s*$|\\b(untitled|tba|tbd)\\b").containsMatchIn(title)
+            RX_1.containsMatchIn(title)
 
         fun fromJson(o: JSONObject) = Release(
             o.optString("key"), o.optString("kind", "book"), o.optString("series"), o.optString("title"), o.str("number"),
@@ -1222,7 +1226,7 @@ data class WebNovel(
     /** True or false when the site says; null when it doesn't. */
     val complete: Boolean? get() = when {
         status == null -> null
-        Regex("(?i)complete|finished|ended").containsMatchIn(status) -> true
+        RX_2.containsMatchIn(status) -> true
         else -> false
     }
     val ongoing: Boolean get() = complete == false

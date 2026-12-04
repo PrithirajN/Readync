@@ -124,15 +124,23 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             .fillMaxSize()
             .background(Cp.colors.page)
     ) {
+        // The sample library: a bar across the top while it shows, with the way out.
+        val sample = vm.store.demo != null && state === vm.store.demo
+        var welcomed by remember { mutableStateOf(Welcomed.seen(context)) }
+        Column(Modifier.fillMaxSize()) {
+        if (sample) SampleBar { vm.endSample() }
         // Signed out: no CrossPoint account, and not chosen to go without one.
         Crossfade(state.account == null && state.extras[NO_CROSSPOINT] != "1", animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
-            if (signedOut) {
+            if (signedOut && !welcomed) {
+                // First run: what Readync does, then sign in, or the sample library first.
+                WelcomeScreen(onStart = { Welcomed.mark(context); welcomed = true }, onSample = { Welcomed.mark(context); welcomed = true; vm.startSample() })
+            } else if (signedOut) {
                 SignInScreen(vm)
             } else {
                 // The thumb cuts run down to the bottom edge, under the gesture bar; the rest keeps clear of the bars.
-                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
-                    // All three tabs stay built, side by side, so switching only slides them:
-                    // nothing is rebuilt mid-animation. Swiping between tabs works too.
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(if (sample) androidx.compose.foundation.layout.WindowInsetsSides.Horizontal else androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
+                    // All the tabs stay built, side by side, so switching only slides them:
+                    // nothing is rebuilt mid-animation.
                     val pager = rememberPagerState(initialPage = tab.ordinal) { Tab.entries.size }
                     val scope = rememberCoroutineScope()
                     LaunchedEffect(pager.settledPage) { tab = Tab.entries[pager.settledPage] }
@@ -153,6 +161,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             // The Sync tab opens the screen itself.
                             is AppAction.ServicePage -> scope.launch { pager.animateScrollToPage(Tab.SYNC.ordinal) }
                             AppAction.Highlights -> { AppActions.pending.value = null; scope.launch { pager.animateScrollToPage(Tab.HIGHLIGHTS.ordinal) } }
+                            // Stats opens the recap itself (and clears the action).
+                            AppAction.Recap -> scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) }
+                            AppAction.StatsTab -> { AppActions.pending.value = null; scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) } }
                             AppAction.Posts, AppAction.Deals -> {
                                 if (pendingAction == AppAction.Posts) { CatalogsGo.mode.value = "Posts"; DiscoverGo.section.value = DiscoverSection.CATALOGS }
                                 else DiscoverGo.section.value = DiscoverSection.DEALS
@@ -210,11 +221,14 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         }
                     }
                     Box(Modifier.weight(1f)) {
+                    // Tabs change only from the tab bar: no swiping between them (4 Dec, he asked: a swipe
+                    // took him off the tab he was on, mid-scroll or mid-task, far too easily).
                     HorizontalPager(
                         state = pager,
                         beyondViewportPageCount = Tab.entries.size - 1,
                         modifier = Modifier.fillMaxSize(),
                         key = { Tab.entries[it].name },
+                        userScrollEnabled = false,
                     ) { page ->
                         Box(
                             Modifier
@@ -276,7 +290,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
             }
         }
-        Toaster(vm, Modifier.align(Alignment.BottomCenter))
+        }
+        // At the top, under the status bar: at the bottom it sat over the last row, where the next tap goes.
+        Toaster(vm, Modifier.align(Alignment.TopCenter), atTop = true)
         CrashReport()
         DnfSceneOverlay()
         if (state.account != null) FinishCelebrationOverlay(vm, state)
@@ -402,7 +418,7 @@ internal fun androidx.compose.foundation.layout.BoxScope.SheetToaster() {
 
 /** Rise-and-fade toast, like the companion app's Toaster. */
 @Composable
-internal fun Toaster(vm: AppViewModel, modifier: Modifier, bottom: androidx.compose.ui.unit.Dp = 80.dp) {
+internal fun Toaster(vm: AppViewModel, modifier: Modifier, bottom: androidx.compose.ui.unit.Dp = 80.dp, atTop: Boolean = false) {
     val toast by vm.toast.collectAsState()
     LaunchedEffect(toast?.id) {
         val t = toast
@@ -414,9 +430,10 @@ internal fun Toaster(vm: AppViewModel, modifier: Modifier, bottom: androidx.comp
     }
     AnimatedVisibility(
         visible = toast != null,
-        enter = fadeIn(Motion.medium()) + slideInVertically(Motion.bouncy()) { it / 2 } + scaleIn(Motion.medium(), initialScale = 0.96f),
-        exit = fadeOut(Motion.fast()) + slideOutVertically(Motion.fast()) { it / 4 },
-        modifier = modifier
+        enter = fadeIn(Motion.medium()) + slideInVertically(Motion.bouncy()) { if (atTop) -it / 2 else it / 2 } + scaleIn(Motion.medium(), initialScale = 0.96f),
+        exit = fadeOut(Motion.fast()) + slideOutVertically(Motion.fast()) { if (atTop) -it / 4 else it / 4 },
+        modifier = if (atTop) modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp)
+        else modifier
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, bottom = bottom),
     ) {

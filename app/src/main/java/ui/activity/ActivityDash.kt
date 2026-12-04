@@ -148,7 +148,7 @@ internal fun ReadingToolsRow(vm: AppViewModel, state: Snapshot, left: Int, onRev
     Text("Make", style = CpType.bodyStrong, color = Cp.colors.text, modifier = Modifier.padding(start = 16.dp, top = 22.dp))
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         ToolTile("✨", "Your year", "Wrapped & pictures", Modifier.weight(1f), signal = false) { year = true }
-        ToolTile("🔁", "Review", if (left > 0) "$left today" else "Done today", Modifier.weight(1f), signal = left > 0) { review = true }
+        // Daily review lives on Highlights (it was here too, as "Review"; UI review, 3 Dec).
     }
     if (year) YourYearSheet(vm, state) { year = false }
     if (review) DailyReviewSheet(vm, state) { review = false; onReviewClosed() }
@@ -357,14 +357,15 @@ internal fun RhythmCard(r: Rhythm) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
             val figures = listOfNotNull(
                 r.best?.let { (d, p) -> p.toString() to "best day · ${fmt.format(d)}" },
-                r.longest.toString() to "longest run",
+                r.longest.toString() to "days, longest run",
                 r.perDay.toString() to (if (r.minutes != null) "a reading day · ${r.minutes} min" else "a reading day"),
                 "${r.share}%" to "of days read lately",
             )
             for ((n, label) in figures) {
-                Column(Modifier.weight(1f)) {
+                // A gap between the columns and sentence case: two-line captions in capitals ran into each other ("best day · 12 nov longest run").
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     FigureText(n, CpType.screenSmall, c.text, maxLines = 1)
-                    Text(label, style = CpType.mono, color = c.accentText, maxLines = 2)
+                    Text(label.replaceFirstChar { it.uppercaseChar() }, style = CpType.small, color = c.accentText, maxLines = 2)
                 }
             }
         }

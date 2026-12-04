@@ -13,6 +13,9 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(?i)^(vol(ume)?\.?|chapter|ch\.?|#|issue|book)?\s*\d+(\.\d+)?$""")
+
 /**
  * Komga, your own comics and book server (komga.org): your place both ways, through the KOReader
  * sync routes Komga serves (<server>/koreader, Komga 1.23 or later), which know a book by the same
@@ -160,7 +163,7 @@ object KomgaTracker : Tracker {
             val meta = b.optJSONObject("metadata")
             var title = meta?.textOf("title") ?: b.textOf("name") ?: return@mapNotNull null
             val series = b.textOf("seriesTitle")
-            if (series != null && Regex("""(?i)^(vol(ume)?\.?|chapter|ch\.?|#|issue|book)?\s*\d+(\.\d+)?$""").matches(title)) title = "$series, $title"
+            if (series != null && RX_1.matches(title)) title = "$series, $title"
             val rp = b.optJSONObject("readProgress") ?: return@mapNotNull null
             val pages = b.optJSONObject("media")?.optInt("pagesCount") ?: 0
             val done = rp.optBoolean("completed")

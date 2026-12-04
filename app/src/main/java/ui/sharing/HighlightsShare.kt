@@ -111,9 +111,9 @@ object AnnotationSheet {
         var bmp: Bitmap? = null
         fun newPage() {
             bmp = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
-            cv = BitmapCanvas(bmp!!).also { it.drawColor(ink.paper) }
-            y = header(cv!!, pages.isEmpty())
-            pages += bmp!!
+            cv = BitmapCanvas(bmp).also { it.drawColor(ink.paper) }
+            y = header(cv, pages.isEmpty())
+            pages += bmp
         }
         newPage()
         val bandP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink.band }

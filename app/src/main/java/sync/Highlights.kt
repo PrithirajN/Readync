@@ -7,6 +7,15 @@ import io.github.prithirajn.readync.net.ServiceException
 import io.github.prithirajn.readync.source.Clipping
 import io.github.prithirajn.readync.trackers.Trackers
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(\\p{L})-\\n(\\p{Ll})")
+private val RX_2 = Regex("[ \\t]*\\n[ \\t]*\\n\\s*")
+private val RX_3 = Regex("\\s*\\n\\s*")
+private val RX_4 = Regex("\\n")
+private val RX_5 = Regex("[ \\t]{2,}")
+private val RX_6 = Regex("\\s+")
+private val RX_7 = Regex("[^\\p{L}\\p{N}]+")
+
 /** A book's highlights and notes: listing, editing, and sending again. */
 object Highlights {
     /**
@@ -108,10 +117,10 @@ object Highlights {
             }
         }
         t = t.replace('\u00A0', ' ').replace("\r\n", "\n").replace('\r', '\n')
-        t = t.replace(Regex("(\\p{L})-\\n(\\p{Ll})"), "$1$2")
-        t = t.replace(Regex("[ \\t]*\\n[ \\t]*\\n\\s*"), "\u0000").replace(Regex("\\s*\\n\\s*"), " ").replace('\u0000', '\n')
-            .replace(Regex("\\n"), "\n\n")
-        return t.replace(Regex("[ \\t]{2,}"), " ").trim()
+        t = t.replace(RX_1, "$1$2")
+        t = t.replace(RX_2, "\u0000").replace(RX_3, " ").replace('\u0000', '\n')
+            .replace(RX_4, "\n\n")
+        return t.replace(RX_5, " ").trim()
     }
 
     /** [c] with its text and note tidied (see [tidyText]). */
@@ -161,7 +170,7 @@ object Highlights {
 
     /** Highlights whose text, note, chapter, book title or author has every word of [query]. */
     fun search(s: Snapshot, items: List<Item>, query: String): List<Item> {
-        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val words = query.lowercase().split(RX_6).filter { it.isNotBlank() }
         if (words.isEmpty()) return items
         return items.filter { it ->
             val b = s.books[it.clip.document]
@@ -198,7 +207,7 @@ object Highlights {
      */
     /** Whether [text] is already in [there] (a tracker's posted notes): its first 60 letters, ignoring case, spacing and punctuation. */
     fun foundIn(there: String, text: String): Boolean {
-        fun norm(x: String) = x.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        fun norm(x: String) = x.lowercase().replace(RX_7, " ").trim()
         val key = norm(text).take(60)
         return key.length >= 12 && norm(there).contains(key)
     }

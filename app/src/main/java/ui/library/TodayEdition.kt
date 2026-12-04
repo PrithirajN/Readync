@@ -84,29 +84,27 @@ internal fun TodayEdition(state: Snapshot, book: Book, modifier: Modifier = Modi
             Row(verticalAlignment = Alignment.Bottom) {
                 RegisteredText(
                     today.dayOfYear.toString(),
-                    CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 60.sp), replay = LocalTabVisible.current,
+                    // Smaller than it was (64 sp), so the Index starts higher on the first screen (UI review, 4 Dec).
+                    CpType.screenNumber.copy(fontSize = 44.sp, lineHeight = 42.sp), replay = LocalTabVisible.current,
                 )
-                Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
+                Column(Modifier.padding(start = 10.dp, bottom = 5.dp)) {
                     Text(
-                        "days into ${today.year}",
-                        style = CpType.mono, color = c.accentText,
-                    )
-                    Text(
-                        today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())),
-                        style = CpType.mono, color = c.quiet,
+                        "days into ${today.year} \u00B7 " + today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())),
+                        style = CpType.small, color = c.accentText,
                     )
                 }
             }
             Text(
                 "In which you are ${phrase(pct)}",
                 fontFamily = Display, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium,
-                fontSize = 23.sp, lineHeight = 28.sp, color = c.text,
-                modifier = Modifier.padding(top = 6.dp),
+                fontSize = 21.sp, lineHeight = 26.sp, color = c.text,
+                modifier = Modifier.padding(top = 2.dp),
             )
             SweptTitle(book.displayTitle, ink, animate)
             // Where you are in it (today's pages and the streak are in the panel just below).
             val total = book.pageCount
-            val big = androidx.compose.ui.text.SpanStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, color = c.text)
+            // The page number in the Literata figures: in Bodoni "617" read as "61 7".
+            val big = androidx.compose.ui.text.SpanStyle(fontFamily = io.github.prithirajn.readync.ui.theme.Figures, fontWeight = FontWeight.Bold, fontSize = 21.sp, color = c.text, fontFeatureSettings = "'lnum'")
             Text(
                 androidx.compose.ui.text.buildAnnotatedString {
                     if (total != null && total > 0) {
@@ -397,7 +395,4 @@ private fun phrase(p: Float): String = when {
     else -> "nearly done with"
 }
 
-private fun ordinal(n: Int): String {
-    val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
-    return "$n$suffix"
-}
+private fun ordinal(n: Int): String = io.github.prithirajn.readync.util.Format.ordinal(n)

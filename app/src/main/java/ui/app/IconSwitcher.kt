@@ -7,13 +7,14 @@ import io.github.prithirajn.readync.util.IconTint
 
 /**
  * Turns on the home-screen icon in the colour nearest the latest book's cover (or the usual
- * green), and the others off. Only when the colour actually changes, and only as the app goes to
+ * riso icon), and the others off. Only when the colour actually changes, and only as the app goes to
  * the background, so the switch is never seen mid-use.
  */
 object IconSwitcher {
     private const val PREFS = "theme"
     private const val FOLLOW = "iconFollowsBook"
-    private const val CURRENT = "icon"
+    // A new key (5 Dec): "green" used to mean the usual entry; starting afresh sets every entry once.
+    private const val CURRENT = "icon2"
 
     private fun component(context: Context, key: String) = ComponentName(
         context.packageName,
@@ -42,7 +43,8 @@ object IconSwitcher {
         "orange" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_orange
         "amber" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_amber
         "slate" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_slate
-        else -> io.github.prithirajn.readync.R.mipmap.ic_launcher_green
+        "green" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_green
+        else -> io.github.prithirajn.readync.R.mipmap.ic_launcher
     }
 
     /**
@@ -53,7 +55,8 @@ object IconSwitcher {
     fun applyToTask(activity: android.app.Activity) {
         if (android.os.Build.VERSION.SDK_INT < 28) return
         val key = wanted(activity)
-        val color = IconTint.all.firstOrNull { it.key == key }?.argb ?: 0
+        // The usual icon is the riso one now, on the app's night plum.
+        val color = if (key == IconTint.DEFAULT) 0xFF1A1216.toInt() else IconTint.all.firstOrNull { it.key == key }?.argb ?: 0
         runCatching {
             val label = activity.getString(io.github.prithirajn.readync.R.string.app_name)
             val td = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -69,15 +72,15 @@ object IconSwitcher {
     fun apply(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val want = wanted(context)
-        val now = prefs.getString(CURRENT, IconTint.DEFAULT) ?: IconTint.DEFAULT
+        val now = prefs.getString(CURRENT, null)
         if (want == now) return
         val pm = context.packageManager
         runCatching {
             // The new one on first, so there's never a moment with no icon at all.
             pm.setComponentEnabledSetting(component(context, want), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            for (t in IconTint.all) {
-                if (t.key == want) continue
-                pm.setComponentEnabledSetting(component(context, t.key), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            for (key in listOf(IconTint.DEFAULT) + IconTint.all.map { it.key }) {
+                if (key == want) continue
+                pm.setComponentEnabledSetting(component(context, key), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
             }
             prefs.edit().putString(CURRENT, want).apply()
         }

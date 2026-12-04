@@ -5,6 +5,15 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("<[^>]+>")
+private val RX_2 = Regex("\\s+")
+private val RX_3 = Regex("""<a\b([^>]*)>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE)
+private val RX_4 = Regex("""<navPoint\b[\s\S]*?<text>([\s\S]*?)</text>[\s\S]*?<content\b([^>]*)/?>""", RegexOption.IGNORE_CASE)
+private val RX_5 = Regex("(?i)\\.x?html?$")
+private val RX_6 = Regex("(?i)title|info|cover|front|intro|about|0000|^.*/?0+1?\\.x?html?$")
+private val RX_7 = Regex("(?i)cover|title|toc|nav|info|front|intro|about|copyright|acknowledg|appendix")
+
 /**
  * An EPUB's chapters as text, counted the way CrossPoint counts them, so a highlight can be put on
  * the exact words: a chapter's "visible" text is every character inside its <body> in document
@@ -132,7 +141,7 @@ object EpubText {
         val starts = DoubleArray(spine.size)
         var run = 0
         for (i in spine.indices) { starts[i] = run.toDouble() / total; run += lengths[i] }
-        fun clean(t: String) = unescape(t.replace(Regex("<[^>]+>"), " ")).replace(Regex("\\s+"), " ").trim()
+        fun clean(t: String) = unescape(t.replace(RX_1, " ")).replace(RX_2, " ").trim()
         // Titles from the contents: the first entry pointing at each chapter file.
         val titles = HashMap<Int, String>()
         val navPath = items.firstOrNull { (it["properties"] ?: "").split(' ').contains("nav") }?.get("href")?.let { join(dir, it) }
@@ -143,13 +152,13 @@ object EpubText {
         }
         navPath?.let { np -> file(np)?.let { String(it, Charsets.UTF_8) } }?.let { nav ->
             val toc = Regex("""<nav\b[^>]*(?:toc)[^>]*>([\s\S]*?)</nav>""", RegexOption.IGNORE_CASE).find(nav)?.groupValues?.get(1) ?: nav
-            for (m in Regex("""<a\b([^>]*)>([\s\S]*?)</a>""", RegexOption.IGNORE_CASE).findAll(toc)) {
+            for (m in RX_3.findAll(toc)) {
                 val href = attrs(m.groupValues[1])["href"] ?: continue
                 put(navPath.substringBeforeLast('/', ""), href, clean(m.groupValues[2]))
             }
         }
         if (titles.isEmpty()) ncxPath?.let { np -> file(np)?.let { String(it, Charsets.UTF_8) } }?.let { ncx ->
-            for (m in Regex("""<navPoint\b[\s\S]*?<text>([\s\S]*?)</text>[\s\S]*?<content\b([^>]*)/?>""", RegexOption.IGNORE_CASE).findAll(ncx)) {
+            for (m in RX_4.findAll(ncx)) {
                 val src = attrs(m.groupValues[2])["src"] ?: continue
                 put(ncxPath.substringBeforeLast('/', ""), src, clean(m.groupValues[1]))
             }
@@ -158,7 +167,7 @@ object EpubText {
             val title = titles[i] ?: runCatching {
                 file(spine[i])?.let { Chapter.parse(i, String(it, Charsets.UTF_8)) }?.let { ch ->
                     val n = minOf(ch.length, 400)
-                    String(ch.text, 0, n).replace(Regex("\\s+"), " ").trim().take(60)
+                    String(ch.text, 0, n).replace(RX_2, " ").trim().take(60)
                 }
             }.getOrNull().orEmpty()
             Heading(title, i, starts[i])
@@ -188,15 +197,15 @@ object EpubText {
         val opfPath = tags(container, "rootfile").firstNotNullOfOrNull { it["full-path"] } ?: return Info(null, null)
         val opf = file(opfPath)?.let { String(it, Charsets.UTF_8) } ?: return Info(null, null)
         fun first(name: String) = Regex("""<(?:[\w.-]+:)?$name\b[^>]*>([\s\S]*?)</(?:[\w.-]+:)?$name>""").find(opf)?.groupValues?.get(1)
-            ?.replace(Regex("<[^>]+>"), "")?.let(::unescape)?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.replace(RX_1, "")?.let(::unescape)?.replace(RX_2, " ")?.trim()?.takeIf { it.isNotEmpty() }
         // The story's link: in the book's details first, else on its first pages (a title or information page).
-        val pages = files.keys.filter { Regex("(?i)\\.x?html?$").containsMatchIn(it) }.sorted()
-        val front = (pages.filter { Regex("(?i)title|info|cover|front|intro|about|0000|^.*/?0+1?\\.x?html?$").containsMatchIn(it) } + pages).distinct().take(4)
+        val pages = files.keys.filter { RX_5.containsMatchIn(it) }.sorted()
+        val front = (pages.filter { RX_6.containsMatchIn(it) } + pages).distinct().take(4)
         val link = storyLinkIn(opf) ?: front.firstNotNullOfOrNull { p -> file(p)?.let { storyLinkIn(String(it, Charsets.UTF_8).take(60_000)) } }
         // The chapters: the reading order, less the cover, title, contents and information pages.
         val chapters = link?.let {
             val spine = tags(opf, "itemref").mapNotNull { it["idref"] }
-            spine.count { id -> !Regex("(?i)cover|title|toc|nav|info|front|intro|about|copyright|acknowledg|appendix").containsMatchIn(id) }.takeIf { n -> n > 0 }
+            spine.count { id -> !RX_7.containsMatchIn(id) }.takeIf { n -> n > 0 }
         }
         Info(first("title"), first("creator"), link, chapters)
     }.getOrDefault(Info(null, null))
@@ -385,7 +394,7 @@ object EpubText {
                                 }
                                 val inner = s.substring(i + 1, minOf(j, n))
                                 val selfClosing = inner.endsWith("/")
-                                val name = inner.trimEnd('/').trim().split(Regex("\\s+"), 2)[0].substringAfter(':')
+                                val name = inner.trimEnd('/').trim().split(RX_2, 2)[0].substringAfter(':')
                                 if (name.isNotEmpty()) {
                                     val el = El(name, cur)
                                     el.hidden = cur.hidden || name.lowercase() in NON_VISIBLE

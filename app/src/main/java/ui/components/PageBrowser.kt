@@ -52,7 +52,7 @@ object PageBrowser {
                 if (kv.indexOf('=') <= 0) continue
                 cm.setCookie(url, "$kv; Domain=$domain; Path=/; Secure")
             }
-            val w = runCatching { WebView(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
+            val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
@@ -84,7 +84,7 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs + 2_000, TimeUnit.MILLISECONDS)
-        main.post { view?.run { stopLoading(); destroy() } }
+        view?.let { Webs.doneUnseen(it) }
         return out
     }
 
@@ -106,7 +106,7 @@ object PageBrowser {
         var view: WebView? = null
         val started = System.currentTimeMillis()
         main.post {
-            val w = runCatching { WebView(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
+            val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
@@ -138,7 +138,7 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs + 2_000, TimeUnit.MILLISECONDS)
-        main.post { view?.run { stopLoading(); destroy() } }
+        view?.let { Webs.doneUnseen(it) }
         return out
     }
 
@@ -149,7 +149,7 @@ object PageBrowser {
         var html: String? = null
         var view: WebView? = null
         main.post {
-            val w = runCatching { WebView(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
+            val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
@@ -177,7 +177,7 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        main.post { view?.run { stopLoading(); destroy() } }
+        view?.let { Webs.doneUnseen(it) }
         return html
     }
 }

@@ -11,6 +11,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("^(ghp_|github_pat_|gho_|ghs_)")
+
 /** Encrypts secrets at rest. The Android implementation uses a Keystore key. */
 interface Secrets {
     fun seal(plain: String): String
@@ -22,10 +25,36 @@ interface Secrets {
  * through [update], which saves the file and notifies listeners (the UI).
  * Secrets (the crosspoint-sync key and each tracker's login) are encrypted on disk.
  */
+/** Whether the sample library is showing: nothing is sent anywhere while it is. */
+object Demo {
+    @Volatile var on: Boolean = false
+}
+
 class Store(private val file: File, private val secrets: Secrets) {
     @Volatile
-    var snapshot: Snapshot = load()
+    private var real: Snapshot = load()
+
+    /**
+     * The sample library, while you look around in it (4 Dec): shown in place of yours, changed
+     * only in memory, never saved, and gone when you leave it (or the app is closed).
+     */
+    @Volatile
+    var demo: Snapshot? = null
         private set
+
+    val snapshot: Snapshot get() = demo ?: real
+
+    @Synchronized
+    fun startDemo(sample: Snapshot) {
+        demo = sample; Demo.on = true
+        for (l in listeners) l(sample)
+    }
+
+    @Synchronized
+    fun endDemo() {
+        demo = null; Demo.on = false
+        for (l in listeners) l(real)
+    }
 
     private val listeners = CopyOnWriteArrayList<(Snapshot) -> Unit>()
 
@@ -34,10 +63,16 @@ class Store(private val file: File, private val secrets: Secrets) {
 
     @Synchronized
     fun update(transform: (Snapshot) -> Snapshot): Snapshot {
-        val before = snapshot
+        demo?.let { d ->
+            val next = transform(d)
+            demo = next
+            for (l in listeners) l(next)
+            return next
+        }
+        val before = real
         // Changes made while a source runs pass its main-source check (sync.Primary) on the way in.
         val next = transform(before).let { n -> gate?.invoke(before, n) ?: n }.let { keepOwnCovers(before, it) }
-        snapshot = next
+        real = next
         save(next)
         for (l in listeners) l(next)
         return next
@@ -719,7 +754,7 @@ class Store(private val file: File, private val secrets: Secrets) {
             settings = SyncSettings.fromJson(o.obj("settings")).let { st ->
                 // Saved sealed; one saved as plain text by an earlier version is still read, and sealed on the next save.
                 st.copy(githubToken = st.githubToken?.let { raw ->
-                    secrets.open(raw) ?: raw.takeIf { Regex("^(ghp_|github_pat_|gho_|ghs_)").containsMatchIn(it) }
+                    secrets.open(raw) ?: raw.takeIf { RX_1.containsMatchIn(it) }
                 })
             },
             cpClips = (o.optJSONArray("cpClips")?.objects() ?: emptyList()).mapNotNull { c ->

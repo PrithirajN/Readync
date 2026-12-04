@@ -15,6 +15,37 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\"legacyId\":\"\\d+\"")
+private val RX_2 = Regex("^[A-Z0-9]{10}$")
+private val RX_3 = Regex("^([0-9]{9}[0-9X]|[0-9]{13}|[A-Z0-9]{10})$")
+private val RX_4 = Regex("/book/show/(\\d+)")
+private val RX_5 = Regex("""<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+private val RX_6 = Regex("(?i)<br\\s*/?>|</p>|\n")
+private val RX_7 = Regex("\n{3,}")
+private val RX_8 = Regex("""<meta[^>]*property="og:description"[^>]*content="([^"]*)"""")
+private val RX_9 = Regex("""https?://www\.goodreads\.com/series/\d+[^"'\s<\\]*""")
+private val RX_10 = Regex("""href="(/series/\d+[^"]*)"""")
+private val RX_11 = Regex("<[^>]+>")
+private val RX_12 = Regex(""""publicationTime"\s*:\s*(-?\d{9,})""")
+private val RX_13 = Regex("""goodreads\.com/author/show/(\d+)""")
+private val RX_14 = Regex("""href="/author/show/(\d+)""")
+private val RX_15 = Regex("""(?s)<tr itemscope itemtype="http://schema\.org/Book">(.*?)</tr>""")
+private val RX_16 = Regex("\\s+")
+private val RX_17 = Regex("""\._S[XY]\d+_\.""")
+private val RX_18 = Regex("""data-react-props="([^"]*)"""")
+private val RX_19 = Regex("""/book/show/(\d+)""")
+private val RX_20 = Regex("""(?i)(?:expected publication|published)\s+([A-Z][a-z]+ \d{1,2}, \d{4}|\d{4})""")
+private val RX_21 = Regex("([\\d,.]+[kKmM]?)\\s+ratings?\\b")
+private val RX_22 = Regex("(\\d(?:\\.\\d+)?)\\s*avg rating")
+private val RX_23 = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b")
+private val RX_24 = Regex("published\\s+(\\d{4})")
+private val RX_25 = Regex("([\\d,]+)\\s+editions?\\b")
+private val RX_26 = Regex("<script[^>]*>(.*?)</script>", RegexOption.DOT_MATCHES_ALL)
+private val RX_27 = Regex("(\\d{1,3})\\s*%\\s*(?:done|complete)", RegexOption.IGNORE_CASE)
+private val RX_28 = Regex("(?i)title")
+private val RX_29 = Regex("/review/edit/(\\d+)")
+
 /**
  * Goodreads, driven like its website with the cookie bundle from an in-app sign-in.
  * There's no way to read progress back, and sessions go stale when Goodreads' AWS bot
@@ -209,7 +240,7 @@ object GoodreadsTracker : Tracker {
             ),
         )
         val saved = r.code == 200 && GoodreadsEditor.noErrors(r.body) &&
-            (!needsReview || Regex("\"legacyId\":\"\\d+\"").containsMatchIn(r.body))
+            (!needsReview || RX_1.containsMatchIn(r.body))
         if (!saved) throw ServiceException("Goodreads didn't confirm saving (HTTP ${r.code})")
     }
 
@@ -295,17 +326,17 @@ object GoodreadsTracker : Tracker {
 
     /** The Goodreads book for a Kindle [asin]: its search goes straight to the book when it knows the ASIN. */
     fun bookIdForAsin(session: Session, asin: String): String? {
-        if (!Regex("^[A-Z0-9]{10}$").matches(asin)) return null
+        if (!RX_2.matches(asin)) return null
         return bookIdFor(session, asin)
     }
 
     /** The Goodreads book for an ISBN or ASIN, when its search lands straight on one book. */
     fun bookIdFor(session: Session, identifier: String): String? {
         val q = identifier.trim().replace("-", "")
-        if (!Regex("^([0-9]{9}[0-9X]|[0-9]{13}|[A-Z0-9]{10})$").matches(q)) return null
+        if (!RX_3.matches(q)) return null
         val r = request(session, "GET", "/search?q=${Http.enc(q)}")
         if (!r.ok) return null
-        return Regex("/book/show/(\\d+)").find(r.url)?.groupValues?.get(1)
+        return RX_4.find(r.url)?.groupValues?.get(1)
     }
 
     /**
@@ -335,7 +366,7 @@ object GoodreadsTracker : Tracker {
 
     internal fun parseBookPage(html: String): io.github.prithirajn.readync.source.BookDetails? {
         var book: JSONObject? = null
-        Regex("""<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)?.let { m ->
+        RX_5.find(html)?.let { m ->
             val root = runCatching { JSONObject(m.groupValues[1]) }.getOrNull()
             // The book is the object marked "Book" that has a title (the page also lists other books).
             fun walk(v: Any?, depth: Int) {
@@ -360,9 +391,9 @@ object GoodreadsTracker : Tracker {
             ?: keys.firstOrNull { it.startsWith("description") }?.let { b?.str(it) }
         val description = rawDesc?.let { d ->
             // Line breaks (as <br>, </p> or newlines) kept as paragraphs.
-            d.split(Regex("(?i)<br\\s*/?>|</p>|\n")).joinToString("\n") { Html.text(it) }.replace(Regex("\n{3,}"), "\n\n").trim()
+            d.split(RX_6).joinToString("\n") { Html.text(it) }.replace(RX_7, "\n\n").trim()
         }?.takeIf { it.isNotBlank() }
-            ?: Regex("""<meta[^>]*property="og:description"[^>]*content="([^"]*)"""").find(html)?.groupValues?.get(1)?.let { Html.decode(it).trim() }?.takeIf { it.isNotBlank() }
+            ?: RX_8.find(html)?.groupValues?.get(1)?.let { Html.decode(it).trim() }?.takeIf { it.isNotBlank() }
         val details = b?.obj("details")
         val pages = details?.optInt("numPages")?.takeIf { it > 0 } ?: ld?.optInt("numberOfPages")?.takeIf { it > 0 }
         val isbn13 = details?.str("isbn13") ?: ld?.str("isbn")?.takeIf { it.length == 13 }
@@ -393,8 +424,8 @@ object GoodreadsTracker : Tracker {
     }
 
     internal fun parseSeriesUrl(html: String): String? =
-        Regex("""https?://www\.goodreads\.com/series/\d+[^"'\s<\\]*""").find(html)?.value
-            ?: Regex("""href="(/series/\d+[^"]*)"""").find(html)?.groupValues?.get(1)?.let { BASE + it }
+        RX_9.find(html)?.value
+            ?: RX_10.find(html)?.groupValues?.get(1)?.let { BASE + it }
 
     /** A book's release day from its page (its data's publication time), or null. */
     fun releaseDay(session: Session, bookId: String): Long? {
@@ -406,7 +437,7 @@ object GoodreadsTracker : Tracker {
     internal fun parseReleaseDay(html: String): Long? {
         // The day the page shows first: "Expected publication May 4, 2027" / "First published May 2, 2023".
         // Its hidden data can name another edition's day (May 11 for that same book), so it comes second.
-        val text = html.replace(Regex("<[^>]+>"), " ")
+        val text = html.replace(RX_11, " ")
         val m = Regex("""(?i)(?:expected publication|first published|published)\s+([A-Z][a-z]+ \d{1,2}, \d{4})""").find(text)
         m?.let {
             runCatching {
@@ -414,15 +445,15 @@ object GoodreadsTracker : Tracker {
                     .atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toEpochSecond()
             }.getOrNull()?.let { day -> return day }
         }
-        return Regex(""""publicationTime"\s*:\s*(-?\d{9,})""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { it / 1000 }
+        return RX_12.find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { it / 1000 }
     }
 
     /** The Goodreads id of a book's (first) author, from the book's page. */
     fun authorIdForBook(session: Session, bookId: String): String? {
         val r = request(session, "GET", "/book/show/${Http.enc(bookId)}")
         if (!r.ok) return null
-        return Regex("""goodreads\.com/author/show/(\d+)""").find(r.body)?.groupValues?.get(1)
-            ?: Regex("""href="/author/show/(\d+)""").find(r.body)?.groupValues?.get(1)
+        return RX_13.find(r.body)?.groupValues?.get(1)
+            ?: RX_14.find(r.body)?.groupValues?.get(1)
     }
 
     /**
@@ -440,17 +471,17 @@ object GoodreadsTracker : Tracker {
 
     internal fun parseAuthorList(html: String): List<AuthorBook> {
         val out = ArrayList<AuthorBook>()
-        for (m in Regex("""(?s)<tr itemscope itemtype="http://schema\.org/Book">(.*?)</tr>""").findAll(html)) {
+        for (m in RX_15.findAll(html)) {
             val row = m.groupValues[1]
             val id = Regex("""/book/show/(\d+)""").find(row)?.groupValues?.get(1) ?: continue
             val full = Regex("""(?s)<span itemprop=['"]name['"][^>]*>(.*?)</span>""").find(row)?.groupValues?.get(1)?.let { Html.decode(it).trim() } ?: continue
             // "The Heretics (The Devils, #2)": the title, and the series with its number.
             val sm = Regex("""^(.*?)\s*\(([^()]*?),?\s*#(\d+(?:\.\d+)?)\)\s*$""").find(full)
             val title = (sm?.groupValues?.get(1) ?: full).trim()
-            val text = Html.text(row).replace(Regex("\\s+"), " ")
+            val text = Html.text(row).replace(RX_16, " ")
             val ym = Regex("""(?i)(expected publication|published)\s+(\d{4})""").find(text)
             val cover = Regex("""<img[^>]+src="([^"]+)"""").find(row)?.groupValues?.get(1)
-                ?.replace(Regex("""\._S[XY]\d+_\."""), ".")?.takeIf { it.startsWith("http") }
+                ?.replace(RX_17, ".")?.takeIf { it.startsWith("http") }
             out += AuthorBook(id, title, sm?.groupValues?.get(2)?.trim(), sm?.groupValues?.get(3)?.toDoubleOrNull(), cover,
                 ym?.groupValues?.get(2)?.toIntOrNull(), ym?.groupValues?.get(1)?.lowercase() == "expected publication")
         }
@@ -467,7 +498,7 @@ object GoodreadsTracker : Tracker {
     internal fun parseSeriesPage(html: String): List<SeriesBook> {
         val out = ArrayList<SeriesBook>()
         // The list is a React component whose data sits in the page: books, and a header per book ("Book 3").
-        for (m in Regex("""data-react-props="([^"]*)"""").findAll(html)) {
+        for (m in RX_18.findAll(html)) {
             val o = runCatching { JSONObject(Html.decode(m.groupValues[1])) }.getOrNull() ?: continue
             val items = o.optJSONArray("series") ?: continue
             val headers = o.optJSONArray("seriesHeaders")
@@ -475,10 +506,10 @@ object GoodreadsTracker : Tracker {
                 val b = items.optJSONObject(i)?.optJSONObject("book") ?: continue
                 val header = headers?.optString(i).orEmpty()
                 val pos = Regex("""(?i)book\s+(\d+(?:\.\d+)?)""").find(header)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
-                val id = b.optString("bookId").ifBlank { b.optString("id") }.ifBlank { Regex("""/book/show/(\d+)""").find(b.optString("bookUrl"))?.groupValues?.get(1).orEmpty() }
+                val id = b.optString("bookId").ifBlank { b.optString("id") }.ifBlank { RX_19.find(b.optString("bookUrl"))?.groupValues?.get(1).orEmpty() }
                 val title = b.optString("bookTitleBare").ifBlank { b.optString("title") }.takeIf { it.isNotBlank() } ?: continue
                 val dateText = listOf("publicationDate", "publishedDate", "publication_date").firstNotNullOfOrNull { k -> b.optString(k).takeIf { it.isNotBlank() && it != "null" } }
-                    ?: Regex("""(?i)(?:expected publication|published)\s+([A-Z][a-z]+ \d{1,2}, \d{4}|\d{4})""").find(Html.text(b.optString("description", "")))?.groupValues?.get(1)
+                    ?: RX_20.find(Html.text(b.optString("description", "")))?.groupValues?.get(1)
                 val day = dateText?.let { t ->
                     runCatching { java.time.LocalDate.parse(t, java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.US)) }.getOrNull()
                         ?: runCatching { java.time.LocalDate.parse(t, java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)) }.getOrNull()
@@ -499,7 +530,7 @@ object GoodreadsTracker : Tracker {
         if (!r.ok) throw ServiceException("Goodreads search answered HTTP ${r.code}")
         val html = r.body
         // An exact match skips the results page and lands on the book itself.
-        Regex("/book/show/(\\d+)").find(r.url)?.let { m ->
+        RX_4.find(r.url)?.let { m ->
             return listOfNotNull(ldBook(m.groupValues[1], html))
         }
         val out = ArrayList<RemoteBook>()
@@ -538,7 +569,7 @@ object GoodreadsTracker : Tracker {
 
     /** "313,194 ratings" -> 313194, so a 0-rating stray edition loses a tie to the main one. */
     private fun ratings(fragment: String): Int? =
-        Regex("([\\d,.]+[kKmM]?)\\s+ratings?\\b").find(Html.text(fragment))?.let { parseCount(it.groupValues[1]) }
+        RX_21.find(Html.text(fragment))?.let { parseCount(it.groupValues[1]) }
 
     /**
      * Fills what a search result shows next to the title: "4.25 avg rating — 12,345 ratings —
@@ -552,10 +583,10 @@ object GoodreadsTracker : Tracker {
             coverUrl = cover?.let { Html.decode(it) },
             popularity = count,
             ratingsCount = count,
-            rating = Regex("(\\d(?:\\.\\d+)?)\\s*avg rating").find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 0.0..5.0 },
-            reviewsCount = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b").find(text)?.let { parseCount(it.groupValues[1]) },
-            year = Regex("published\\s+(\\d{4})").find(text)?.groupValues?.get(1)?.toIntOrNull(),
-            editions = Regex("([\\d,]+)\\s+editions?\\b").find(text)?.let { parseCount(it.groupValues[1]) },
+            rating = RX_22.find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 0.0..5.0 },
+            reviewsCount = RX_23.find(text)?.let { parseCount(it.groupValues[1]) },
+            year = RX_24.find(text)?.groupValues?.get(1)?.toIntOrNull(),
+            editions = RX_25.find(text)?.let { parseCount(it.groupValues[1]) },
         )
     }
 
@@ -611,6 +642,37 @@ object GoodreadsTracker : Tracker {
         return out
     }
 
+    /** One book on someone's shelf: its id, title, author, cover, their stars (0 when unrated). */
+    data class ShelfBook(val id: String, val title: String, val author: String?, val cover: String?, val stars: Int)
+
+    /**
+     * The books on a Goodreads member's [shelf] ("read", "to-read"), as your signed-in account sees
+     * them (a friend's shelves, or anyone's public ones). Newest first, up to [pages] × 100.
+     */
+    fun userShelf(session: Session, uid: String, shelf: String, pages: Int = 2): List<ShelfBook> {
+        val out = ArrayList<ShelfBook>()
+        val seen = HashSet<String>()
+        val starsOf = mapOf("did not like it" to 1, "it was ok" to 2, "liked it" to 3, "really liked it" to 4, "it was amazing" to 5)
+        for (page in 1..pages) {
+            val r = request(session, "GET", "/review/list/${Http.enc(uid)}?shelf=${Http.enc(shelf)}&per_page=100&page=$page&sort=date_added&order=d")
+            if (!r.ok) break
+            val rows = r.body.split("<tr id=\"review_").drop(1)
+            if (rows.isEmpty()) break
+            for (row in rows) {
+                val titleCell = Regex("class=\"field title\"(.*?)</td>", RegexOption.DOT_MATCHES_ALL).find(row)?.groupValues?.get(1) ?: continue
+                val link = Regex("<a[^>]*href=\"/book/show/(\\d+)[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(titleCell) ?: continue
+                val id = link.groupValues[1]
+                if (!seen.add(id)) continue
+                val author = Regex("/author/show/[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(row)?.groupValues?.get(1)?.let { Html.text(it) }
+                val cover = Regex("<img[^>]+src=\"([^\"]+)\"").find(row)?.groupValues?.get(1)?.replace(Regex("""\._S[XY]\d+_\."""), ".")?.takeIf { it.startsWith("http") }
+                val stars = Regex("""staticStars[^>]*title="([^"]+)"""").find(row)?.groupValues?.get(1)?.let { starsOf[it.lowercase()] } ?: 0
+                out.add(ShelfBook(id, Html.text(link.groupValues[2]).replace(RX_16, " ").trim(), author?.let { io.github.prithirajn.readync.sync.Matcher.naturalAuthor(it) ?: it }, cover, stars))
+            }
+            if (rows.size < 100) break
+        }
+        return out
+    }
+
     /** Finds the Apollo cache object that holds ROOT_QUERY.<query>. */
     private fun findCache(value: Any?, query: String): JSONObject? {
         when (value) {
@@ -629,7 +691,7 @@ object GoodreadsTracker : Tracker {
         if (!r.ok) throw ServiceException("Goodreads answered HTTP ${r.code}")
         val query = "getBookByLegacyId({\"legacyId\":\"$id\"})"
         var found: JSONObject? = null
-        for (m in Regex("<script[^>]*>(.*?)</script>", RegexOption.DOT_MATCHES_ALL).findAll(r.body)) {
+        for (m in RX_26.findAll(r.body)) {
             val script = m.groupValues[1]
             if (!script.contains("getBookByLegacyId")) continue
             val parsed = runCatching { JSONObject(script) }.getOrNull() ?: continue
@@ -659,7 +721,7 @@ object GoodreadsTracker : Tracker {
         val id = link.externalId ?: return null
         val r = request(session, "GET", "/book/show/$id")
         if (!r.ok) return null
-        for (m in Regex("<script[^>]*>(.*?)</script>", RegexOption.DOT_MATCHES_ALL).findAll(r.body)) {
+        for (m in RX_26.findAll(r.body)) {
             val script = m.groupValues[1]
             if (!script.contains("viewerShelving")) continue
             val parsed = runCatching { JSONObject(script) }.getOrNull() ?: continue
@@ -672,7 +734,7 @@ object GoodreadsTracker : Tracker {
                 }
             }
         }
-        return Regex("(\\d{1,3})\\s*%\\s*(?:done|complete)", RegexOption.IGNORE_CASE).find(r.body)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 }
+        return RX_27.find(r.body)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in 0..100 }
     }
 
     // ---- adding a book Goodreads doesn't have ----
@@ -689,7 +751,7 @@ object GoodreadsTracker : Tracker {
     override fun addBook(session: Session, document: String, details: io.github.prithirajn.readync.source.BookDetails): RemoteBook {
         val page = request(session, "GET", "/book/new")
         if (!page.ok) throw ServiceException("Goodreads didn't open its add-a-book form (HTTP ${page.code})")
-        val form = io.github.prithirajn.readync.util.HtmlForm.find(page.body, Regex("(?i)title"))
+        val form = io.github.prithirajn.readync.util.HtmlForm.find(page.body, RX_28)
             ?: throw ServiceException("Couldn't find Goodreads' add-a-book form")
         form.fillBook(details)
         val action = form.action?.let { if (it.startsWith("http")) it else BASE + it } ?: "$BASE/book/create"
@@ -701,8 +763,8 @@ object GoodreadsTracker : Tracker {
         ), raw = upload?.first)
         val where = r.header("location") ?: r.url
         val id = Regex("/book/show/(\\d+)").find(where)?.groupValues?.get(1)
-            ?: Regex("/review/edit/(\\d+)").find(where)?.groupValues?.get(1)
-            ?: Regex("/book/show/(\\d+)").find(r.body)?.groupValues?.get(1)
+            ?: RX_29.find(where)?.groupValues?.get(1)
+            ?: RX_4.find(r.body)?.groupValues?.get(1)
             ?: throw ServiceException(
                 if (r.code in setOf(403, 429) || r.body.contains("captcha", true) || r.body.contains("Challenge", true))
                     "Goodreads requires anti-bot verification. Tap below to finish on their pre-filled page."

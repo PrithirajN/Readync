@@ -8,6 +8,9 @@ import io.github.prithirajn.readync.source.Clipping
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""/(\d+)/?$""")
+
 /**
  * Libby's own "Reading Journey" export (a title's Journey → Actions → Export → Data), saved as a
  * .json file and opened here: its reading position, highlights and notes, and borrow dates. This
@@ -39,7 +42,7 @@ object LibbyJourney {
         val title = (if (t is JSONObject) t.optString("text") else j.optString("title")).trim()
         if (title.isEmpty()) throw ServiceException("That Reading Journey has no title")
         val titleId = (t as? JSONObject)?.optString("titleId")?.takeIf { it.isNotBlank() }
-            ?: (t as? JSONObject)?.optString("url")?.let { Regex("""/(\d+)/?$""").find(it)?.groupValues?.get(1) }
+            ?: (t as? JSONObject)?.optString("url")?.let { RX_1.find(it)?.groupValues?.get(1) }
         val cover = j.opt("cover").let { c ->
             when (c) {
                 is JSONObject -> c.optString("url").takeIf { it.startsWith("http") }

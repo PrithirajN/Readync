@@ -25,6 +25,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""[?&]id=([A-Za-z0-9_-]{12})""")
+private val RX_2 = Regex("""/books/(?:edition/[^/]+/|details/[^?]*?id=)?([A-Za-z0-9_-]{12})(?:[/?#]|$)""")
+private val RX_3 = Regex("""[A-Za-z0-9_-]{12}""")
+
 /**
  * Google Books / Google Play Books, through Google's Books API (developers.google.com/books,
  * /mylibrary): your place both ways (Play Books keeps it as a page, "GBS.PA9"; never moved back from
@@ -140,9 +145,9 @@ object GoogleBooksTracker : Tracker {
     /** A Play Books / Google Books link's book id ("…/reader?id=2lZJPQAAAEAJ", "books?id=…"), or a bare id. */
     internal fun idFrom(text: String): String? {
         val t = text.trim()
-        Regex("""[?&]id=([A-Za-z0-9_-]{12})""").find(t)?.let { return it.groupValues[1] }
-        Regex("""/books/(?:edition/[^/]+/|details/[^?]*?id=)?([A-Za-z0-9_-]{12})(?:[/?#]|$)""").find(t)?.let { return it.groupValues[1] }
-        return t.takeIf { Regex("""[A-Za-z0-9_-]{12}""").matches(it) && it.any(Char::isDigit) && it.any(Char::isUpperCase) }
+        RX_1.find(t)?.let { return it.groupValues[1] }
+        RX_2.find(t)?.let { return it.groupValues[1] }
+        return t.takeIf { RX_3.matches(it) && it.any(Char::isDigit) && it.any(Char::isUpperCase) }
     }
 
     private fun volume(id: String): JSONObject? {

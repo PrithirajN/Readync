@@ -95,6 +95,14 @@ fun ReadingTimerSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
         }
     }
 
+    // Reading mode: the phone quiet and a soft hush, while the session runs (each remembered).
+    val modeCtx = androidx.compose.ui.platform.LocalContext.current
+    var quietOn by remember { mutableStateOf(io.github.prithirajn.readync.sync.ReadingMode.quietWanted(modeCtx) && io.github.prithirajn.readync.sync.ReadingMode.allowed(modeCtx)) }
+    var hushOn by remember { mutableStateOf(io.github.prithirajn.readync.sync.ReadingMode.hushWanted(modeCtx)) }
+    LaunchedEffect(quietOn, running) { if (quietOn && running) io.github.prithirajn.readync.sync.ReadingMode.quiet(modeCtx) else io.github.prithirajn.readync.sync.ReadingMode.restore(modeCtx) }
+    LaunchedEffect(hushOn, running) { if (hushOn && running) io.github.prithirajn.readync.sync.ReadingMode.hush() else io.github.prithirajn.readync.sync.ReadingMode.stopHush() }
+    DisposableEffect(Unit) { onDispose { io.github.prithirajn.readync.sync.ReadingMode.restore(modeCtx); io.github.prithirajn.readync.sync.ReadingMode.stopHush() } }
+
     Dialog(onDismissRequest = { if (secs < 5) onClose() else { pause(); finishing = true } }, properties = FullScreen) {
         DarkGadget {
             val c = Cp.colors
@@ -146,6 +154,14 @@ fun ReadingTimerSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
                 }
                 book.pageCount?.let { n -> Text("of $n", style = CpType.small, color = c.quiet, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp)) }
                 Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(if (quietOn) "\u2713 Phone quiet" else "Quiet the phone", {
+                        if (!io.github.prithirajn.readync.sync.ReadingMode.allowed(modeCtx)) io.github.prithirajn.readync.sync.ReadingMode.askAccess(modeCtx)
+                        else { quietOn = !quietOn; io.github.prithirajn.readync.sync.ReadingMode.setQuiet(modeCtx, quietOn) }
+                    }, Modifier.weight(1f), outlined = !quietOn)
+                    PillButton(if (hushOn) "\u2713 Rain" else "Soft rain", { hushOn = !hushOn; io.github.prithirajn.readync.sync.ReadingMode.setHush(modeCtx, hushOn) }, Modifier.weight(1f), outlined = !hushOn)
+                }
+                if (!io.github.prithirajn.readync.sync.ReadingMode.allowed(modeCtx)) Text("Quiet the phone needs Do Not Disturb access once: allow Readync there, then come back.", style = CpType.small, color = Cp.colors.quiet, modifier = Modifier.padding(top = 6.dp))
                 if (!finishing) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigButton(if (running) "Pause" else "Resume", { if (running) pause() else resume() }, Modifier.weight(1f), filled = false)
@@ -186,7 +202,7 @@ fun WhoIsSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    AiSheet("Who's this?", onClose) {
+    AiSheet("Remind me who…", onClose) {
         Quiet("A name, a place or a word from the book. The answer comes only from the book's pages before your place (${book.percent}%) and your highlights, so nothing ahead is given away.", color = c.faint)
         VSpace(12)
         CpTextField(term, { term = it.take(60); error = null }, "Name or word", placeholder = "e.g. Mordecai")

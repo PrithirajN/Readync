@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
         val app = applicationContext as ReadyncApp
         val s = app.store.snapshot
         // Something to sync: a crosspoint-sync account, or trackers (physical books, Seekquel).
@@ -47,6 +48,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         // Inside the job's ten minutes: what isn't done by then waits for the next sync.
         val began = System.currentTimeMillis()
+        // What the other phones have said (who sends, what went out) before anything is sent.
+        runCatching { PhoneLink.refresh(applicationContext, app.store) }
         val engine = SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = began + JOB_BUDGET_MS }
         val result = engine.run()
         Notices.after(applicationContext, app.store.snapshot.settings, result, app.store)
@@ -105,6 +108,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 /** A Threads check of its own, at the time the next waiting session is due (see ThreadsAuto). */
 class ThreadsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
         val app = applicationContext as ReadyncApp
         runCatching { io.github.prithirajn.readync.ui.ThreadsAuto.run(applicationContext, app.store) }
         // Everything written out before the system may close the app.
@@ -192,7 +196,9 @@ object Notices {
                         .setContentTitle(title)
                         .setContentText(
                             if (r.kind == "author") "New from ${r.series}" + (r.number?.let { " \u00B7 $it" } ?: "")
-                            else listOfNotNull(r.series.takeIf { r.kind == "book" || r.kind == "volume" }?.let { "Next in $it" + (r.number?.let { n -> " (#$n)" } ?: "") }, r.author).joinToString(" \u00B7 "),
+                            else listOfNotNull(r.series.takeIf { r.kind == "book" || r.kind == "volume" }?.let { "Next in $it" + (r.number?.let { n -> " (#$n)" } ?: "") }, r.author).joinToString(" \u00B7 ") +
+                                // A catch-up on the book before, from your own highlights, waits on Releases.
+                                (io.github.prithirajn.readync.sync.ReleaseContext.catchUp(store.snapshot, r)?.let { cu -> " \u00B7 Tap to catch up on ${cu.book.displayTitle} first" } ?: ""),
                         )
                         .setContentIntent(openApp(context, MainActivity.ACTION_RELEASES, code = 30 + i))
                         .setAutoCancel(true)
@@ -240,13 +246,29 @@ object Notices {
     /** A watched book's price under what you'd pay, or well under what it was. */
     fun priceDrops(context: Context, store: io.github.prithirajn.readync.data.Store) {
         if (!allowed(context)) return
+        val nm = NotificationManagerCompat.from(context)
+        // On sale at a shop again (sold out there last time) or for the first time (not listed there last time).
+        val back = io.github.prithirajn.readync.source.BookPrices.newRestocks(store)
+        if (back.isNotEmpty()) channel(context, PRICES, "Price drops")
+        for ((book, p, firstTime) in back.take(5)) {
+            val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
+            nm.notify(
+                900 + ((book.document + p.store).hashCode() and 0xFFFF),
+                NotificationCompat.Builder(context, PRICES)
+                    .setSmallIcon(R.drawable.lucide_bell)
+                    .setContentTitle((if (firstTime) "Now at $shop: " else "Back in stock at $shop: ") + book.displayTitle)
+                    .setContentText(listOfNotNull(io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0), p.format).joinToString(" · "))
+                    .setContentIntent(if (book.document in store.snapshot.books) openApp(context, MainActivity.ACTION_OPEN_BOOK, book.document, 72) else openApp(context, MainActivity.ACTION_DEALS, code = 73))
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
         val drops = io.github.prithirajn.readync.source.BookPrices.newDrops(store)
         if (drops.isEmpty()) return
         channel(context, PRICES, "Price drops")
-        val nm = NotificationManagerCompat.from(context)
         for ((book, p) in drops.take(3)) {
             val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
-            val price = "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(Math.round(p.price ?: 0.0))
+            val price = io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0)
             nm.notify(
                 700 + (book.document.hashCode() and 0xFFFF),
                 NotificationCompat.Builder(context, PRICES)
@@ -260,13 +282,13 @@ object Notices {
         }
     }
 
-    private fun rupeesText(v: Double) = "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(Math.round(v))
+    private fun rupeesText(v: Double) = io.github.prithirajn.readync.util.Format.wholeRupees(v)
 
     /** The books found in a post you shared or pasted (or that none were). Tapping opens Catalogs › Posts. */
     fun postBooks(context: Context, t: io.github.prithirajn.readync.source.PostBooks.Trap) {
         if (!allowed(context)) return
         channel(context, SHARED, "Shared links")
-        val where = "that ${t.post.platform} post".replace("that Web post", "that page")
+        val where = "that ${t.post.platform} post".replace("that Web post", "that page").replace("that Quote post", "that quote")
         val title = if (t.books.isEmpty()) "No books found in $where"
             else "Found ${t.books.size} book${if (t.books.size == 1) "" else "s"} in $where"
         val text = if (t.books.isEmpty()) "Tap to see the words read on its picture: pick a title, or type one"
@@ -525,6 +547,7 @@ object Notices {
  */
 class ExtrasWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
         val app = applicationContext as ReadyncApp
         SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = System.currentTimeMillis() + SyncWorker.JOB_BUDGET_MS }.runExtras()
         runCatching { Notices.priceDrops(applicationContext, app.store) }
@@ -550,6 +573,7 @@ class ExtrasWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  */
 class FeedsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
         val app = applicationContext as ReadyncApp
         val store = app.store
         val now = System.currentTimeMillis() / 1000

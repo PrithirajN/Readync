@@ -12,6 +12,11 @@ import io.github.prithirajn.readync.source.KoPosition
 import io.github.prithirajn.readync.source.MoonReaderClient
 import io.github.prithirajn.readync.trackers.Trackers
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(^|/)(wallabag|news)(/|$)")
+private val RX_2 = Regex("\\.(x?html?|mht|mhtml)(\\.sdr)?$")
+private val RX_3 = Regex("\\s+")
+
 /**
  * KOReader highlights (from its sync plugins' files) put on the books they're from. A file named
  * by KOReader's document ID goes to the book with that ID (its own, a merged copy's, or a KOSync
@@ -83,8 +88,8 @@ object KoHighlightSync {
         val path = f.path.lowercase().replace('\\', '/')
         val names = listOfNotNull(f.fileName, f.bookName, f.title, path.substringAfterLast('/')).map { it.lowercase() }
         val name = names.first()
-        return names.any { it.startsWith("[w-id_") } || Regex("(^|/)(wallabag|news)(/|$)").containsMatchIn(path.substringBeforeLast('/', "")) ||
-            Regex("\\.(x?html?|mht|mhtml)(\\.sdr)?$").containsMatchIn(name)
+        return names.any { it.startsWith("[w-id_") } || RX_1.containsMatchIn(path.substringBeforeLast('/', "")) ||
+            RX_2.containsMatchIn(name)
     }
 
     const val ORIGIN = "koreader"
@@ -265,7 +270,7 @@ object KoHighlightSync {
                 if (f.annotations.isNotEmpty()) unmatched += (f.bookName ?: f.documentId ?: f.path.substringAfterLast('/'))
                 val id = f.bookName ?: f.documentId
                 if (id != null && hex32.matches(id) && titleOf(s, id) == null) {
-                    val texts = f.annotations.filter { !it.bookmark }.map { it.text.trim().replace(Regex("\\s+"), " ") }.filter { it.length >= 25 }
+                    val texts = f.annotations.filter { !it.bookmark }.map { it.text.trim().replace(RX_3, " ") }.filter { it.length >= 25 }
                     val picks = (texts.filter { it.length in 60..400 }.ifEmpty { texts }).sortedByDescending { it.length.coerceAtMost(220) }.take(6)
                     val n = f.annotations.count { !it.bookmark } + (unnamed[id]?.substringBefore('\u001F')?.toIntOrNull() ?: 0)
                     unnamed[id] = (listOf(n.toString()) + picks).joinToString("\u001F")

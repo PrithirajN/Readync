@@ -12,6 +12,18 @@ import io.github.prithirajn.readync.net.SkipException
 import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("LibraryThing\\.is_signed_in\\s*=\\s*0")
+private val RX_2 = Regex("<[^>]*>")
+private val RX_3 = Regex("\\s+")
+private val RX_4 = Regex("<input[^>]*>")
+private val RX_5 = Regex("value=\"([^\"]*)\"")
+private val RX_6 = Regex("(?s)<tr[^>]*>(.*?)</tr>")
+private val RX_7 = Regex("(?s)<a[^>]*data-workid=\"\\d+\"[^>]*>(.*?)</a>")
+private val RX_8 = Regex("(?s)<a[^>]*href=\"/a/[^\"]*\"[^>]*>(.*?)</a>")
+private val RX_9 = Regex("/work/(\\d+)/book/(\\d+)")
+private val RX_10 = Regex("(?s)<input([^<]*?data-cid=\"(\\d+)\"[^<]*?)<span>([^<]*)</span>")
+
 /**
  * LibraryThing, after ShelfSync 1.8.0. It has no write API, so this makes the requests its own
  * pages make, signed in with your session cookies (from signing in on its site here). It tracks
@@ -83,7 +95,7 @@ object LibraryThingTracker : Tracker {
             throw io.github.prithirajn.readync.net.BusyException("LibraryThing's Cloudflare check stopped the request; will try again later")
         }
         val signIn = r.isRedirect && (r.header("location") ?: "").contains("signin", true)
-        if (r.code == 401 || signIn || (r.code == 200 && Regex("LibraryThing\\.is_signed_in\\s*=\\s*0").containsMatchIn(r.body))) {
+        if (r.code == 401 || signIn || (r.code == 200 && RX_1.containsMatchIn(r.body))) {
             throw AuthException("LibraryThing's sign-in ran out; sign in again")
         }
         return r
@@ -95,12 +107,12 @@ object LibraryThingTracker : Tracker {
     }
 
     private fun text(html: String?): String? = html?.let {
-        io.github.prithirajn.readync.util.Html.decode(it.replace(Regex("<[^>]*>"), " ")).replace(Regex("\\s+"), " ").trim()
+        io.github.prithirajn.readync.util.Html.decode(it.replace(RX_2, " ")).replace(RX_3, " ").trim()
     }?.takeIf { it.isNotEmpty() }
 
     private fun input(html: String, name: String): String? =
-        Regex("<input[^>]*>").findAll(html).map { it.value }.firstOrNull { it.contains("name=\"$name\"") }
-            ?.let { Regex("value=\"([^\"]*)\"").find(it)?.groupValues?.get(1)?.let { v -> io.github.prithirajn.readync.util.Html.decode(v) } }
+        RX_4.findAll(html).map { it.value }.firstOrNull { it.contains("name=\"$name\"") }
+            ?.let { RX_5.find(it)?.groupValues?.get(1)?.let { v -> io.github.prithirajn.readync.util.Html.decode(v) } }
 
     /** HTML LibraryThing returns inside JSON. */
     private fun unescape(s: String) = s.replace(Regex("\\\\u([0-9a-fA-F]{4})")) { it.groupValues[1].toInt(16).toChar().toString() }
@@ -117,7 +129,7 @@ object LibraryThingTracker : Tracker {
 
     /** Works matching [query], from the search its own page loads (base64-wrapped HTML in JSON). */
     private fun works(session: Session, query: String): List<RemoteBook> {
-        val q = query.replace(Regex("\\s+"), " ").trim()
+        val q = query.replace(RX_3, " ").trim()
         if (q.isEmpty()) return emptyList()
         val path = "/ajax_newsearch.php?search=${Http.enc(q)}&searchtype=newwork_titles&page=1&sortchoice=0&optionidpotential=0&optionidreal=0"
         var r = call(session, path, method = "POST")
@@ -127,12 +139,12 @@ object LibraryThingTracker : Tracker {
         val encoded = Regex("\"text\"\\s*:\\s*\"(.*?)\"").find(r.body)?.groupValues?.get(1) ?: return emptyList()
         val html = runCatching { String(android.util.Base64.decode(unescape(encoded), android.util.Base64.DEFAULT)) }.getOrNull() ?: return emptyList()
         val out = LinkedHashMap<String, RemoteBook>()
-        for (row in Regex("(?s)<tr[^>]*>(.*?)</tr>").findAll(html).map { it.groupValues[1] }) {
+        for (row in RX_6.findAll(html).map { it.groupValues[1] }) {
             val work = Regex("data-workid=\"(\\d+)\"").find(row)?.groupValues?.get(1) ?: continue
             val item = Regex("(?s)<p class=\"item\">(.*?)</p>").find(row)?.groupValues?.get(1) ?: continue
             if (work in out) continue
-            val t = text(Regex("(?s)<a[^>]*data-workid=\"\\d+\"[^>]*>(.*?)</a>").find(item)?.groupValues?.get(1)) ?: continue
-            val a = text(Regex("(?s)<a[^>]*href=\"/a/[^\"]*\"[^>]*>(.*?)</a>").find(item)?.groupValues?.get(1))
+            val t = text(RX_7.find(item)?.groupValues?.get(1)) ?: continue
+            val a = text(RX_8.find(item)?.groupValues?.get(1))
             val cover = Regex("<img[^>]*src=\"([^\"]+)\"").find(row)?.groupValues?.get(1)
             val members = Regex("([\\d,]+) members").find(row)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
             out[work] = RemoteBook(work, t, a, coverUrl = cover, readers = members, popularity = members)
@@ -165,7 +177,7 @@ object LibraryThingTracker : Tracker {
         for (term in terms) {
             val r = call(session, "/catalog_bottom.php?view=${Http.enc(user(session))}&collection=-1&deepsearch=${Http.enc(term)}", ajax = false)
             ok(r, "catalogue")
-            Regex("/work/(\\d+)/book/(\\d+)").findAll(r.body).firstOrNull { it.groupValues[1] == work }?.groupValues?.get(2)?.let {
+            RX_9.findAll(r.body).firstOrNull { it.groupValues[1] == work }?.groupValues?.get(2)?.let {
                 remember(session, work, copy = it); return it
             }
         }
@@ -178,7 +190,7 @@ object LibraryThingTracker : Tracker {
         ok(r, "collections")
         val ids = JSONObject()
         val inIt = HashSet<Int>()
-        for (m in Regex("(?s)<input([^<]*?data-cid=\"(\\d+)\"[^<]*?)<span>([^<]*)</span>").findAll(r.body)) {
+        for (m in RX_10.findAll(r.body)) {
             val id = m.groupValues[2].toInt()
             when (text(m.groupValues[3])?.lowercase()) {
                 "your library" -> ids.put("library", id); "to read" -> ids.put("to_read", id)
@@ -200,10 +212,10 @@ object LibraryThingTracker : Tracker {
         ok(r, "reading dates")
         if (!r.body.contains("edit_type")) throw ServiceException("LibraryThing's reading dates couldn't be read")
         val rows = sortedMapOf<Int, Pair<String, String>>()
-        for (tag in Regex("<input[^>]*>").findAll(r.body).map { it.value }) {
+        for (tag in RX_4.findAll(r.body).map { it.value }) {
             val m = Regex("name=\"newdate(\\w+?)A\\[(\\d+)]\"").find(tag) ?: continue
             val i = m.groupValues[2].toInt().takeIf { it > 0 } ?: continue
-            val v = io.github.prithirajn.readync.util.Html.decode(Regex("value=\"([^\"]*)\"").find(tag)?.groupValues?.get(1) ?: "")
+            val v = io.github.prithirajn.readync.util.Html.decode(RX_5.find(tag)?.groupValues?.get(1) ?: "")
             val row = rows[i] ?: ("" to "")
             rows[i] = when (m.groupValues[1]) { "started" -> v to row.second; "ended" -> row.first to v; else -> row }
         }

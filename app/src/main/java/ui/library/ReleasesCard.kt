@@ -74,7 +74,9 @@ fun ReleasesCard(vm: AppViewModel, state: Snapshot, sortedOut: List<Release>? = 
     val out = sortedOut?.filter { !it.skipped && it.kind != "sff" } ?: remember(shown) { shown.filter { it.isOut(now) }.sortedByDescending { it.date ?: it.seenAt } }
     val coming = sortedComing?.filter { !it.skipped && it.kind != "sff" } ?: remember(shown) { shown.filter { !it.isOut(now) }.sortedBy { it.date ?: Long.MAX_VALUE } }
     val sffAll = remember(state.releases) { state.releases.values.filter { !it.skipped && it.kind == "sff" }.sortedBy { it.date ?: Long.MAX_VALUE } }
-    val sff = remember(sffAll, set.sffGenres) { sffAll.filter { (it.genre ?: UpcomingSff.NEWS) in set.sffGenres } }
+    // Only books with a cover: a coming book shown as a blank spine with its title in grey said
+    // nothing (and covers must be visible here). One found later with a cover shows then.
+    val sff = remember(sffAll, set.sffGenres) { sffAll.filter { (it.genre ?: UpcomingSff.NEWS) in set.sffGenres && !it.coverUrl.isNullOrBlank() } }
     // What was found since you last looked is "new" (nothing is, the first time).
     val lookedAt = remember { vm.releasesLooked() }
     fun isNew(r: Release) = !r.seen && ((lookedAt != null && r.seenAt > lookedAt) || r.movedFrom != null)
@@ -102,7 +104,7 @@ fun ReleasesCard(vm: AppViewModel, state: Snapshot, sortedOut: List<Release>? = 
                     color = if (newCount > 0 && set.enabled) c.accentText else c.faint,
                 )
             }
-            if (newCount > 0) { PillButton("Got them all", { vm.releaseSeen(null) }); HSpace(8) }
+            if (newCount > 0) { PillButton("Mark all seen", { vm.releaseSeen(null) }); HSpace(8) }
             PillButton("Settings", { settings = true })
         }
         if (!set.enabled) return@Column
@@ -145,12 +147,12 @@ fun ReleasesCard(vm: AppViewModel, state: Snapshot, sortedOut: List<Release>? = 
                 if (outRows.isNotEmpty()) {
                     Stamp("Out now · ${outRows.size}", c.inks[0].text, Modifier.padding(top = 12.dp))
                     VSpace(2)
-                    SplitLedges(outRows.map { it.main }, picked, emptySet(), ::isNew, YOURS_SCALE, pick)
+                    SplitLedges(outRows.map { it.main }, picked, emptySet(), ::isNew, YOURS_SCALE, onPick = pick)
                 }
                 if (comingRows.isNotEmpty()) {
                     Stamp("Coming · ${comingRows.size}", c.inks[2].text, Modifier.padding(top = 12.dp))
                     VSpace(2)
-                    SplitLedges(comingRows.map { it.main }, picked, emptySet(), ::isNew, YOURS_SCALE, pick)
+                    SplitLedges(comingRows.map { it.main }, picked, emptySet(), ::isNew, YOURS_SCALE, onPick = pick)
                 }
             }
         }
@@ -196,7 +198,7 @@ internal fun shortDay(sec: Long) = DateTimeFormatter.ofPattern("d MMM").format(l
 /** A section's name, stamped in one of the spot inks. */
 @Composable
 internal fun Stamp(text: String, ink: Color, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = CpType.eyebrow, color = ink, modifier = modifier.padding(start = 2.dp))
+    Text(text.replaceFirstChar { it.uppercaseChar() }, style = CpType.eyebrow, color = ink, modifier = modifier.padding(start = 2.dp))
 }
 
 /** What you can do with a release, your catch-up highlights, and the news that names it. */

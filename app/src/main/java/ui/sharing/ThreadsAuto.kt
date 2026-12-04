@@ -684,6 +684,7 @@ object ThreadsAuto {
     fun run(context: Context, store: Store, only: String? = null): String? {
         // Only the phone chosen to post does it by itself (two phones would post everything twice);
         // a post asked for by hand ([only]) goes up from any phone.
+        runCatching { io.github.prithirajn.readync.sync.PhoneLink.refresh(context, store) }
         if (only == null && !io.github.prithirajn.readync.sync.PostingDevice.isThis(context, store.snapshot)) return null
         val r = runOnce(context, store, only)
         runCatching { scheduleNext(context, store.snapshot, System.currentTimeMillis() / 1000) }
@@ -700,7 +701,7 @@ object ThreadsAuto {
         try {
             val now = System.currentTimeMillis() / 1000
             // The token renewed every month (it lasts 60 days, and can be renewed once a day old).
-            var token: String = s0.threadsToken!!
+            var token: String = s0.threadsToken
             if (now - s0.threadsTokenAt > 30 * DAY) {
                 runCatching { ThreadsClient.refresh(token) }.onSuccess { t ->
                     token = t

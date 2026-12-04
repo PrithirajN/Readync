@@ -66,7 +66,15 @@ object ShareJobs {
 /** One shared link's work (see [ShareJobs]). */
 class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
+    override suspend fun getForegroundInfo(): androidx.work.ForegroundInfo {
+        val key = "post:" + (inputData.getString("url") ?: "")
+        val n = io.github.prithirajn.readync.ui.LiveUpdates.postStarting(applicationContext, key)
+        return if (android.os.Build.VERSION.SDK_INT >= 29) androidx.work.ForegroundInfo(io.github.prithirajn.readync.ui.LiveUpdates.POST_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else androidx.work.ForegroundInfo(io.github.prithirajn.readync.ui.LiveUpdates.POST_ID, n)
+    }
+
     override suspend fun doWork(): Result {
+        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
         val kind = inputData.getString("kind") ?: return Result.success()
         val url = inputData.getString("url") ?: return Result.success()
         val key = "$kind:$url"
@@ -85,6 +93,15 @@ class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     private suspend fun post(app: ReadyncApp, key: String, url: String) {
         ShareJobs.progress(key, "Reading the post")
+        // A foreground job under its live alert: reading a post works the phone hard (pictures, text
+        // recognition, the on-device model), and Android ends a background app doing that unseen.
+        runCatching {
+            val n = io.github.prithirajn.readync.ui.LiveUpdates.postStarting(app, key)
+            setForeground(
+                if (android.os.Build.VERSION.SDK_INT >= 29) androidx.work.ForegroundInfo(io.github.prithirajn.readync.ui.LiveUpdates.POST_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+                else androidx.work.ForegroundInfo(io.github.prithirajn.readync.ui.LiveUpdates.POST_ID, n),
+            )
+        }
         // A live alert while it works: each step, with a count and a bar where there is one, and Stop.
         val live = io.github.prithirajn.readync.ui.LiveUpdates
         live.handlers["post.stop:$key"] = { ShareJobs.stop(app, key) }

@@ -16,6 +16,50 @@ import java.io.ByteArrayInputStream
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[?&]v=([A-Za-z0-9_-]{11})")
+private val RX_2 = Regex("youtu\\.be/([A-Za-z0-9_-]{11})")
+private val RX_3 = Regex(">!\\s*(.*?)\\s*!<", RegexOption.DOT_MATCHES_ALL)
+private val RX_4 = Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_5 = Regex("<meta[^>]+content=[\"'](https?://[^\"']+)[\"'][^>]+property=[\"']og:image[\"']", RegexOption.IGNORE_CASE)
+private val RX_6 = Regex("<meta[^>]+name=[\"']author[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_7 = Regex("(?is)<(script|style|noscript|svg|iframe|form|nav|footer|header|aside|ins)\\b[^>]*>.*?</\\1>")
+private val RX_8 = Regex("(?is)<!--.*?-->")
+private val RX_9 = Regex("(?is)<(div|section|aside|ul)\\b[^>]+(?:id|class)=[\"'][^\"']*(?:ad-slot|ad-wrapper|ad-unit|ad-container|dfp-ad|taboola|outbrain|mediavine|adthrive|newsletter|subscribe|social-share|share-buttons|related-posts|related-articles|cookie-banner|paywall|comments-area)[^\"']*[\"'][^>]*>.*?</\\1>")
+private val RX_10 = Regex("(?is)<div[^>]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^>]*>(.*?)</div>")
+private val RX_11 = Regex("(?is)<article\\b[^>]*>(.*?)</article>")
+private val RX_12 = Regex("(?is)<main\\b[^>]*>(.*?)</main>")
+private val RX_13 = Regex("\\s+")
+private val RX_14 = Regex("(?:e_blur|[?&]blur=|/blur/)")
+private val RX_15 = Regex("(?:[?&](?:w|width)=|[,/]w_)(\\d{1,2})(?!\\d)")
+private val RX_16 = Regex("(?i),e_blur(?::\\d+)?")
+private val RX_17 = Regex("(?i)e_blur(?::\\d+)?,?")
+private val RX_18 = Regex("(?i)([,/])w_(\\d{1,2})(?!\\d)")
+private val RX_19 = Regex("(?i)([?&](?:w|width)=)(\\d{1,2})(?!\\d)")
+private val RX_20 = Regex("(?i)([?&]blur=)\\d+")
+private val RX_21 = Regex("(?is)<img\\b([^>]*)/?>")
+private val RX_22 = Regex("(?is)<a\\b([^>]*)>(.*?)</a>")
+private val RX_23 = Regex("<img\\b[^>]+/>", RegexOption.IGNORE_CASE)
+private val RX_24 = Regex("(?is)</?(div|section|center|article|main|header|footer|dl|dd|dt)\\b[^>]*>")
+private val RX_25 = Regex("(?is)(<br\\s*/?>\\s*(&nbsp;|\\u00A0)?\\s*){2,}")
+private val RX_26 = Regex("(?is)^(\\s*<br\\s*/?>)+")
+private val RX_27 = Regex("(?is)(<br\\s*/?>\\s*)+$")
+private val RX_28 = Regex("(?is)<(script|style|svg|iframe|button|input)\\b[^>]*>.*?</\\1>")
+private val RX_29 = Regex("(?is)<(?!/?(strong|b|em|i|code|a|br)\\b)[^>]+>")
+private val RX_30 = Regex("(?i)<(strong|b|em|i|code|br)\\b[^>]*>")
+private val RX_31 = Regex("\\|\\|([^|]+)\\|\\|")
+private val RX_32 = Regex("(?i)<(p|div|br|a|img|h[1-6]|ul|ol|blockquote)\\b|<!--")
+private val RX_33 = Regex("(?s)<!--.*?-->")
+private val RX_34 = Regex("\\n\\s*\\n")
+private val RX_35 = Regex("\\*\\*([^*]+)\\*\\*")
+private val RX_36 = Regex("\\*([^*]+)\\*")
+private val RX_37 = Regex("(?is)<(strong|b)\\b[^>]*>(.*?)</\\1>")
+private val RX_38 = Regex("(?is)<(em|i)\\b[^>]*>(.*?)</\\1>")
+private val RX_39 = Regex("(?is)<br\\s*/?>")
+private val RX_40 = Regex("[ \\t]+")
+private val RX_41 = Regex("(?i)</p>|<br\\s*/?>")
+private val RX_42 = Regex("[\\p{L}\\p{N}']+")
+
 /**
  * Artifact-style Ad-Free Rich Article, Thread & WebView Reader.
  *
@@ -276,8 +320,8 @@ object SffArticleReader {
         // 1. YouTube / BookTube Video
         if (item.source.startsWith("YouTube") || (url != null && (url.contains("youtube.com/watch") || url.contains("youtu.be/")))) {
             val vid = url?.let {
-                Regex("[?&]v=([A-Za-z0-9_-]{11})").find(it)?.groupValues?.get(1)
-                    ?: Regex("youtu\\.be/([A-Za-z0-9_-]{11})").find(it)?.groupValues?.get(1)
+                RX_1.find(it)?.groupValues?.get(1)
+                    ?: RX_2.find(it)?.groupValues?.get(1)
             } ?: item.id.removePrefix("yt-").takeIf { it.length == 11 }
             val body = item.fullContent ?: item.summary ?: "Watch this SFF video right inside the reader above."
             val wc = countWords(body)
@@ -461,7 +505,7 @@ object SffArticleReader {
     }
 
     private fun redditSpoilersToMarkdown(s: String): String =
-        s.replace(Regex(">!\\s*(.*?)\\s*!<", RegexOption.DOT_MATCHES_ALL)) { "||${it.groupValues[1]}||" }
+        s.replace(RX_3) { "||${it.groupValues[1]}||" }
 
     /** Fetches a Bluesky post's full text, embedded images/cards, and thread replies via AT Protocol. */
     private fun loadBlueskyThread(item: SffFeedItem, postUrl: String): ReadableArticle? {
@@ -588,26 +632,26 @@ object SffArticleReader {
      * `<table>`, `<ul>`, `<ol>`, `<strong>`, `<em>`, `<a>`) and hydrating lazy-loaded images.
      */
     internal fun extractArticleFromHtml(html: String, item: SffFeedItem, url: String): ReadableArticle {
-        val ogImage = item.coverUrl ?: (Regex("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE).find(html)
-            ?: Regex("<meta[^>]+content=[\"'](https?://[^\"']+)[\"'][^>]+property=[\"']og:image[\"']", RegexOption.IGNORE_CASE).find(html))
+        val ogImage = item.coverUrl ?: (RX_4.find(html)
+            ?: RX_5.find(html))
             ?.groupValues?.get(1)?.let { Html.decode(it) }
-        val ogAuthor = item.author ?: Regex("<meta[^>]+name=[\"']author[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        val ogAuthor = item.author ?: RX_6
             .find(html)?.groupValues?.get(1)?.let { Html.text(it).trim() }
 
         // 1. Strip scripts, styles, ad iframes, nav, footer, aside, and ad/clutter containers
         var cleaned = html
-            .replace(Regex("(?is)<(script|style|noscript|svg|iframe|form|nav|footer|header|aside|ins)\\b[^>]*>.*?</\\1>"), " ")
-            .replace(Regex("(?is)<!--.*?-->"), " ")
+            .replace(RX_7, " ")
+            .replace(RX_8, " ")
             .replace(
-                Regex("(?is)<(div|section|aside|ul)\\b[^>]+(?:id|class)=[\"'][^\"']*(?:ad-slot|ad-wrapper|ad-unit|ad-container|dfp-ad|taboola|outbrain|mediavine|adthrive|newsletter|subscribe|social-share|share-buttons|related-posts|related-articles|cookie-banner|paywall|comments-area)[^\"']*[\"'][^>]*>.*?</\\1>"),
+                RX_9,
                 " "
             )
 
         // 2. Locate the richest article container
         val containerPatterns = listOf(
-            Regex("(?is)<div[^>]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^>]*>(.*?)</div>"),
-            Regex("(?is)<article\\b[^>]*>(.*?)</article>"),
-            Regex("(?is)<main\\b[^>]*>(.*?)</main>"),
+            RX_10,
+            RX_11,
+            RX_12,
         )
         val mainChunk = contentDiv(cleaned)?.takeIf { it.length > 400 }
             ?: containerPatterns.drop(1).firstNotNullOfOrNull { rx ->
@@ -660,7 +704,7 @@ object SffArticleReader {
 
     /** The largest picture a srcset offers ("a.jpg 400w, b.jpg 1200w" -> b.jpg). */
     internal fun largestInSrcset(set: String): String? = set.split(Regex(",\\s+(?=\\S)")).mapNotNull { part ->
-        val bits = part.trim().split(Regex("\\s+"))
+        val bits = part.trim().split(RX_13)
         val url = bits.firstOrNull()?.takeIf { it.isNotBlank() && !it.startsWith("data:") } ?: return@mapNotNull null
         val size = bits.getOrNull(1)?.let { d -> d.dropLast(1).toDoubleOrNull()?.let { if (d.endsWith("x")) it * 1000 else it } } ?: 1.0
         url to size
@@ -670,17 +714,17 @@ object SffArticleReader {
     internal fun looksLikePlaceholder(url: String): Boolean {
         val u = url.lowercase()
         return u.startsWith("data:") || "placeholder" in u || "lqip" in u || "blank." in u || "1x1" in u || "pixel" in u ||
-            Regex("(?:e_blur|[?&]blur=|/blur/)").containsMatchIn(u) ||
-            Regex("(?:[?&](?:w|width)=|[,/]w_)(\\d{1,2})(?!\\d)").containsMatchIn(u)
+            RX_14.containsMatchIn(u) ||
+            RX_15.containsMatchIn(u)
     }
 
     /** The same picture at full size, where its address says how small to make it (w_40, ?width=40, e_blur). */
     internal fun fullSize(url: String): String = url
-        .replace(Regex("(?i),e_blur(?::\\d+)?"), "")
-        .replace(Regex("(?i)e_blur(?::\\d+)?,?"), "")
-        .replace(Regex("(?i)([,/])w_(\\d{1,2})(?!\\d)"), "$1w_1200")
-        .replace(Regex("(?i)([?&](?:w|width)=)(\\d{1,2})(?!\\d)"), "$11200")
-        .replace(Regex("(?i)([?&]blur=)\\d+"), "$10")
+        .replace(RX_16, "")
+        .replace(RX_17, "")
+        .replace(RX_18, "$1w_1200")
+        .replace(RX_19, "$11200")
+        .replace(RX_20, "$10")
 
     /**
      * The picture an <img> really shows: the largest from its srcset (lazy or not), else its lazy
@@ -715,7 +759,7 @@ object SffArticleReader {
      */
     internal fun sanitizeRichArticleHtml(rawHtml: String, baseUrl: String, heroImageUrl: String? = null): String {
         // 1. Hydrate lazy-loaded images into standard <img src="..." alt="..."> tags
-        var html = Regex("(?is)<img\\b([^>]*)/?>").replace(rawHtml) { m ->
+        var html = RX_21.replace(rawHtml) { m ->
             val attrs = m.groupValues[1]
             val srcCandidate = bestImage(attrs) ?: return@replace ""
             val resolved = resolveUrl(srcCandidate, baseUrl) ?: return@replace ""
@@ -728,7 +772,7 @@ object SffArticleReader {
         }
 
         // 2. Clean <a> tags to keep only safe href
-        html = Regex("(?is)<a\\b([^>]*)>(.*?)</a>").replace(html) { m ->
+        html = RX_22.replace(html) { m ->
             val attrs = m.groupValues[1]
             val inner = m.groupValues[2]
             val href = Regex("\\bhref=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)
@@ -807,7 +851,7 @@ object SffArticleReader {
                         val src = Regex("src=\"([^\"]+)\"").find(inlineImg)?.groupValues?.get(1)
                         if (src != null && seenImages.add(src)) out += "<figure>$inlineImg</figure>"
                     }
-                    val t = cleanInlineHtml(inner.replace(Regex("<img\\b[^>]+/>", RegexOption.IGNORE_CASE), "")).trim()
+                    val t = cleanInlineHtml(inner.replace(RX_23, "")).trim()
                     val plain = Html.text(t).trim()
                     if (plain.length >= 16 && !isBoilerplateLine(plain)) {
                         out += "<p>$t</p>"
@@ -829,13 +873,13 @@ object SffArticleReader {
         fun gap(text: String) {
             if (text.isBlank()) return
             val pieces = text
-                .replace(Regex("(?is)</?(div|section|center|article|main|header|footer|dl|dd|dt)\\b[^>]*>"), "\u0000")
-                .replace(Regex("(?is)(<br\\s*/?>\\s*(&nbsp;|\\u00A0)?\\s*){2,}"), "\u0000")
+                .replace(RX_24, "\u0000")
+                .replace(RX_25, "\u0000")
                 .split('\u0000')
             for (piece in pieces) {
                 val trimmed = piece.trim()
-                    .replace(Regex("(?is)^(\\s*<br\\s*/?>)+"), "")
-                    .replace(Regex("(?is)(<br\\s*/?>\\s*)+$"), "")
+                    .replace(RX_26, "")
+                    .replace(RX_27, "")
                     .trim()
                 val plain = Html.text(trimmed).replace('\u00A0', ' ').trim()
                 if (plain.isEmpty()) continue
@@ -880,23 +924,23 @@ object SffArticleReader {
     /** Retains only safe inline formatting tags (`<strong>`, `<b>`, `<em>`, `<i>`, `<code>`, `<a href>`, `<br>`). */
     private fun cleanInlineHtml(raw: String): String {
         var s = raw
-            .replace(Regex("(?is)<(script|style|svg|iframe|button|input)\\b[^>]*>.*?</\\1>"), "")
-            .replace(Regex("(?is)<(?!/?(strong|b|em|i|code|a|br)\\b)[^>]+>"), "")
+            .replace(RX_28, "")
+            .replace(RX_29, "")
             // The formatting tags kept, without their attributes (no scripts riding along on them).
-            .replace(Regex("(?i)<(strong|b|em|i|code|br)\\b[^>]*>")) { "<${it.groupValues[1].lowercase()}>" }
+            .replace(RX_30) { "<${it.groupValues[1].lowercase()}>" }
         // Handle Reddit/Markdown spoiler syntax ||...|| or >! ... !<
-        s = s.replace(Regex("\\|\\|([^|]+)\\|\\|")) { "<span class=\"spoiler\" onclick=\"this.classList.toggle('revealed')\">${it.groupValues[1]}</span>" }
-        return s.replace(Regex("\\s+"), " ").trim()
+        s = s.replace(RX_31) { "<span class=\"spoiler\" onclick=\"this.classList.toggle('revealed')\">${it.groupValues[1]}</span>" }
+        return s.replace(RX_13, " ").trim()
     }
 
     /** Converts Markdown text into rich HTML for the Artifact Reader WebView. */
     internal fun markdownToHtml(md: String): String {
         // Text that is really HTML (a feed's own markup, kept from before) is cleaned, not shown as tags.
-        if (Regex("(?i)<(p|div|br|a|img|h[1-6]|ul|ol|blockquote)\\b|<!--").containsMatchIn(md)) {
-            val clean = sanitizeRichArticleHtml(md.replace(Regex("(?s)<!--.*?-->"), ""), "https://example.invalid/")
+        if (RX_32.containsMatchIn(md)) {
+            val clean = sanitizeRichArticleHtml(md.replace(RX_33, ""), "https://example.invalid/")
             if (clean.isNotBlank()) return clean
         }
-        val paras = md.split(Regex("\\n\\s*\\n"))
+        val paras = md.split(RX_34)
         return paras.mapNotNull { block ->
             val b = block.trim()
             if (b.isEmpty()) return@mapNotNull null
@@ -916,9 +960,9 @@ object SffArticleReader {
 
     private fun formatInlineMd(s: String): String {
         var out = escapeHtml(s)
-        out = out.replace(Regex("\\*\\*([^*]+)\\*\\*")) { "<strong>${it.groupValues[1]}</strong>" }
-        out = out.replace(Regex("\\*([^*]+)\\*")) { "<em>${it.groupValues[1]}</em>" }
-        out = out.replace(Regex("\\|\\|([^|]+)\\|\\|")) { "<span class=\"spoiler\" onclick=\"this.classList.toggle('revealed')\">${it.groupValues[1]}</span>" }
+        out = out.replace(RX_35) { "<strong>${it.groupValues[1]}</strong>" }
+        out = out.replace(RX_36) { "<em>${it.groupValues[1]}</em>" }
+        out = out.replace(RX_31) { "<span class=\"spoiler\" onclick=\"this.classList.toggle('revealed')\">${it.groupValues[1]}</span>" }
         return out
     }
 
@@ -1186,10 +1230,10 @@ object SffArticleReader {
         for (m in blockRegex.findAll(rawHtml)) {
             val tag = m.groupValues[1].lowercase()
             val inner = m.groupValues[2]
-                .replace(Regex("(?is)<(strong|b)\\b[^>]*>(.*?)</\\1>")) { "**${Html.text(it.groupValues[2]).trim()}**" }
-                .replace(Regex("(?is)<(em|i)\\b[^>]*>(.*?)</\\1>")) { "*${Html.text(it.groupValues[2]).trim()}*" }
-                .replace(Regex("(?is)<br\\s*/?>"), "\n")
-            val text = Html.text(inner).replace(Regex("[ \\t]+"), " ").trim()
+                .replace(RX_37) { "**${Html.text(it.groupValues[2]).trim()}**" }
+                .replace(RX_38) { "*${Html.text(it.groupValues[2]).trim()}*" }
+                .replace(RX_39, "\n")
+            val text = Html.text(inner).replace(RX_40, " ").trim()
             if (text.length < 18 && !tag.startsWith("h")) continue
             if (isBoilerplateLine(text)) continue
             when {
@@ -1203,7 +1247,7 @@ object SffArticleReader {
         }
         val joined = blocks.distinct().joinToString("\n\n").trim()
         if (joined.length >= 160) return joined
-        val plain = Html.text(rawHtml.replace(Regex("(?i)</p>|<br\\s*/?>"), "\n\n"))
+        val plain = Html.text(rawHtml.replace(RX_41, "\n\n"))
             .lines()
             .map { it.trim() }
             .filter { it.length >= 25 && !isBoilerplateLine(it) }
@@ -1254,5 +1298,5 @@ object SffArticleReader {
     }
 
     private fun countWords(s: String): Int =
-        Regex("[\\p{L}\\p{N}']+").findAll(s).count()
+        RX_42.findAll(s).count()
 }

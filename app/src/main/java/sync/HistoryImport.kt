@@ -14,6 +14,12 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s*[-–,]\\s*(?=\\d{4})")
+private val RX_2 = Regex("\\s*[-–]\\s*(?=\\d{4})")
+private val RX_3 = Regex("(?i)<br\\s*/?>")
+private val RX_4 = Regex("<[^>]+>")
+
 /**
  * Reading history brought in from elsewhere: a tracker's export (Goodreads, StoryGraph, Hardcover,
  * or any CSV with title and author columns), KOReader's reading statistics, or a linked tracker's
@@ -185,7 +191,7 @@ object HistoryImport {
                 Field.STATUS -> share { statusOf(it) != null } >= 0.6
                 Field.RATING -> share { ratingOf(it) != null || it.trim() == "0" } >= 0.6
                 Field.STARTED, Field.FINISHED, Field.ADDED -> share { day(it, zone) != null } >= 0.6
-                Field.DATES_READ -> share { v -> day(v.split(Regex("\\s*[-–,]\\s*(?=\\d{4})")).first(), zone) != null } >= 0.6
+                Field.DATES_READ -> share { v -> day(v.split(RX_1).first(), zone) != null } >= 0.6
                 Field.PAGES -> share { v -> v.filter(Char::isDigit).toIntOrNull()?.let { it in 1..20000 } == true } >= 0.6
                 Field.PROGRESS -> share { v -> v.removeSuffix("%").trim().toDoubleOrNull()?.let { it in 0.0..100.0 } == true } >= 0.6
                 Field.COVER -> share { it.startsWith("http") } >= 0.6
@@ -225,7 +231,7 @@ object HistoryImport {
             // 3875310); a period whose start is after its finish, or that isn't dates, is skipped.
             at(cDates)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.mapNotNull { period ->
                 val lone = Regex("^\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}$").matches(period)
-                val parts = if (lone) listOf("", period) else period.split(Regex("\\s*[-–]\\s*(?=\\d{4})"))
+                val parts = if (lone) listOf("", period) else period.split(RX_2)
                 if (!lone && parts.size != 2) return@mapNotNull null
                 val s0 = parts[0].takeIf { it.isNotBlank() }?.let { day(it, zone) ?: return@mapNotNull null }
                 val f0 = parts[1].takeIf { it.isNotBlank() }?.let { day(it, zone) ?: return@mapNotNull null }
@@ -295,7 +301,7 @@ object HistoryImport {
 
     /** Goodreads reviews come with <br/> for line breaks. */
     private fun cleanReview(r: String): String? =
-        r.replace(Regex("(?i)<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").trim().takeIf { it.isNotEmpty() }
+        r.replace(RX_3, "\n").replace(RX_4, "").trim().takeIf { it.isNotEmpty() }
 
     private val DAY_FORMATS = listOf("yyyy/MM/dd", "yyyy-MM-dd", "yyyy.MM.dd", "MM/dd/yyyy", "dd.MM.yyyy", "d MMM yyyy", "MMM d, yyyy", "yyyy/M/d")
         .map { DateTimeFormatter.ofPattern(it, java.util.Locale.ENGLISH) }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The app icon in each colour it can wear (see util/IconTint.kt). -->
 <resources>
+    <!-- The usual icon: the app's night plum (4 Dec). -->
+    <color name="icon_bg_riso">#FF1A1216</color>
     <color name="icon_bg_green">#FF4A7A62</color>
     <color name="icon_bg_teal">#FF2E7C7A</color>
     <color name="icon_bg_blue">#FF2F5F9E</color>

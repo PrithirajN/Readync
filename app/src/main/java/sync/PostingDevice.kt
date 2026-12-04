@@ -43,9 +43,13 @@ object PostingDevice {
     }
 
     /** Whether this phone sends (true until the app has started, so nothing is held back by mistake). */
-    fun isThis(s: Snapshot): Boolean = cached?.let { s.extras[KEY] == it } ?: true
+    fun isThis(s: Snapshot): Boolean = cached?.let { s.extras[KEY] == it && PhoneLink.sender(s).let { o -> o == null || o.id == it || System.currentTimeMillis() / 1000 - o.at >= PhoneLink.FRESH_S } } ?: true
 
-    fun isThis(context: Context, s: Snapshot): Boolean = s.extras[KEY] == id(context)
+    /** This phone sends: chosen in its own data, and no other phone says on the phone link that it sends. */
+    fun isThis(context: Context, s: Snapshot): Boolean = s.extras[KEY] == id(context) && PhoneLink.otherSends(context, s) == null
+
+    /** The phone that sends: the one on the phone link when another phone says so there, else this phone's own choice. */
+    fun senderName(context: Context, s: Snapshot): String? = PhoneLink.otherSends(context, s)?.name ?: name(s)
 
     /** Whether any phone has been chosen yet. */
     fun chosen(s: Snapshot): Boolean = !s.extras[KEY].isNullOrBlank()
@@ -54,12 +58,12 @@ object PostingDevice {
     fun name(s: Snapshot): String? = s.extras[NAME_KEY]?.takeIf { it.isNotBlank() }
 
     /** [s] with this phone made the one that sends. */
-    fun claim(context: Context, s: Snapshot): Snapshot {
-        val model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }
-            .let { parts -> if (parts.size == 2 && parts[1].startsWith(parts[0], ignoreCase = true)) parts[1] else parts.joinToString(" ") }
-            .replaceFirstChar { it.uppercase() }
-        return s.copy(extras = s.extras + (KEY to id(context)) + (NAME_KEY to model))
-    }
+    fun claim(context: Context, s: Snapshot): Snapshot = s.copy(extras = s.extras + (KEY to id(context)) + (NAME_KEY to thisName()))
+
+    /** This phone's name, as people know it ("vivo 1935", "OnePlus CPH2581"). */
+    fun thisName(): String = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }
+        .let { parts -> if (parts.size == 2 && parts[1].startsWith(parts[0], ignoreCase = true)) parts[1] else parts.joinToString(" ") }
+        .replaceFirstChar { it.uppercase() }
 
     /**
      * This phone taking over from another: what that phone already sent isn't sent again from here

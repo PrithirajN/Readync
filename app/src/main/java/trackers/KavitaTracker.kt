@@ -17,6 +17,10 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""\.\d+$""")
+private val RX_2 = Regex("^//body/?", RegexOption.IGNORE_CASE)
+
 /**
  * Kavita, your own library server (kavitareader.com): your place both ways, your highlights both
  * ways (Kavita's annotations), and your page bookmarks both ways (Kavita's personal table of
@@ -280,14 +284,14 @@ object KavitaTracker : Tracker {
         var rest = xpath.substringAfter("/body/DocFragment[", "").substringAfter("]", "")
         rest = rest.removePrefix("/body").removePrefix("/")
         rest = rest.substringBefore("/text()")
-        rest = Regex("""\.\d+$""").replace(rest, "")
+        rest = RX_1.replace(rest, "")
         return if (rest.isEmpty()) "//body" else "//body/$rest"
     }
 
     /** A Kavita place (chapter, and "//body/…" path) as a KOReader place. */
     internal fun koreaderPlace(page: Int, scrollId: String?): String {
         val path = scrollId?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("id(", true) }
-            ?.replace(Regex("^//body/?", RegexOption.IGNORE_CASE), "")
+            ?.replace(RX_2, "")
         return if (path.isNullOrEmpty()) "/body/DocFragment[${page + 1}].0" else "/body/DocFragment[${page + 1}]/body/$path.0"
     }
 

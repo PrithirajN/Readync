@@ -15,6 +15,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("royalroad\\.com/fiction/(\\d+)(/[\\w-]+)?")
+private val RX_2 = Regex("(?:archiveofourown|ao3)\\.org/(?:collections/[^/]+/)?works/(\\d+)")
+private val RX_3 = Regex("wattpad\\.com/story/(\\d+)")
+private val RX_4 = Regex("scribblehub\\.com/series/(\\d+)(/[\\w-]+)?")
+private val RX_5 = Regex("royalroad\\.com/fiction/(\\d+)")
+private val RX_6 = Regex("scribblehub\\.com/series/(\\d+)")
+private val RX_7 = Regex("<!\\[CDATA\\[([\\s\\S]*?)]]>")
+private val RX_8 = Regex("<link[^>]*href=\"([^\"]+)\"")
+private val RX_9 = Regex("<h2[^>]*class=\"[^\"]*fiction-title[^\"]*\"[^>]*>\\s*<a[^>]*href=\"(/fiction/\\d+[^\"]*)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_10 = Regex("<h[23456][^>]*>\\s*<a[^>]*href=\"(/fiction/\\d+/[^\"/#?]*)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_11 = Regex("<h4[^>]*class=\"[^\"]*heading[^\"]*\"[^>]*>(.*?)</h4>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_12 = Regex("<h4[^>]*>\\s*<span>\\s*by\\s*</span>\\s*<span>\\s*<a[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_13 = Regex("window\\.chapters\\s*=\\s*(\\[.*?\\]);", RegexOption.DOT_MATCHES_ALL)
+private val RX_14 = Regex("<div[^>]*class=\"[^\"]*description[^\"]*\"[^>]*>(.*?)</div>\\s*</div>", RegexOption.DOT_MATCHES_ALL)
+private val RX_15 = Regex("<a[^>]*class=\"tag\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+private val RX_16 = Regex("<span[^>]*class=\"auth_name_fic\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
+private val RX_17 = Regex("<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_18 = Regex("(?i)</p>|<br\\s*/?>")
+
 /**
  * Web novels and fan fiction: the details of a story on Royal Road, AO3 (Archive of Our Own),
  * Scribble Hub, Wattpad and similar sites, read from the story's own public page, for books no
@@ -52,10 +72,10 @@ object WebNovels {
     /** The story's own address, cleaned: "royalroad.com/fiction/21220/x/chapter/…" -> its fiction page. */
     fun canonical(url: String): String? {
         val u = url.trim().let { if (it.startsWith("http")) it else "https://$it" }
-        Regex("royalroad\\.com/fiction/(\\d+)(/[\\w-]+)?").find(u)?.let { return "https://www.royalroad.com/fiction/${it.groupValues[1]}${it.groupValues[2]}" }
-        Regex("(?:archiveofourown|ao3)\\.org/(?:collections/[^/]+/)?works/(\\d+)").find(u)?.let { return "https://archiveofourown.org/works/${it.groupValues[1]}" }
-        Regex("wattpad\\.com/story/(\\d+)").find(u)?.let { return "https://www.wattpad.com/story/${it.groupValues[1]}" }
-        Regex("scribblehub\\.com/series/(\\d+)(/[\\w-]+)?").find(u)?.let { return "https://www.scribblehub.com/series/${it.groupValues[1]}${it.groupValues[2]}/" }
+        RX_1.find(u)?.let { return "https://www.royalroad.com/fiction/${it.groupValues[1]}${it.groupValues[2]}" }
+        RX_2.find(u)?.let { return "https://archiveofourown.org/works/${it.groupValues[1]}" }
+        RX_3.find(u)?.let { return "https://www.wattpad.com/story/${it.groupValues[1]}" }
+        RX_4.find(u)?.let { return "https://www.scribblehub.com/series/${it.groupValues[1]}${it.groupValues[2]}/" }
         return if (site(u) != null) u.substringBefore("#") else null
     }
 
@@ -120,8 +140,8 @@ object WebNovels {
      * lighter than its page, so it can be looked at every few hours for new chapters.
      */
     fun feedUrl(url: String): String? {
-        Regex("royalroad\\.com/fiction/(\\d+)").find(url)?.let { return "$royalRoad/fiction/syndication/${it.groupValues[1]}" }
-        Regex("scribblehub\\.com/series/(\\d+)").find(url)?.let { return "$scribbleHub/rssfeed.php?type=series&sid=${it.groupValues[1]}" }
+        RX_5.find(url)?.let { return "$royalRoad/fiction/syndication/${it.groupValues[1]}" }
+        RX_6.find(url)?.let { return "$scribbleHub/rssfeed.php?type=series&sid=${it.groupValues[1]}" }
         return null
     }
 
@@ -133,12 +153,12 @@ object WebNovels {
     }
 
     internal fun parseFeed(xml: String): List<FeedItem> {
-        fun clean(v: String?) = v?.replace(Regex("<!\\[CDATA\\[([\\s\\S]*?)]]>"), "$1")?.let { Html.text(it) }?.trim()?.takeIf { it.isNotEmpty() }
+        fun clean(v: String?) = v?.replace(RX_7, "$1")?.let { Html.text(it) }?.trim()?.takeIf { it.isNotEmpty() }
         fun tag(block: String, name: String) = Regex("<$name\\b[^>]*>([\\s\\S]*?)</$name>", RegexOption.IGNORE_CASE).find(block)?.groupValues?.get(1)
         val items = Regex("<item\\b[\\s\\S]*?</item>|<entry\\b[\\s\\S]*?</entry>", RegexOption.IGNORE_CASE).findAll(xml).mapNotNull { m ->
             val b = m.value
             val title = clean(tag(b, "title")) ?: return@mapNotNull null
-            val link = clean(tag(b, "link")) ?: Regex("<link[^>]*href=\"([^\"]+)\"").find(b)?.groupValues?.get(1) ?: clean(tag(b, "guid")) ?: return@mapNotNull null
+            val link = clean(tag(b, "link")) ?: RX_8.find(b)?.groupValues?.get(1) ?: clean(tag(b, "guid")) ?: return@mapNotNull null
             val date = (clean(tag(b, "pubDate")) ?: clean(tag(b, "updated")) ?: clean(tag(b, "published")))?.let { d ->
                 runCatching { java.time.ZonedDateTime.parse(d, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() }.getOrNull()
                     ?: runCatching { java.time.OffsetDateTime.parse(d).toEpochSecond() }.getOrNull()
@@ -236,11 +256,11 @@ object WebNovels {
     }
 
     internal fun parseRoyalRoadSearch(html: String): List<Triple<String, String?, String>> =
-        Regex("<h2[^>]*class=\"[^\"]*fiction-title[^\"]*\"[^>]*>\\s*<a[^>]*href=\"(/fiction/\\d+[^\"]*)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        RX_9
             .findAll(html).map { m -> Triple(Html.text(m.groupValues[2]), null, "https://www.royalroad.com" + m.groupValues[1]) }.toList()
             // Newer layouts: any fiction link with a title inside a heading.
             .ifEmpty {
-                Regex("<h[23456][^>]*>\\s*<a[^>]*href=\"(/fiction/\\d+/[^\"/#?]*)\"[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                RX_10
                     .findAll(html).map { m -> Triple(Html.text(m.groupValues[2]), null, "https://www.royalroad.com" + m.groupValues[1]) }
                     .filter { it.first.isNotBlank() }.distinctBy { it.third }.toList()
             }
@@ -251,7 +271,7 @@ object WebNovels {
     }
 
     internal fun parseAo3Search(html: String): List<Triple<String, String?, String>> =
-        Regex("<h4[^>]*class=\"[^\"]*heading[^\"]*\"[^>]*>(.*?)</h4>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).mapNotNull { m ->
+        RX_11.findAll(html).mapNotNull { m ->
             val h = m.groupValues[1]
             val work = Regex("<a[^>]*href=\"(/works/\\d+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(h) ?: return@mapNotNull null
             val by = Regex("<a[^>]*rel=\"author\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(h)?.let { Html.text(it.groupValues[1]) }
@@ -311,19 +331,19 @@ object WebNovels {
         val author = (ld?.opt("author") as? JSONObject)?.str("name")
             ?: (ld?.opt("author") as? JSONArray)?.optJSONObject(0)?.str("name")
             ?: meta(html, "books:author")
-            ?: Regex("<h4[^>]*>\\s*<span>\\s*by\\s*</span>\\s*<span>\\s*<a[^>]*>(.*?)</a>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)?.let { Html.text(it.groupValues[1]) }
+            ?: RX_12.find(html)?.let { Html.text(it.groupValues[1]) }
         val tags = Regex("<a[^>]*class=\"[^\"]*fiction-tag[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { Html.text(it.groupValues[1]) }.toList()
             .ifEmpty { (ld?.opt("genre") as? JSONArray)?.strings() ?: emptyList() }
         val labels = Regex("<span[^>]*class=\"[^\"]*label[^\"]*\"[^>]*>\\s*([A-Za-z ]{3,20})\\s*</span>").findAll(html).map { it.groupValues[1].trim().uppercase() }.toList()
         val status = labels.firstOrNull { it in setOf("ONGOING", "COMPLETED", "HIATUS", "DROPPED", "STUB", "INACTIVE") }?.lowercase()?.replaceFirstChar { it.uppercase() }
         // The chapter table's rows; newer pages also list them in a script.
         val chapters = Regex("class=\"[^\"]*chapter-row").findAll(html).count().takeIf { it > 0 }
-            ?: Regex("window\\.chapters\\s*=\\s*(\\[.*?\\]);", RegexOption.DOT_MATCHES_ALL).find(html)?.let { runCatching { JSONArray(it.groupValues[1]).length() }.getOrNull() }
+            ?: RX_13.find(html)?.let { runCatching { JSONArray(it.groupValues[1]).length() }.getOrNull() }
             ?: stat(html, "Chapters")
         val pages = ld?.optInt("numberOfPages")?.takeIf { it > 0 } ?: stat(html, "Pages")
         val words = stat(html, "Words")
         val description = ld?.str("description")?.let { para(it) }
-            ?: Regex("<div[^>]*class=\"[^\"]*description[^\"]*\"[^>]*>(.*?)</div>\\s*</div>", RegexOption.DOT_MATCHES_ALL).find(html)?.let { para(it.groupValues[1]) }
+            ?: RX_14.find(html)?.let { para(it.groupValues[1]) }
             ?: meta(html, "og:description")
         // The first chapter's date is when it started appearing.
         val firstDate = Regex("<time[^>]*datetime=\"(\\d{4}-\\d{2}-\\d{2})").find(html)?.groupValues?.get(1)
@@ -341,7 +361,7 @@ object WebNovels {
         val authors = Regex("<a[^>]*rel=\"author\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(byline).map { Html.text(it.groupValues[1]) }.toList()
             .ifEmpty { listOfNotNull(Html.text(byline).takeIf { it.isNotBlank() }) }
         fun dd(cls: String): String? = Regex("<dd[^>]*class=\"$cls\"[^>]*>(.*?)</dd>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)
-        fun tags(cls: String): List<String> = dd("$cls tags")?.let { d -> Regex("<a[^>]*class=\"tag\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(d).map { Html.text(it.groupValues[1]) }.toList() } ?: emptyList()
+        fun tags(cls: String): List<String> = dd("$cls tags")?.let { d -> RX_15.findAll(d).map { Html.text(it.groupValues[1]) }.toList() } ?: emptyList()
         val fandoms = tags("fandom")
         val freeform = tags("freeform")
         val words = dd("words")?.let { Html.text(it).filter { c -> c.isDigit() }.toIntOrNull() }
@@ -380,7 +400,7 @@ object WebNovels {
         val ld = ldBook(html)
         val title = ld?.str("name") ?: meta(html, "og:title") ?: tagText(html, "title") ?: return null
         val author = (ld?.opt("author") as? JSONObject)?.str("name") ?: meta(html, "books:author") ?: meta(html, "author")
-            ?: Regex("<span[^>]*class=\"auth_name_fic\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL).find(html)?.let { Html.text(it.groupValues[1]) }
+            ?: RX_16.find(html)?.let { Html.text(it.groupValues[1]) }
         val tags = Regex("<a[^>]*class=\"[^\"]*(fic_genre|stag|genre)[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { Html.text(it.groupValues[2]) }.toList().distinct()
         val status = Regex("(?i)\\b(Ongoing|Completed|Hiatus)\\b").find(Html.text(html.substringBefore("</header>").takeLast(20_000)))?.value?.replaceFirstChar { it.uppercase() }
         val web = WebNovel(url, site, status, stat(html, "Chapters"), null, stat(html, "Words"), fanfic = site in fanficSites, tags = tags, checkedAt = now())
@@ -417,7 +437,7 @@ object WebNovels {
     private fun cover(url: String?): String? = url?.takeIf { it.startsWith("http") && !it.contains("nocover", true) }
 
     private fun ldBook(html: String): JSONObject? =
-        Regex("<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(html).firstNotNullOfOrNull { m ->
+        RX_17.findAll(html).firstNotNullOfOrNull { m ->
             val v = runCatching { JSONTokener(m.groupValues[1].trim()).nextValue() }.getOrNull()
             val list = when (v) {
                 is JSONArray -> v.objects()
@@ -444,5 +464,5 @@ object WebNovels {
 
     /** An HTML block as paragraphs of text. */
     private fun para(fragment: String): String? =
-        fragment.split(Regex("(?i)</p>|<br\\s*/?>")).map { Html.text(it) }.filter { it.isNotEmpty() }.joinToString("\n\n").takeIf { it.isNotEmpty() }
+        fragment.split(RX_18).map { Html.text(it) }.filter { it.isNotEmpty() }.joinToString("\n\n").takeIf { it.isNotEmpty() }
 }

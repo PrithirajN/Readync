@@ -22,6 +22,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""^(?:chapter|chap\.?|ch\.?)\s+([^\s:.,–—-]+(?:-[A-Za-z]+)?)""", RegexOption.IGNORE_CASE)
+private val RX_2 = Regex("[^0-9X]")
+
 /**
  * Pagebound. Firebase email/password, exchanged for a Pagebound API token; search through
  * Pagebound's public Typesense index. Requests follow ShelfSync's pagebound/api.lua.
@@ -696,7 +700,7 @@ object PageboundTracker : Tracker {
      */
     internal fun shortChapter(chapter: String?): String? {
         val c = chapter?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        Regex("""^(?:chapter|chap\.?|ch\.?)\s+([^\s:.,–—-]+(?:-[A-Za-z]+)?)""", RegexOption.IGNORE_CASE).find(c)?.let { return it.groupValues[1] }
+        RX_1.find(c)?.let { return it.groupValues[1] }
         return if (c.length <= 40) c else c.take(39).trimEnd() + "…"
     }
 
@@ -724,7 +728,7 @@ object PageboundTracker : Tracker {
     }
 
     override fun findByIsbn(session: Session, isbn: String): List<RemoteBook> {
-        val query = isbn.replace(Regex("[^0-9X]"), "")
+        val query = isbn.replace(RX_2, "")
         if (query.isEmpty()) return emptyList()
         val url = "$TYPESENSE_URL/collections/books/documents/search?q=${Http.enc(query)}" +
             "&query_by=title%2Cauthor_name%2Cisbn&limit=10&num_typos=0"

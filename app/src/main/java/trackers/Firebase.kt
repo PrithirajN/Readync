@@ -7,6 +7,9 @@ import io.github.prithirajn.readync.util.obj
 import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND|INVALID_GRANT_TYPE|MISSING_REFRESH_TOKEN|PROJECT_NUMBER_MISMATCH")
+
 /** Firebase email/password auth, used by Fable and Pagebound. */
 internal object Firebase {
     data class Tokens(val idToken: String, val refreshToken: String, val expiresAt: Long, val email: String?)
@@ -44,7 +47,7 @@ internal object Firebase {
             // Only Google saying the sign-in itself is over means signing in again. Its token service
             // being busy or down for a moment (429, 5xx) or any other hiccup is kept for later instead.
             val why = message(r.body).orEmpty()
-            val over = r.code in 400..403 && Regex("TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_DISABLED|USER_NOT_FOUND|INVALID_GRANT_TYPE|MISSING_REFRESH_TOKEN|PROJECT_NUMBER_MISMATCH").containsMatchIn(why)
+            val over = r.code in 400..403 && RX_1.containsMatchIn(why)
             if (over) throw AuthException("Session expired; sign in again")
             throw io.github.prithirajn.readync.net.BusyException(
                 "The sign-in service didn't answer properly (HTTP ${r.code}${if (why.isNotEmpty()) ": $why" else ""}); will try again",

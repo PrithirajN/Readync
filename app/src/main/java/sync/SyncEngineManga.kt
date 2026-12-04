@@ -1,0 +1,533 @@
+package io.github.prithirajn.readync.sync
+
+import io.github.prithirajn.readync.sync.SyncEngine.*
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.COMIC_RECHECK_DAYS
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.DAY
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.MANGA_ACTIVE_DAYS
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.MANGA_BUDGET_MS
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.MANGA_LOOKUPS_PER_RUN
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.MANGA_ORIGINS
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.MANGA_RETRY_DAYS
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.adoptTrackerNames
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.queue
+import io.github.prithirajn.readync.data.Book
+import io.github.prithirajn.readync.data.Link
+import io.github.prithirajn.readync.data.LinkSource
+import io.github.prithirajn.readync.data.Pending
+import io.github.prithirajn.readync.data.ProgressAsk
+import io.github.prithirajn.readync.data.ReadStatus
+import io.github.prithirajn.readync.data.SendEvent
+import io.github.prithirajn.readync.data.Snapshot
+import io.github.prithirajn.readync.data.Store
+import io.github.prithirajn.readync.data.Visibility
+import io.github.prithirajn.readync.net.AuthException
+import io.github.prithirajn.readync.net.BusyException
+import io.github.prithirajn.readync.net.NetworkException
+import io.github.prithirajn.readync.net.Http
+import io.github.prithirajn.readync.net.ServiceException
+import io.github.prithirajn.readync.net.SkipException
+import io.github.prithirajn.readync.net.ReviewTextNotTaken
+import io.github.prithirajn.readync.source.Change
+import io.github.prithirajn.readync.source.Clipping
+import io.github.prithirajn.readync.source.CrossPointClient
+import io.github.prithirajn.readync.source.KosyncClient
+import io.github.prithirajn.readync.source.LibbyClient
+import io.github.prithirajn.readync.source.OpenLibrary
+import io.github.prithirajn.readync.trackers.HighlightSupport
+import io.github.prithirajn.readync.trackers.LibraryBook
+import io.github.prithirajn.readync.trackers.ReviewSupport
+import io.github.prithirajn.readync.trackers.PrivacySupport
+import io.github.prithirajn.readync.trackers.RemoteBook
+import io.github.prithirajn.readync.trackers.SeekquelTracker
+import io.github.prithirajn.readync.trackers.Session
+import io.github.prithirajn.readync.trackers.Tracker
+import io.github.prithirajn.readync.trackers.Trackers
+import java.util.concurrent.locks.ReentrantLock
+
+// SyncEngine functions for this part of sync, as extensions (split out of SyncEngine.kt).
+
+/** Kept for callers of the old name: manga and comics from every source. */
+internal fun SyncEngine.pullMihon() = pullManga()
+
+/** Mihon's newest backup in the chosen folder, or null when there's none set (errors noted). */
+internal fun SyncEngine.readMihon(): List<io.github.prithirajn.readync.source.MihonBackup.Series>? {
+    val src = store.snapshot.mihon ?: return null
+    if (!src.enabled) return null
+    val reader = io.github.prithirajn.readync.source.MihonBackup.reader ?: return null
+    return try {
+        val (name, at, bytes) = reader(src.folder)
+            ?: throw ServiceException("No Mihon backup in that folder yet. In Mihon: More \u2192 Settings \u2192 Data and storage \u2192 Automatic backups.")
+        val all = io.github.prithirajn.readync.source.MihonBackup.parse(bytes)
+        store.update { it.copy(mihon = src.copy(backupName = name, backupAt = at), mihonOkAt = System.currentTimeMillis(), mihonError = null) }
+        all
+    } catch (e: Exception) {
+        val msg = when (e) {
+            is IllegalArgumentException -> "That folder's newest file isn't a Mihon backup."
+            else -> e.message ?: "Couldn't read Mihon's backup"
+        }
+        store.update { it.copy(mihonError = msg) }
+        store.log("mihon", "Mihon: $msg", error = true)
+        null
+    }
+}
+
+/** Your AniList manga list (what Mihon on any device has sent there), or null when not linked or reading is off. */
+internal fun SyncEngine.readAniList(): List<io.github.prithirajn.readync.source.AniList.Entry>? {
+    val al = store.snapshot.anilist ?: return null
+    if (!al.read) return null
+    return try {
+        val list = io.github.prithirajn.readync.source.AniList.list(al.token, al.userId)
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistOkAt = System.currentTimeMillis(), anilistError = null)) }
+        list
+    } catch (e: AuthException) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = "AniList signed you out; sign in again.")) }
+        store.log("anilist", "AniList: signed out; sign in again", error = true)
+        null
+    } catch (e: Exception) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = e.message ?: "Couldn't reach AniList")) }
+        store.log("anilist", "AniList: ${e.message ?: "couldn't reach it"}", error = true)
+        null
+    }
+}
+
+/** A MyAnimeList access token that works now (renewed with the refresh token when it's about to run out). */
+internal fun SyncEngine.malToken(): String? {
+    val m = store.snapshot.mal ?: return null
+    if (m.expiresAt - 3600 > System.currentTimeMillis() / 1000) return m.token
+    val t = io.github.prithirajn.readync.source.MyAnimeList.refresh(m.clientId, m.refresh)
+    store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(mal = s.mal?.copy(token = t.access, refresh = t.refresh.ifBlank { m.refresh }, expiresAt = t.expiresAt))) }
+    return t.access
+}
+
+/** Your MyAnimeList manga list, or null when not linked or reading is off. */
+internal fun SyncEngine.readMal(): List<io.github.prithirajn.readync.source.MyAnimeList.Entry>? {
+    val m = store.snapshot.mal ?: return null
+    if (!m.read) return null
+    return try {
+        val list = io.github.prithirajn.readync.source.MyAnimeList.list(malToken() ?: return null)
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(malOkAt = System.currentTimeMillis(), malError = null)) }
+        list
+    } catch (e: AuthException) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = "MyAnimeList signed you out; sign in again.")) }
+        store.log("myanimelist", "MyAnimeList: signed out; sign in again", error = true)
+        null
+    } catch (e: Exception) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = e.message ?: "Couldn't reach MyAnimeList")) }
+        store.log("myanimelist", "MyAnimeList: ${e.message ?: "couldn't reach it"}", error = true)
+        null
+    }
+}
+
+/**
+ * Chapters read here (in Mihon on this phone, or on AniList), to MyAnimeList (never back). A
+ * series that came from your MAL list is already there, and one MAL is already past isn't sent.
+ */
+internal fun SyncEngine.sendMal(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    val m = store.snapshot.mal ?: return
+    if (!m.send || s.origin == "myanimelist") return
+    val chapter = s.chapters.filter { it.read && !it.url.startsWith("mal:") }.mapNotNull { it.number }.maxOrNull()?.toInt() ?: return
+    if (s.comic == true) return // MyAnimeList doesn't list Western comics
+    val known = s.tracking.firstOrNull { it.trackerId == io.github.prithirajn.readync.source.MihonBackup.MYANIMELIST }?.lastChapter?.toInt() ?: 0
+    if (maxOf(store.snapshot.malSent[s.key] ?: 0, known) >= chapter) return
+    try {
+        val token = malToken() ?: return
+        val id = store.snapshot.malSeries[s.key] ?: s.malId ?: run {
+            val missKey = "mal|" + s.key
+            val missed = store.snapshot.mangaMissing[missKey]?.let { System.currentTimeMillis() / 1000 - it < MANGA_RETRY_DAYS * DAY } == true
+            if (missed || !mayLookUp()) return
+            mangaLookups++
+            io.github.prithirajn.readync.source.MyAnimeList.find(token, s.title).also { found ->
+                if (found == null) store.update { it.copy(mangaMissing = it.mangaMissing + (missKey to System.currentTimeMillis() / 1000)) }
+            }
+        }
+        if (id == null) { store.log("myanimelist", "\u201C${s.title}\u201D isn't on MyAnimeList under that title"); return }
+        io.github.prithirajn.readync.source.MyAnimeList.setProgress(token, id, chapter)
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(malSeries = it.malSeries + (s.key to id), malSent = it.malSent + (s.key to chapter), malOkAt = System.currentTimeMillis(), malError = null)) }
+        store.log("myanimelist", "\u201C${s.title}\u201D: chapter $chapter")
+    } catch (e: AuthException) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(malError = "MyAnimeList signed you out; sign in again.")) }
+        throw e
+    }
+}
+
+/**
+ * Manga and comics, from Mihon's backup on this phone and your AniList list (which Mihon on any
+ * device keeps up to date), merged per series. Manga becomes volumes: MangaDex says which
+ * chapters each volume holds, and each volume you're in, finished lately, or already have here
+ * becomes a book at its share read ("Chainsaw Man, Vol. 5" at 49%). Western comics become one
+ * book per issue ("Saga #54"). Your trackers get them; MangaUpdates and AniList get the chapter.
+ */
+internal fun SyncEngine.pullManga() {
+    mangaDeadline = System.currentTimeMillis() + MANGA_BUDGET_MS
+    mangaLookups = 0
+    val mihon = readMihon()
+    val anilist = readAniList()
+    val malList = readMal()
+    val logged = store.snapshot.logged
+    if (mihon == null && anilist == null && malList == null && logged.isEmpty()) return
+    val all = MangaSources.withLogged(MangaSources.withMalList(MangaSources.merge(mihon.orEmpty(), anilist.orEmpty()), malList.orEmpty()), logged)
+    val now = System.currentTimeMillis() / 1000
+    val docs = store.snapshot.books.keys
+    val here = docs.filter { it.startsWith("manga:") }.map { it.substringAfter("manga:").substringBefore(":v") }.toSet()
+    val comicsHere = docs.filter { it.startsWith("comic:") }.map { it.substringAfter("comic:").substringBefore(":") }.toSet()
+    val active = all.filter { s ->
+        s.chapters.any { it.started } &&
+            ((s.lastReadAt ?: 0L) >= now - MANGA_ACTIVE_DAYS * DAY || store.snapshot.mangaMaps[s.key]?.mangadexId in here || comicId(s) in comicsHere)
+    }
+    val docsToQueue = LinkedHashSet<String>()
+    var moved = 0
+    // What's been read of each series, for its volumes' issue and chapter lists.
+    store.update { st -> st.copy(seriesRead = st.seriesRead + active.associate { s -> s.key to seriesReadOf(s) }) }
+    for (s in active) {
+        if (ComicIssues.isComic(s)) {
+            val id = comicId(s)
+            val cm = comicMap(s, now, mayLookUp()) { mangaLookups++ }
+            if (cm != null) {
+                val pages = store.snapshot.pagesPer[s.key] ?: ComicIssues.TYPICAL_ISSUE_PAGES
+                moved += applyMangaBooks(s, ComicIssues.volumes(cm, s.chapters, pages), docsToQueue, comic = false,
+                    docOf = { "comic:$id:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) },
+                    numbersOf = { p -> cm.volumes.firstOrNull { it.number == p.volume }?.issues.orEmpty() })
+                // Issues not collected yet stay single issues until their volume is out.
+                if (cm.exact) moved += applyMangaBooks(s, ComicIssues.uncollected(cm, s.chapters, pages), docsToQueue, comic = true, docOf = { "comic:$id:${it.volume}" }, titleOf = { ComicIssues.title(s.title, it.volume) })
+                // A single issue that's now counted in its volume isn't a book of its own any more.
+                val collected = cm.volumes.flatMap { it.issues }.toSet()
+                store.update { st ->
+                    val gone = st.books.keys.filter { k ->
+                        k.startsWith("comic:$id:") && !k.startsWith("comic:$id:v") && k.substringAfterLast(':').toDoubleOrNull() in collected && st.books[k]?.origin in MANGA_ORIGINS
+                    }.toSet()
+                    if (gone.isEmpty()) st else st.copy(books = st.books - gone, links = st.links.filterValues { it.document !in gone }, pending = st.pending.filterValues { it.document !in gone })
+                }
+            }
+        } else {
+            val furthest = s.chapters.filter { it.started }.mapNotNull { it.number }.maxOrNull() ?: 0.0
+            val pages = store.snapshot.pagesPer[s.key] ?: MangaVolumes.TYPICAL_CHAPTER_PAGES
+            val estId = "x" + java.lang.Long.toString(s.key.hashCode().toLong() and 0xffffffffL, 36)
+            var map = store.snapshot.mangaMaps[s.key]
+            val custom = store.snapshot.comicCustom[s.key]
+            if (custom != null) {
+                // Your own chapters-per-volume beat MangaDex and the estimate.
+                map = MangaVolumes.fromCustom(map?.takeIf { !it.estimated && it.source != "you" }?.mangadexId ?: estId, s.title, custom, furthest)
+                val m = map
+                store.update { st -> st.copy(mangaMaps = st.mangaMaps + (s.key to m)) }
+            } else {
+                // Looked up when there's none yet, it's an estimate, or you've read past its last volume a while (a new one may be out).
+                val stale = map == null || map.estimated || map.source == "you" ||
+                    (furthest > (map.lastChapter ?: 0.0) + 1e-6 && now - map.at >= COMIC_RECHECK_DAYS * DAY)
+                val missed = store.snapshot.mangaMissing[s.key]?.let { now - it < MANGA_RETRY_DAYS * DAY } == true
+                if (stale && !missed && mayLookUp()) {
+                    mangaLookups++
+                    val found = io.github.prithirajn.readync.source.MangaDex.find(s.title, s.anilistId, s.malId, s.mangaUpdatesId)
+                        ?: s.otherTitles.asSequence().take(3).firstNotNullOfOrNull { io.github.prithirajn.readync.source.MangaDex.find(it, s.anilistId, s.malId, s.mangaUpdatesId) }
+                    val fresh = found?.let { (id, t) -> io.github.prithirajn.readync.source.MangaDex.volumes(id, t) }
+                    if (fresh != null) {
+                        map = fresh
+                        store.update { st -> st.copy(mangaMaps = st.mangaMaps + (s.key to fresh), mangaMissing = st.mangaMissing - s.key) }
+                    } else {
+                        store.update { st -> st.copy(mangaMissing = st.mangaMissing + (s.key to now)) }
+                        if (map == null || map.estimated) store.log(s.origin, "\u201C${s.title}\u201D: MangaDex doesn't list its volumes; counted as ${MangaVolumes.TYPICAL_PER_VOLUME} chapters a volume for now (change it on a volume's page)")
+                    }
+                }
+                if (map == null || map.estimated) {
+                    // MangaDex hasn't got it: so many chapters a volume, until it does or you set them.
+                    map = MangaVolumes.estimate(estId, s.title, furthest, MangaVolumes.TYPICAL_PER_VOLUME, now)
+                    val m = map
+                    store.update { st -> st.copy(mangaMaps = st.mangaMaps + (s.key to m)) }
+                }
+            }
+            val m = map
+            moved += applyMangaBooks(s, MangaVolumes.of(m, s.chapters, pages), docsToQueue, comic = false, docOf = { "manga:${m.mangadexId}:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) },
+                numbersOf = { p -> m.volumes.firstOrNull { it.number == p.volume }?.chapters?.map { it.number }.orEmpty() })
+            // Chapters out but not yet in a volume: shown toward the volume to come, sent once it's out.
+            if (!m.estimated && m.source != "you") {
+                moved += applyMangaBooks(s, MangaVolumes.upcoming(m, s.chapters, pages), docsToQueue, comic = false, held = true,
+                    docOf = { "manga:${m.mangadexId}:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) })
+            }
+        }
+        sendChapterTrackers(s)
+    }
+    if (docsToQueue.isNotEmpty()) {
+        val snap = store.snapshot
+        for (tr in Trackers.all) if (snap.service(tr.id).let { it.linked && it.enabled }) queue(store, tr.id, docsToQueue)
+    }
+    runCatching { adoptTrackerNames(store) }
+    if (moved > 0) store.log(if (mihon != null) "mihon" else if (anilist != null) "anilist" else "logged", "$moved manga volume${if (moved == 1) "" else "s"} or comic issue${if (moved == 1) "" else "s"} moved ahead")
+}
+
+/**
+ * A comic's collected volumes: your own issues-a-volume when you set one; else what Hardcover's
+ * volumes say they collect (looked up again once you've read past the last one, in case a new
+ * volume is out); else six issues a volume.
+ */
+internal fun SyncEngine.comicMap(
+    s: io.github.prithirajn.readync.source.MihonBackup.Series,
+    now: Long,
+    mayLookUp: Boolean,
+    lookedUp: () -> Unit,
+): io.github.prithirajn.readync.source.ComicCollections.Map? {
+    val furthest = ComicIssues.furthest(s.chapters) ?: return null
+    val snap = store.snapshot
+    // The volumes you set: carried on past your last one, the same size, as you read further.
+    snap.comicCustom[s.key]?.let { mine ->
+        val m = io.github.prithirajn.readync.source.ComicCollections.extend(mine, furthest).copy(title = s.title)
+        store.update { it.copy(comicMaps = it.comicMaps + (s.key to m)) }
+        return m
+    }
+    snap.comicPerVolume[s.key]?.let { per ->
+        val m = io.github.prithirajn.readync.source.ComicCollections.estimate(s.title, furthest, per, now)
+        store.update { it.copy(comicMaps = it.comicMaps + (s.key to m)) }
+        return m
+    }
+    // A run of single issues taken for volumes (each "volume" one issue) isn't trusted.
+    val have = snap.comicMaps[s.key]?.takeIf { it.exact && it.volumes.any { v -> v.issues.size > 1 } }
+    val stale = have == null || (furthest > (have.lastIssue ?: 0.0) + 1e-6 && now - have.at >= COMIC_RECHECK_DAYS * DAY)
+    val missed = snap.comicMissing[s.key]?.let { now - it < MANGA_RETRY_DAYS * DAY } == true
+    val hc = snap.service("hardcover")
+    val sq = snap.service("seekquel")
+    val canHc = hc.linked && !hc.needsReauth
+    val canSq = sq.linked && !sq.needsReauth
+    if (stale && !missed && mayLookUp && (canHc || canSq)) {
+        lookedUp()
+        // Hardcover's series first; Seekquel's catalogue fills volumes Hardcover doesn't say (or has none).
+        val fromHc = if (canHc) runCatching { io.github.prithirajn.readync.trackers.HardcoverTracker.comicVolumes(Session(hc.credential), s.title, now) }.getOrNull() else null
+        val needSq = fromHc == null || (fromHc.lastIssue ?: 0.0) < furthest - 1e-6
+        val fromSq = if (canSq && needSq) runCatching { io.github.prithirajn.readync.trackers.SeekquelTracker.comicVolumes(Session(sq.credential), s.title, now) }.getOrNull() else null
+        val found = io.github.prithirajn.readync.source.ComicCollections.combine(fromHc, fromSq)?.copy(title = s.title)
+        if (found != null) {
+            store.update { it.copy(comicMaps = it.comicMaps + (s.key to found), comicMissing = it.comicMissing - s.key) }
+            if (have == null) store.log(s.origin, "\u201C${s.title}\u201D: ${found.volumes.size} collected volume${if (found.volumes.size == 1) "" else "s"} found on ${io.github.prithirajn.readync.source.ComicCollections.sourceName(found)}")
+            return found
+        }
+        if (have != null) store.update { it.copy(comicMaps = it.comicMaps + (s.key to have.copy(at = now))) }
+        else store.update { it.copy(comicMissing = it.comicMissing + (s.key to now)) }
+    }
+    if (have != null) return have
+    val guess = io.github.prithirajn.readync.source.ComicCollections.estimate(s.title, furthest, io.github.prithirajn.readync.source.ComicCollections.TYPICAL_PER_VOLUME, now)
+    store.update { it.copy(comicMaps = it.comicMaps + (s.key to guess)) }
+    return guess
+}
+
+/** Another lookup fits in this sync: few enough so far, and the manga step hasn't run long. The rest wait for the next sync. */
+internal fun SyncEngine.mayLookUp() = mangaLookups < MANGA_LOOKUPS_PER_RUN && System.currentTimeMillis() < mangaDeadline
+
+/** A comic series' id in its books' names: AniList's id when known, else one from its Mihon key. */
+internal fun SyncEngine.comicId(s: io.github.prithirajn.readync.source.MihonBackup.Series): String =
+    s.anilistId?.let { "al$it" } ?: "m" + java.lang.Long.toString(s.key.hashCode().toLong() and 0xffffffffL, 36)
+
+internal fun SyncEngine.sendChapterTrackers(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    runCatching { sendMangaUpdates(s) }
+    runCatching { sendAniList(s) }
+    runCatching { sendMal(s) }
+}
+
+/** Each volume (or issue) as a book here: new ones added, ones further along moved ahead. Returns how many moved. */
+internal fun SyncEngine.applyMangaBooks(
+    s: io.github.prithirajn.readync.source.MihonBackup.Series,
+    progress: List<MangaVolumes.Progress>,
+    docsToQueue: MutableSet<String>,
+    comic: Boolean,
+    docOf: (MangaVolumes.Progress) -> String,
+    titleOf: (MangaVolumes.Progress) -> String,
+    /** A volume not out yet: kept here, not sent to trackers until it is. */
+    held: Boolean = false,
+    /** The chapters or issues in a volume, for its start and finish days from your log. */
+    numbersOf: (MangaVolumes.Progress) -> List<Double> = { listOfNotNull(it.lastChapter) },
+): Int {
+    val now = System.currentTimeMillis() / 1000
+    var moved = 0
+    store.update { st ->
+        val books = st.books.toMutableMap()
+        val links = st.links.toMutableMap()
+        val removed = HashMap(st.removedBooks)
+        for (v in progress) {
+            val doc = docOf(v)
+            val title = titleOf(v)
+            // Its days: started when its first issue was, finished when its last one was.
+            val nums = numbersOf(v)
+            val days = nums.mapNotNull { s.issueDates[it] }
+            val startDay = days.mapNotNull { it.first ?: it.second }.minOrNull()
+            val finishDay = if (v.finished) (nums.lastOrNull()?.let { s.issueDates[it]?.second } ?: days.mapNotNull { it.second }.maxOrNull()) else null
+            val place = placeIn(s, v, comic || ComicIssues.isComic(s))
+            val existing = books[doc] ?: books.values.firstOrNull { doc in it.aliases }
+                ?: books.values.firstOrNull { b ->
+                    !b.held && b.title != null && (
+                        if (comic) b.title.trim().equals(title, true)
+                        else Matcher.sameBook(title, s.author, b.title, b.author) && Matcher.volume(b.title) == v.volume
+                        )
+                }
+            val recent = v.lastReadAt != null && v.lastReadAt >= now - MANGA_ACTIVE_DAYS * DAY
+            if (existing == null && v.finished && !recent) continue // long-finished volumes aren't brought in
+            // Removed from the library: stays removed unless you've read further in it since.
+            val remPct = if (existing == null) removed[doc] else null
+            if (remPct != null) {
+                if (v.percent <= remPct + 0.001) continue
+                removed.remove(doc)
+            }
+            val status = if (v.finished) ReadStatus.FINISHED else ReadStatus.READING
+            if (existing == null) {
+                books[doc] = Book(
+                    document = doc, title = title, author = s.author, percentage = v.percent, status = status,
+                    timestamp = maxOf(now, v.lastReadAt ?: now), coverUrl = s.coverUrl, origin = s.origin,
+                    startedAt = startDay,
+                    finishedAt = if (v.finished) (finishDay ?: v.lastReadAt ?: now) else null,
+                    place = if (held) place?.let { "$it \u00B7 volume not out yet" } else place, held = held,
+                )
+                if (!held) {
+                    // New books start paused unless "Auto-sync new books" is on: you turn each on yourself.
+                    if (st.settings.autoEnableNewBooks) docsToQueue += doc
+                    else for (tr in Trackers.all) {
+                        val key = Link.key(tr.id, doc)
+                        if (links[key] == null) links[key] = Link(tr.id, doc, null, source = LinkSource.NONE, note = "Not synced")
+                    }
+                }
+                moved++
+                continue
+            }
+            if (existing.held && existing.document == doc && existing.origin in MANGA_ORIGINS) {
+                if (held) {
+                    // Still to come: follows the estimate as it is (it may shift when the volume's out).
+                    books[doc] = existing.copy(percentage = v.percent, place = place?.let { "$it \u00B7 volume not out yet" }, timestamp = maxOf(existing.timestamp, v.lastReadAt ?: existing.timestamp))
+                    continue
+                }
+                // The volume is out now: sent to your trackers from here on.
+                books[doc] = existing.copy(held = false, percentage = v.percent, status = if (v.finished) ReadStatus.FINISHED else ReadStatus.READING,
+                    place = place, timestamp = maxOf(now, existing.timestamp + 1), startedAt = existing.startedAt ?: startDay,
+                    finishedAt = if (v.finished) (finishDay ?: v.lastReadAt ?: now) else null)
+                docsToQueue += doc
+                moved++
+                continue
+            }
+            val ahead = v.percent > existing.percentage + 0.005 || (v.finished && existing.status != ReadStatus.FINISHED)
+            var b = existing
+            if (existing.document != doc && doc !in b.aliases) b = b.copy(aliases = b.aliases + doc)
+            if (ahead || (b.place == null && place != null)) b = b.copy(place = place, coverUrl = b.coverUrl ?: s.coverUrl)
+            if (ahead) {
+                val pct = maxOf(existing.percentage, v.percent)
+                val pages = b.pageCount
+                b = b.copy(
+                    percentage = pct,
+                    status = if (existing.status == ReadStatus.FINISHED || v.finished) ReadStatus.FINISHED else ReadStatus.READING,
+                    timestamp = maxOf(now, existing.timestamp + 1),
+                    pagesRead = if (pages != null && pages > 0) Math.round(pct * pages).toInt().coerceIn(0, pages) else b.pagesRead,
+                    finishedAt = b.finishedAt ?: if (v.finished) (v.lastReadAt ?: now) else null,
+                )
+                docsToQueue += b.document
+                moved++
+            }
+            // The days you gave: the volume's start (its first issue's) and finish (its last issue's).
+            val newStart = startDay?.takeIf { b.startedAt == null || it < b.startedAt }
+            val newFinish = finishDay?.takeIf { b.status == ReadStatus.FINISHED && it != b.finishedAt }
+            if (newStart != null || newFinish != null) {
+                b = b.copy(startedAt = newStart ?: b.startedAt, finishedAt = newFinish ?: b.finishedAt)
+                docsToQueue += b.document
+            }
+            books[b.document] = b
+        }
+        st.copy(books = books, links = links, removedBooks = removed)
+    }
+    return moved
+}
+
+/**
+ * A series' volumes (number -> its chapters or issues), looked up the way a sync would, for
+ * filling in the issues before the one you log. [key] is the series' key here.
+ */
+internal fun SyncEngine.volumesFor(key: String, title: String, comic: Boolean, upTo: Double): List<Pair<String, List<Double>>> {
+    mangaDeadline = System.currentTimeMillis() + MANGA_BUDGET_MS
+    mangaLookups = 0
+    val now = System.currentTimeMillis() / 1000
+    val src = key.substringBefore(':').toLongOrNull() ?: -3L
+    val probe = io.github.prithirajn.readync.source.MihonBackup.Series(
+        src, key.substringAfter(':'), title, null, null, true,
+        listOf(io.github.prithirajn.readync.source.MihonBackup.Chapter("probe", if (comic) "#${ComicIssues.label(upTo)}" else "Chapter ${ComicIssues.label(upTo)}", upTo, false, 0, null, opened = true)),
+        emptyList(), origin = "logged", comic = comic,
+    )
+    if (comic) return comicMap(probe, now, true) { mangaLookups++ }?.volumes?.map { it.number to it.issues }.orEmpty()
+    val snap = store.snapshot
+    val estId = "x" + java.lang.Long.toString(key.hashCode().toLong() and 0xffffffffL, 36)
+    val m = snap.comicCustom[key]?.let { MangaVolumes.fromCustom(estId, title, it, upTo) }
+        ?: snap.mangaMaps[key]?.takeIf { !it.estimated && (it.lastChapter ?: 0.0) >= upTo }
+        ?: io.github.prithirajn.readync.source.MangaDex.find(title)?.let { (id, t) -> io.github.prithirajn.readync.source.MangaDex.volumes(id, t) }
+            ?.also { found -> store.update { st -> st.copy(mangaMaps = st.mangaMaps + (key to found)) } }
+        ?: MangaVolumes.estimate(estId, title, upTo, MangaVolumes.TYPICAL_PER_VOLUME, now)
+    return m.volumes.map { v -> v.number to v.chapters.map { it.number } }
+}
+
+/** A series' chapters or issues read, and the one you're in. */
+internal fun SyncEngine.seriesReadOf(s: io.github.prithirajn.readync.source.MihonBackup.Series): io.github.prithirajn.readync.data.SeriesRead {
+    val comic = ComicIssues.isComic(s)
+    fun num(c: io.github.prithirajn.readync.source.MihonBackup.Chapter) = (if (comic) ComicIssues.issueNumber(c.name) else null) ?: c.number
+    val read = s.chapters.filter { it.read }.mapNotNull { num(it) }.toSet()
+    val cur = s.chapters.filter { !it.read && it.started }.mapNotNull { c -> num(c)?.takeIf { it !in read }?.let { it to c.lastPage + 1 } }.maxByOrNull { it.first }
+    return io.github.prithirajn.readync.data.SeriesRead(io.github.prithirajn.readync.data.SeriesRead.ranges(read), cur?.first, cur?.second ?: 0)
+}
+
+/** Where you are in a volume: "Issue #50, page 12", "Chapter 44 read", or "Finished". */
+internal fun SyncEngine.placeIn(s: io.github.prithirajn.readync.source.MihonBackup.Series, v: MangaVolumes.Progress, comic: Boolean): String? {
+    if (v.finished) return "Finished"
+    val n = v.lastChapter ?: return null
+    val word = if (comic) "Issue #" else "Chapter "
+    val chs = s.chapters.filter { c -> ((if (comic) ComicIssues.issueNumber(c.name) else null) ?: c.number)?.let { kotlin.math.abs(it - n) < 1e-6 } == true }
+    val label = word + ComicIssues.label(n)
+    return when {
+        chs.any { it.read } -> "$label read"
+        chs.any { it.started } -> "$label, page ${chs.maxOf { it.lastPage } + 1}"
+        else -> label
+    }
+}
+
+/** The highest chapter you've read, to MangaUpdates (Reading list; never back). */
+internal fun SyncEngine.sendMangaUpdates(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    val mu = store.snapshot.mangaUpdates ?: return
+    if (!mu.enabled) return
+    val chapter = s.chapters.filter { it.read }.mapNotNull { it.number }.maxOrNull()?.toInt() ?: return
+    if ((store.snapshot.muSent[s.key] ?: 0) >= chapter) return
+    try {
+        val id = store.snapshot.muSeries[s.key] ?: s.mangaUpdatesId ?: run {
+            val missKey = "mu|" + s.key
+            val missed = store.snapshot.mangaMissing[missKey]?.let { System.currentTimeMillis() / 1000 - it < MANGA_RETRY_DAYS * DAY } == true
+            if (missed || !mayLookUp()) return
+            mangaLookups++
+            io.github.prithirajn.readync.source.MangaUpdates.find(s.title).also { found ->
+                if (found == null) store.update { it.copy(mangaMissing = it.mangaMissing + (missKey to System.currentTimeMillis() / 1000)) }
+            }
+        }
+        if (id == null) { store.log("mangaupdates", "\u201C${s.title}\u201D isn't on MangaUpdates under that title"); return }
+        io.github.prithirajn.readync.source.MangaUpdates.setChapter(mu.token, id, chapter)
+        store.update { it.copy(muSeries = it.muSeries + (s.key to id), muSent = it.muSent + (s.key to chapter), mangaUpdatesOkAt = System.currentTimeMillis(), mangaUpdatesError = null) }
+        store.log("mangaupdates", "\u201C${s.title}\u201D: chapter $chapter")
+    } catch (e: AuthException) {
+        store.update { it.copy(mangaUpdatesError = "MangaUpdates signed you out; sign in again.") }
+        throw e
+    }
+}
+
+/**
+ * Chapters read in Mihon on this phone, to AniList (never back). A series that came from your
+ * AniList list is already there, and one AniList is already past isn't sent.
+ */
+internal fun SyncEngine.sendAniList(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    val al = store.snapshot.anilist ?: return
+    if (!al.send || s.origin == "anilist") return
+    val chapter = s.chapters.filter { it.read && !it.url.startsWith("al:") }.mapNotNull { it.number }.maxOrNull()?.toInt() ?: return
+    if (s.comic == true) return // AniList doesn't list Western comics
+    val known = s.tracking.firstOrNull { it.trackerId == io.github.prithirajn.readync.source.MihonBackup.ANILIST }?.lastChapter?.toInt() ?: 0
+    if (maxOf(store.snapshot.alSent[s.key] ?: 0, known) >= chapter) return
+    try {
+        val id = store.snapshot.alSeries[s.key] ?: s.anilistId ?: run {
+            val missKey = "al|" + s.key
+            val missed = store.snapshot.mangaMissing[missKey]?.let { System.currentTimeMillis() / 1000 - it < MANGA_RETRY_DAYS * DAY } == true
+            if (missed || !mayLookUp()) return
+            mangaLookups++
+            io.github.prithirajn.readync.source.AniList.find(s.title, s.malId).also { found ->
+                if (found == null) store.update { it.copy(mangaMissing = it.mangaMissing + (missKey to System.currentTimeMillis() / 1000)) }
+            }
+        }
+        if (id == null) { store.log("anilist", "\u201C${s.title}\u201D isn't on AniList under that title"); return }
+        io.github.prithirajn.readync.source.AniList.setProgress(al.token, id, chapter)
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(alSeries = it.alSeries + (s.key to id), alSent = it.alSent + (s.key to chapter), anilistOkAt = System.currentTimeMillis(), anilistError = null)) }
+        store.log("anilist", "\u201C${s.title}\u201D: chapter $chapter")
+    } catch (e: AuthException) {
+        store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = "AniList signed you out; sign in again.")) }
+        throw e
+    }
+}

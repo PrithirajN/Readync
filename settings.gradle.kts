@@ -16,3 +16,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "Readync"
 include(":app")
+
+// Readync Room (pro): the reading sim as its own app, an extension with no icon. Private code only.
+if (file("app/src/private/room-app").exists()) {
+    include(":room")
+    project(":room").projectDir = file("app/src/private/room-app")
+}

@@ -141,22 +141,16 @@ internal fun SffArticleReaderSheet(
     // scrolls with one finger. Done or the back button closes it.
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { finishAndClose() },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = FullScreen,
     ) {
-        // The dialog's window exactly the screen: left to wrap its content, it came out taller than
-        // the screen and the bar along the bottom (save, 👍 👎, AI, share) sat just below it, out of sight.
-        val dialogView = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.SideEffect {
-            (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.let { w ->
-                w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
-            }
-        }
+        // The dialog's window exactly the screen, and the page kept clear of what lies past its edges:
+        // some phones (the OnePlus 12) start a full-screen dialog below the status bar at the
+        // display's full height, so its bottom ran off the screen (3 Dec). See FullScreen.kt.
         Column(
             Modifier
                 .fillMaxSize()
                 .background(c.page)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .fullScreenSafe()
         ) {
             // 1. The top bar: close, the outlet and how long it takes, text size, and the web page.
             Row(
@@ -198,7 +192,13 @@ internal fun SffArticleReaderSheet(
                             Modifier.clip(CpShapes.pill).background(if (on) c.text else c.divider)
                                 .bouncyClickable(CpShapes.pill, pressedScale = 0.94f, onClickLabel = p.source) { perspectiveIndex = idx; liveWebViewMode = false }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) { Text(p.source.substringBefore(" ·"), style = CpType.small, color = if (on) c.page else c.textMid, maxLines = 1) }
+                        ) {
+                            // The same outlet often has several pieces here: named by their headline then, not three alike chips.
+                            val outlet = p.source.substringBefore(" ·")
+                            val twice = cluster.perspectives.count { it.source.substringBefore(" ·") == outlet } > 1
+                            val label = if (twice) p.title.take(28).let { if (p.title.length > 28) it.trimEnd() + "…" else it } else outlet
+                            Text(label, style = CpType.small, color = if (on) c.page else c.textMid, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -231,7 +231,8 @@ internal fun SffArticleReaderSheet(
                     borderHex = c.hairline.hex(),
                     aiBulletsFromModel = bulletsFromLlm,
                     fontScale = fontScale,
-                    tags = cluster.canonicalTags,
+                    // The topic tags only (not "Trending Across 5 Sources" and the like), a few at most.
+                    tags = cluster.canonicalTags.filterNot { it.startsWith("Trending") || it.startsWith("Most ") }.take(4),
                     others = cluster.perspectives.mapIndexedNotNull { idx, p ->
                         if (idx == perspectiveIndex) null else SffArticleReader.Others(idx, p.source, p.title, p.summary)
                     },
@@ -289,8 +290,8 @@ internal fun SffArticleReaderSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BarKey(io.github.prithirajn.readync.R.drawable.lucide_book_plus, if (isSaved) "Saved" else "Save", on = isSaved) { vm.sffSave(currentItem) }
-                        BarKey(null, "👍", label = "More like this") { vm.sffFeedback(cluster, true) }
-                        BarKey(null, "👎", label = "Less like this") { vm.sffFeedback(cluster, false); finishAndClose() }
+                        BarKey(R.drawable.lucide_thumbs_up, null, label = "More like this") { vm.sffFeedback(cluster, true) }
+                        BarKey(R.drawable.lucide_thumbs_down, null, label = "Less like this") { vm.sffFeedback(cluster, false); finishAndClose() }
                         Box {
                             BarKey(io.github.prithirajn.readync.R.drawable.lucide_sparkles, "AI", on = aiMenu) { aiMenu = true }
                             androidx.compose.material3.DropdownMenu(aiMenu, { aiMenu = false }) {
@@ -386,7 +387,7 @@ internal fun SffArticleReaderSheet(
                             text = when {
                                 summarizing -> "Summarizing…"
                                 bullets.isNotEmpty() -> "↻ Refresh 3-Bullet Summary"
-                                else -> "✨ 3-Bullet AI Summary"
+                                else -> "3-bullet summary"
                             },
                             onClick = {
                                 if (!summarizing) {
@@ -402,7 +403,7 @@ internal fun SffArticleReaderSheet(
                             outlined = false,
                         )
                         PillButton(
-                            text = if (rewritingTitle) "Rewriting…" else "✨ De-Clickbait Title",
+                            text = if (rewritingTitle) "Rewriting…" else "Plain headline",
                             onClick = {
                                 if (!rewritingTitle) {
                                     rewritingTitle = true
@@ -423,8 +424,8 @@ internal fun SffArticleReaderSheet(
                         } else {
                             PillButton("+ Want to Read", { vm.shelfSffItem(currentItem) })
                         }
-                        PillButton("👍 More like this", { vm.sffFeedback(cluster, true) })
-                        PillButton("👎 Less", {
+                        PillButton("More like this", { vm.sffFeedback(cluster, true) })
+                        PillButton("Less like this", {
                             vm.sffFeedback(cluster, false)
                             finishAndClose()
                         })
@@ -439,7 +440,7 @@ internal fun SffArticleReaderSheet(
                         CpCard {
                             Column(Modifier.padding(14.dp)) {
                                 Text(
-                                    if (bulletsFromLlm) "✨ Key Takeaways (On-Device AI)" else "✨ Key Takeaways (Artifact Summary)",
+                                    if (bulletsFromLlm) "Key points (on-device AI)" else "Key points",
                                     style = CpType.small,
                                     color = c.accentText,
                                 )
@@ -608,9 +609,10 @@ private fun ArtifactReaderWebView(html: String, baseUrl: String?, background: Co
         }
     }
     AndroidView(
+        onRelease = { Webs.release(it) },
         modifier = modifier,
         factory = { ctx ->
-            WebView(ctx).apply {
+            Webs.make(ctx).apply {
                 webView = this
                 keepGestures(this)
                 setBackgroundColor(background.toArgb())
@@ -621,7 +623,7 @@ private fun ArtifactReaderWebView(html: String, baseUrl: String?, background: Co
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val target = request?.url?.toString() ?: return true
-                        if (request?.isForMainFrame == true && (target.startsWith("http://") || target.startsWith("https://") || target.startsWith("readync://"))) openLink(target)
+                        if (request.isForMainFrame == true && (target.startsWith("http://") || target.startsWith("https://") || target.startsWith("readync://"))) openLink(target)
                         return true
                     }
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -666,11 +668,12 @@ private fun InAppArticleWebView(url: String, modifier: Modifier = Modifier, bloc
         }
     }
     AndroidView(
+        onRelease = { Webs.release(it) },
         modifier = modifier,
         factory = { ctx ->
             // A dark theme for the WebView's own context, which is what tells it to darken pages.
             val themed = if (dark) android.view.ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_NoActionBar) else ctx
-            WebView(themed).apply {
+            Webs.make(themed).apply {
                 webView = this
                 keepGestures(this)
                 setBackgroundColor(pageBg.toArgb())

@@ -6,12 +6,30 @@ import io.github.prithirajn.readync.source.Clipping
 import io.github.prithirajn.readync.sync.Matcher
 import io.github.prithirajn.readync.trackers.RemoteBook
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[\\p{L}\\p{N}]{3,}")
+private val RX_2 = Regex("[^.!?\\n]+(?:[.!?]+[\"'\u201D\u2019)\\]*|]*)?")
+private val RX_3 = Regex("\\s+")
+private val RX_4 = Regex("[\\p{L}']+")
+private val RX_5 = Regex("[\\p{L}\\p{N}]+")
+private val RX_6 = Regex("\\d+(?:\\.\\d+)?")
+private val RX_7 = Regex("\\d{1,3}(?:,\\d{3})+")
+private val RX_8 = Regex("(?m)^\\s*(?:#|No\\.\\s*)?(\\d{1,2})\\s*\\|\\s*([0-9.]+)\\s*\\|\\s*(.+)$")
+private val RX_9 = Regex("(?s)<think>.*?</think>")
+private val RX_10 = Regex("(?s)^.*</think>")
+private val RX_11 = Regex("<(?:end_of_turn|start_of_turn|eos|/s|\\|im_end\\||\\|eot_id\\|)>[^\\n]*")
+private val RX_12 = Regex("^```[a-z]*\\n?|```$", RegexOption.MULTILINE)
+private val RX_13 = Regex("(?i)^\\s*(here is|here's|sure[,!]?|certainly[,!]?)[^\\n]*:\\s*\\n")
+
 /** A language model that runs on the phone: a prompt in, its reply out. Blocking; call off the main thread. */
 interface TextModel {
     fun generate(prompt: String): String
 
     /** What the model makes of a picture (the file at [imagePath]) with [prompt]; null for a model that can't see pictures. */
     fun look(imagePath: String, prompt: String): String? = null
+
+    /** What the model hears in a recording (a WAV file at [audioPath]) with [prompt]; null for a model that can't hear. */
+    fun listen(audioPath: String, prompt: String): String? = null
 
     /** About how much text (characters) one prompt can carry: small models little, Gemma 4 a few pages. */
     val readChars: Int get() = 5000
@@ -71,7 +89,7 @@ object Assistant {
     }
 
     private fun words(s: String): Set<String> =
-        Regex("[\\p{L}\\p{N}]{3,}").findAll(s.lowercase()).map { it.value }.filter { it !in STOP }.toSet()
+        RX_1.findAll(s.lowercase()).map { it.value }.filter { it !in STOP }.toSet()
 
     private val STOP = setOf("the", "and", "for", "with", "book", "novel", "edition", "volume", "series", "from", "that", "this")
 
@@ -179,7 +197,7 @@ object Assistant {
      * A first draft of your review, from your rating, highlights and notes (Markdown, first
      * person, no spoilers beyond what you highlighted). You edit it before anything is sent.
      */
-    fun draftReview(m: TextModel, book: Book, rating: Double?, clips: List<Clipping>): String? {
+    fun draftReview(m: TextModel, book: Book, rating: Double?, clips: List<Clipping>, mine: List<String> = emptyList()): String? {
         val listed = fit(clips.map { c -> "- \"${c.text.trim()}\"" + (c.note?.takeIf { it.isNotBlank() }?.let { " (my note: ${it.trim()})" } ?: "") }, MAX_PROMPT_CHARS - 1500)
         val prompt = buildString {
             appendLine("Write a first draft of my review of \"${book.displayTitle}\"" + (book.author?.let { " by $it" } ?: "") + ".")
@@ -188,12 +206,34 @@ object Assistant {
                 appendLine("Passages I highlighted and my notes:")
                 listed.forEach { appendLine(it) }
             }
+            // Reviews you've written before, so the draft sounds like you (length, tone, how you open).
+            val voice = mine.map { it.trim().take(700) }.filter { it.length >= 60 }.take(3)
+            if (voice.isNotEmpty()) {
+                appendLine()
+                appendLine("Reviews I've written of other books, to match my voice, tone and length (don't reuse their content):")
+                voice.forEach { appendLine("---"); appendLine(it) }
+                appendLine("---")
+            }
             appendLine()
             appendLine("Write 2 short paragraphs in first person, in a natural, personal voice, matching my rating. Base it only on my highlights and notes; don't invent plot details, characters or events. No headings, no star symbols.")
             append("Reply with the review only.")
         }
         val out = clean(runCatching { m.generate(prompt) }.getOrNull() ?: return null)
         return out.takeIf { it.length in 40..4000 }
+    }
+
+    /** The dishes and foods eaten in a book, from its passages that mention food: "Name — a line on it". */
+    fun foods(m: TextModel, book: Book, passages: List<String>): String? {
+        if (passages.isEmpty()) return null
+        val listed = fit(passages.map { "- $it" }, MAX_PROMPT_CHARS - 1200)
+        val prompt = buildString {
+            appendLine("These passages are from \"${book.displayTitle}\". List the dishes, drinks and foods the characters eat, cook or long for in them.")
+            listed.forEach { appendLine(it) }
+            appendLine()
+            appendLine("One per line as \"Name: a short line on how it comes up\" (no plot spoilers beyond the passage). Only foods really in the passages; at most 8. Reply with the list only.")
+        }
+        val out = clean(runCatching { m.generate(prompt) }.getOrNull() ?: return null)
+        return out.takeIf { it.length in 5..3000 }
     }
 
     // ---- 5. A page photo: the passage you meant, cleaned ----
@@ -368,7 +408,7 @@ object Assistant {
 
     /** The sentences of [text], line by line (Markdown marks and line breaks stay where they are). */
     internal fun sentences(text: String): List<Span> =
-        Regex("[^.!?\\n]+(?:[.!?]+[\"'\u201D\u2019)\\]*|]*)?").findAll(text).mapNotNull { mt ->
+        RX_2.findAll(text).mapNotNull { mt ->
             val raw = mt.value
             val lead = raw.length - raw.trimStart().length
             val body = raw.trim()
@@ -451,7 +491,7 @@ object Assistant {
         val reply = clean(runCatching { m.generate(prompt) }.getOrNull() ?: return null).lines().firstOrNull { "|" in it } ?: return null
         val title = reply.substringBefore("|").trim().trim('"', '*', '.', ' ')
         val line = reply.substringAfter("|").trim().trim('"', '*', ' ')
-        val words = title.split(Regex("\\s+")).size
+        val words = title.split(RX_3).size
         if (words !in 2..5 || title.length > 40 || line.length !in 12..160) return null
         return title.replaceFirstChar { it.uppercase() } to line
     }
@@ -512,7 +552,7 @@ object Assistant {
     )
 
     private fun contentWords(text: String, drop: Set<String> = emptySet()) =
-        Regex("[\\p{L}']+").findAll(text.lowercase()).map { it.value.trim('\'').removeSuffix("'s") }
+        RX_4.findAll(text.lowercase()).map { it.value.trim('\'').removeSuffix("'s") }
             .filter { it.length >= 3 && it !in PLAIN && it !in drop }.toSet()
 
     /**
@@ -573,11 +613,11 @@ object Assistant {
             ?.takeIf { it.isNotEmpty() && !it.equals("none", true) && !it.equals("n/a", true) && !it.startsWith("(") }
         val source = (title + " " + (author ?: "")).replace('_', ' ')
         val have = Regex("[\\p{L}\\p{N}]+").findAll(source.lowercase()).map { it.value }.toSet()
-        fun fromSource(v: String?) = v == null || Regex("[\\p{L}\\p{N}]+").findAll(v.lowercase()).all { it.value in have }
+        fun fromSource(v: String?) = v == null || RX_5.findAll(v.lowercase()).all { it.value in have }
         val t = field("TITLE") ?: return null
         val a = field("AUTHOR")
         val sr = field("SERIES")
-        val n = field("NUMBER")?.let { Regex("\\d+(?:\\.\\d+)?").find(it)?.value }
+        val n = field("NUMBER")?.let { RX_6.find(it)?.value }
         if (!fromSource(t) || !fromSource(a) || !fromSource(sr) || (n != null && n !in source)) return null
         if (t.count { it.isLetterOrDigit() } < 2) return null
         val out = CleanTitle(t, a, sr?.takeIf { !it.equals(t, true) }, n)
@@ -675,7 +715,7 @@ object Assistant {
         if (out.length !in 30..1500) return null
         // Every number it uses must be one of the facts (a small model likes to make up totals).
         val allowed = Regex("\\d+(?:\\.\\d+)?").findAll(facts.joinToString(" ")).map { it.value }.toSet() +
-            facts.joinToString(" ").let { f -> Regex("\\d{1,3}(?:,\\d{3})+").findAll(f).map { it.value.replace(",", "") }.toSet() }
+            facts.joinToString(" ").let { f -> RX_7.findAll(f).map { it.value.replace(",", "") }.toSet() }
         val used = Regex("\\d[\\d,]*(?:\\.\\d+)?").findAll(out).map { it.value.trimEnd(',').replace(",", "") }.toList()
         if (used.any { it !in allowed && it.replace(",", "") !in allowed }) return null
         return out
@@ -704,7 +744,7 @@ object Assistant {
             list.forEachIndexed { i, b ->
                 append("${i + 1}. \"${b.displayTitle}\"" + (b.author?.let { " by $it" } ?: ""))
                 if (b.status == ReadStatus.PAUSED) append(" (paused at ${b.percent}%)")
-                b.description?.let { d -> append(": " + d.replace(Regex("\\s+"), " ").take(160)) }
+                b.description?.let { d -> append(": " + d.replace(RX_3, " ").take(160)) }
                 appendLine()
             }
             appendLine()
@@ -1018,7 +1058,7 @@ object Assistant {
             appendLine("Candidates:")
             list.forEachIndexed { i, b ->
                 append("${i + 1}. \"${b.displayTitle}\"" + (b.author?.let { " by $it" } ?: ""))
-                b.description?.let { d -> append(": " + d.replace(Regex("\\s+"), " ").take(140)) }
+                b.description?.let { d -> append(": " + d.replace(RX_3, " ").take(140)) }
                 b.titleTags.takeIf { it.isNotEmpty() }?.let { append(" [${it.joinToString(", ")}]") }
                 appendLine()
             }
@@ -1032,7 +1072,7 @@ object Assistant {
     }
 
     internal fun parseVibeMatches(reply: String, candidates: List<Book>): List<VibeMatch> {
-        return Regex("(?m)^\\s*(?:#|No\\.\\s*)?(\\d{1,2})\\s*\\|\\s*([0-9.]+)\\s*\\|\\s*(.+)$").findAll(reply).mapNotNull { mt ->
+        return RX_8.findAll(reply).mapNotNull { mt ->
             val idx = mt.groupValues[1].toIntOrNull()?.minus(1) ?: return@mapNotNull null
             val book = candidates.getOrNull(idx) ?: return@mapNotNull null
             val score = mt.groupValues[2].toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.8
@@ -1064,10 +1104,10 @@ object Assistant {
     internal fun clean(reply: String): String {
         var t = reply.replace("\r", "")
         // A model's reasoning (Qwen3, DeepSeek), when it shows it, isn't the answer.
-        t = t.replace(Regex("(?s)<think>.*?</think>"), "").replace(Regex("(?s)^.*</think>"), "")
-        t = t.replace(Regex("<(?:end_of_turn|start_of_turn|eos|/s|\\|im_end\\||\\|eot_id\\|)>[^\\n]*"), "")
-        t = t.replace(Regex("^```[a-z]*\\n?|```$", RegexOption.MULTILINE), "")
-        t = t.replace(Regex("(?i)^\\s*(here is|here's|sure[,!]?|certainly[,!]?)[^\\n]*:\\s*\\n"), "")
+        t = t.replace(RX_9, "").replace(RX_10, "")
+        t = t.replace(RX_11, "")
+        t = t.replace(RX_12, "")
+        t = t.replace(RX_13, "")
         return t.trim()
     }
 }

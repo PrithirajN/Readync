@@ -36,6 +36,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""\S+""")
+private val RX_2 = Regex("""\s+""")
+
 /**
  * A passage as a short video for Reels, Stories or Threads. How it moves (typed out, word by word,
  * line by line, swept with a highlighter, a few words at a time, or a slow fade), where it sits (on
@@ -166,10 +170,10 @@ object QuoteVideo {
         private val qp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; color = ink }
         private val start = when (s.layout) { Layout.CARD -> 64f; Layout.OPEN -> 74f; Layout.SUBTITLE -> 58f } * s.face.scale
         private val ql: StaticLayout = Ink.fit(words, qp, textBox.width().toInt(), (textBox.height() - (nl?.height ?: 0) - 40f).toInt().coerceAtLeast(200), start, 30f, if (s.face == Face.HAND) 1.15f else 1.34f)
-        private val wordSpans: List<IntRange> = Regex("""\S+""").findAll(ql.text).map { it.range }.toList()
+        private val wordSpans: List<IntRange> = RX_1.findAll(ql.text).map { it.range }.toList()
         private val chunks: List<String> = run {
             val out = ArrayList<String>(); var cur = StringBuilder()
-            for (wd in words.split(Regex("""\s+""")).filter { it.isNotBlank() }) {
+            for (wd in words.split(RX_2).filter { it.isNotBlank() }) {
                 if (cur.isNotEmpty() && (cur.length + wd.length > 16 || cur.count { it == ' ' } >= 2)) { out += cur.toString(); cur = StringBuilder() }
                 if (cur.isNotEmpty()) cur.append(' ')
                 cur.append(wd)

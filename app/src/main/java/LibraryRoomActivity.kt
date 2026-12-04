@@ -30,6 +30,18 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[a-z0-9_]+")
+private val RX_2 = Regex("\\s+")
+private val RX_3 = Regex("(?is)<(script|style)[^>]*>.*?</\\1>")
+private val RX_4 = Regex("(?i)<h[1-6][^>]*>")
+private val RX_5 = Regex("(?i)</h[1-6]>")
+private val RX_6 = Regex("(?i)<br\\s*/?>")
+private val RX_7 = Regex("(?i)</?(p|div|li|blockquote|section|tr)[^>]*>")
+private val RX_8 = Regex("<[^>]+>")
+private val RX_9 = Regex("&#(\\d+);")
+private val RX_10 = Regex("(?i)\\bvol(?:ume)?\\.?\\s*(\\d+)")
+
 /**
  * The reading room: your library as a room you can walk round, in 3D (assets/library, three.js
  * in a WebView, all on the phone). The page asks this activity for your books, and covers and
@@ -123,13 +135,28 @@ open class LibraryRoomActivity : Activity() {
         web.loadUrl("https://$HOST/assets/$page/index.html")
     }
 
-    @Deprecated("Activity's Back; the room handles it first (puts a book back, stops the tour)")
-    override fun onBackPressed() {
+    /** Back: the room handles it first (puts a book back, stops the tour), else the room closes. */
+    private fun roomBack() {
         if (!pageReady) { finish(); return }
         web.evaluateJavascript("(window.__back && window.__back()) ? 'y' : 'n'") { r ->
             if (r?.contains("y") != true) finish()
         }
     }
+
+    // Android 13 and later (and always from Android 16): Back arrives here, gesture or button.
+    private val backCallback: Any? by lazy {
+        if (Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { roomBack() } else null
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback as android.window.OnBackInvokedCallback,
+        )
+    }
+
+    @Deprecated("Back before Android 13")
+    override fun onBackPressed() = roomBack()
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
         if (!pageReady) true else super.dispatchTouchEvent(ev)
@@ -147,6 +174,7 @@ open class LibraryRoomActivity : Activity() {
     override fun onResume() { super.onResume(); web.onResume() }
     override fun onPause() { web.onPause(); super.onPause() }
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback as android.window.OnBackInvokedCallback) }
         web.removeJavascriptInterface("ReadyncLibrary")
         web.destroy()
         super.onDestroy()
@@ -194,7 +222,7 @@ open class LibraryRoomActivity : Activity() {
     /** A font from the app's own res/font (the same files the app is set in), by file name. */
     private fun font(file: String): WebResourceResponse? {
         val name = file.substringBeforeLast('.')
-        if (!Regex("[a-z0-9_]+").matches(name)) return notFound()
+        if (!RX_1.matches(name)) return notFound()
         @SuppressLint("DiscouragedApi")
         val id = resources.getIdentifier(name, "font", packageName)
         if (id == 0) return notFound()
@@ -360,7 +388,7 @@ open class LibraryRoomActivity : Activity() {
                 val doc = owner[c.document] ?: c.document
                 val b = s.books[doc] ?: return@forEach
                 arr.put(JSONObject().put("id", doc).put("title", b.displayTitle).put("author", b.author ?: JSONObject.NULL)
-                    .put("text", c.text.trim().replace(Regex("\\s+"), " ").take(1200)).put("note", c.note ?: JSONObject.NULL)
+                    .put("text", c.text.trim().replace(RX_2, " ").take(1200)).put("note", c.note ?: JSONObject.NULL)
                     .put("at", c.createdAt).put("chapter", c.chapter ?: JSONObject.NULL))
             }
         return arr
@@ -370,17 +398,17 @@ open class LibraryRoomActivity : Activity() {
     private fun paragraphs(html: String): List<String> {
         val body = html.substringAfter("<body", html).substringAfter('>')
         val marked = body
-            .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")
-            .replace(Regex("(?i)<h[1-6][^>]*>"), "\n\u0001")
-            .replace(Regex("(?i)</h[1-6]>"), "\n")
-            .replace(Regex("(?i)<br\\s*/?>"), "\n")
-            .replace(Regex("(?i)</?(p|div|li|blockquote|section|tr)[^>]*>"), "\n")
-            .replace(Regex("<[^>]+>"), "")
+            .replace(RX_3, " ")
+            .replace(RX_4, "\n\u0001")
+            .replace(RX_5, "\n")
+            .replace(RX_6, "\n")
+            .replace(RX_7, "\n")
+            .replace(RX_8, "")
         fun unescape(t: String) = t.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
             .replace("&#8217;", "\u2019").replace("&#8220;", "\u201C").replace("&#8221;", "\u201D").replace("&#8212;", "\u2014")
-            .replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: "" }
+            .replace(RX_9) { m -> m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: "" }
             .replace("&amp;", "&")
-        return marked.split('\n').map { unescape(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() && it != "\u0001" }
+        return marked.split('\n').map { unescape(it).replace(RX_2, " ").trim() }.filter { it.isNotEmpty() && it != "\u0001" }
             .map { if (it.startsWith("\u0001")) "# " + it.drop(1).trim() else it }
     }
 
@@ -445,9 +473,9 @@ open class LibraryRoomActivity : Activity() {
         val copies = io.github.prithirajn.readync.source.BookCopies.load(applicationContext)
         for (b in s.books.values) {
             val mine = (listOf(b.document) + b.aliases).flatMap { clips[it].orEmpty() }.distinctBy { it.text.trim().take(80) }
-            val quote = mine.map { it.text.trim().replace(Regex("\\s+"), " ") }.filter { it.length in 40..240 }.maxByOrNull { it.length.coerceAtMost(160) }
+            val quote = mine.map { it.text.trim().replace(RX_2, " ") }.filter { it.length in 40..240 }.maxByOrNull { it.length.coerceAtMost(160) }
             val volume = Regex(":v(\\d+)").find(b.document)?.groupValues?.get(1)?.toIntOrNull()
-                ?: Regex("(?i)\\bvol(?:ume)?\\.?\\s*(\\d+)").find(b.displayTitle)?.groupValues?.get(1)?.toIntOrNull()
+                ?: RX_10.find(b.displayTitle)?.groupValues?.get(1)?.toIntOrNull()
             val series = if (b.isMangaOrComic) b.document.substringAfter(':').substringBefore(":v") else null
             arr.put(JSONObject().apply {
                 put("id", b.document)
@@ -492,7 +520,7 @@ open class LibraryRoomActivity : Activity() {
         if (pool.isNotEmpty()) {
             val pick = pool[(java.time.LocalDate.now().toEpochDay() % pool.size).toInt()]
             val owner = s.books.values.firstOrNull { it.document == pick.document || pick.document in it.aliases }
-            if (owner != null) out.put("quote", JSONObject().put("id", owner.document).put("text", pick.text.trim().replace(Regex("\\s+"), " "))
+            if (owner != null) out.put("quote", JSONObject().put("id", owner.document).put("text", pick.text.trim().replace(RX_2, " "))
                 .put("title", owner.displayTitle).put("author", owner.author ?: JSONObject.NULL))
         }
         // New releases and deals, for the next-up table and the bookshop. Their covers come through /extcover/<n>.

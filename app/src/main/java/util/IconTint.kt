@@ -22,7 +22,8 @@ object IconTint {
         Tint("slate", 0xFF4E5A63.toInt(), null),
     )
 
-    const val DEFAULT = "green"
+    /** The usual icon (the riso R on plum; the shared edition has the same with a longer ribbon): not one of the book colours, so a green cover still gets green (5 Dec). */
+    const val DEFAULT = "riso"
 
     /** The icon colour nearest [seed] (a cover's colour): by hue, or slate for greys. */
     fun nearest(seed: Int?): String {

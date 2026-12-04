@@ -3,6 +3,10 @@ package io.github.prithirajn.readync.sync
 import io.github.prithirajn.readync.net.Http
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[\"“”«»]")
+private val RX_2 = Regex("\\s+")
+
 /**
  * Which book some highlights are from, guessed by searching Google Books for their exact words
  * (it searches inside books, not just their titles). A few short phrases from different highlights
@@ -30,7 +34,7 @@ object BookGuess {
      * and last words are where it's most often cut differently), without quote marks.
      */
     internal fun phrase(text: String, words: Int = 8): String? {
-        val w = text.replace(Regex("[\"“”«»]"), " ").replace('’', '\'').replace('‘', '\'').split(Regex("\\s+"))
+        val w = text.replace(RX_1, " ").replace('’', '\'').replace('‘', '\'').split(RX_2)
             .map { it.trim(',', ';', ':', '.', '!', '?', '(', ')', '—', '–', '-', '…') }.filter { it.isNotEmpty() }
         if (w.size < 5) return null
         val n = minOf(words, w.size)

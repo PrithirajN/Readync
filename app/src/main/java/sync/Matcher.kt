@@ -3,6 +3,11 @@ package io.github.prithirajn.readync.sync
 import io.github.prithirajn.readync.trackers.RemoteBook
 import java.text.Normalizer
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[^\\p{L}]+")
+private val RX_2 = Regex("\\s+")
+private val RX_3 = Regex("""\([^()]*,\s*#\s*\d+(?:\.\d+)?\)""")
+
 /**
  * Title/author matching, ported from crosspoint-sync's src/connectors/matching.ts so a book
  * matches here the same way it does on the server.
@@ -147,7 +152,7 @@ object Matcher {
 
     /** Words that point to a language: (English ones, other European ones). */
     private fun languageWords(title: String): Pair<Int, Int> {
-        val words = title.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+        val words = title.lowercase().split(RX_1).filter { it.isNotEmpty() }
         return words.count { it in englishWords } to words.count { it in otherWords && it !in englishWords }
     }
 
@@ -199,7 +204,7 @@ object Matcher {
         if (parts.size != 2) return t.ifEmpty { null }
         val last = parts[0].trim()
         val first = parts[1].trim()
-        fun words(x: String) = x.split(Regex("\\s+")).filter { it.isNotEmpty() }.size
+        fun words(x: String) = x.split(RX_2).filter { it.isNotEmpty() }.size
         if (last.isEmpty() || first.isEmpty() || words(last) > 3 || words(first) > 3) return t
         if (first.trimEnd('.').lowercase() in setOf("jr", "sr", "ii", "iii", "iv", "phd", "md")) return t
         return "$first $last"
@@ -236,7 +241,7 @@ object Matcher {
      */
     fun isSingleIssue(title: String, pages: Int? = null): Boolean {
         // "(Dungeon Crawler Carl, #4)" is a novel's place in its series, not an issue.
-        val t = title.replace(Regex("""\([^()]*,\s*#\s*\d+(?:\.\d+)?\)"""), "")
+        val t = title.replace(RX_3, "")
         return (issueMark.containsMatchIn(t) && !volumeWord.containsMatchIn(t)) || (pages != null && pages in 1..60)
     }
 

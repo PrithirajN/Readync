@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.data.bookLike
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -71,6 +72,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[\\s,.]+")
+
 /** One server's part in a search: still looking, how many it found, or what went wrong. */
 private data class SearchState(val running: Boolean = true, val found: Int = 0, val error: String? = null)
 
@@ -81,7 +85,7 @@ private data class Hit(val key: String, val entry: Opds.Entry, val places: List<
 
 private fun keyOf(e: Opds.Entry): String =
     Matcher.baseTitle(e.title).lowercase().filter { it.isLetterOrDigit() } + "|" +
-        (e.authors.firstOrNull()?.lowercase()?.split(Regex("[\\s,.]+"))?.filter { it.length > 1 }?.sorted()?.joinToString("") ?: "")
+        (e.authors.firstOrNull()?.lowercase()?.split(RX_1)?.filter { it.length > 1 }?.sorted()?.joinToString("") ?: "")
 
 /** How well a book answers the words: the title first, then the author, then how many servers have it. */
 private fun score(h: Hit, q: String): Double {
@@ -230,6 +234,9 @@ fun CatalogsScreen(
 
         if (mode == "Deals") {
             item(key = "deals") { DealsList(vm, state) }
+        } else if (mode == "Nearby") {
+            // Bookshops, libraries and books set around you, or a city you're going to.
+            item(key = "nearby") { NearbyView(vm, state) }
         } else if (mode == "Posts") {
             // Books in a TikTok, Instagram or YouTube post.
             item(key = "posts") { PostBooksView(vm, state) }
@@ -362,7 +369,7 @@ private fun NoServers(onAdd: () -> Unit, onPaste: () -> Unit, onSuggest: (String
                 VSpace(14)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigButton("Add a server", onAdd, Modifier.weight(1f))
-                    BigButton("Paste a list", onPaste, Modifier.weight(1f), filled = false)
+                    BigButton("Paste addresses", onPaste, Modifier.weight(1f), filled = false)
                 }
                 VSpace(10)
                 Text("Or try a public one", style = CpType.small, color = c.quiet)
@@ -499,7 +506,7 @@ private fun HitSheet(vm: AppViewModel, state: Snapshot, h: Hit, onClose: () -> U
     val cancel = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var said by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
-    val inLibrary = remember(state.books) { state.books.values.firstOrNull { Matcher.sameBook(e.title, e.authors.firstOrNull(), it.title ?: "", it.author) } }
+    val inLibrary = remember(state.books) { state.bookLike(e.title, e.authors.firstOrNull()) }
     PlainSheet(e.title, onClose) {
         e.authors.takeIf { it.isNotEmpty() }?.let { Quiet(it.joinToString(", ")) }
         VSpace(14)
@@ -707,7 +714,7 @@ private fun ServerSheet(server: Opds.Server?, onClose: () -> Unit) {
     var password by remember { mutableStateOf(server?.password.orEmpty()) }
     var checking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    PlainSheet(if (isNew) "Add a server" else "Edit ${server?.name}", onClose) {
+    PlainSheet(if (isNew) "Add a server" else "Edit ${server.name}", onClose) {
         Quiet("The catalog's OPDS address. A username and password only if the server asks for one; they stay on this phone and go only to this server.")
         VSpace(14)
         CpTextField(url, { url = it.trim() }, "OPDS address", placeholder = "https://books.example.com/opds", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)

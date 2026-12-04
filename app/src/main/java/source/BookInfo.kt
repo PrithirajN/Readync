@@ -12,6 +12,20 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[^\\p{L}]")
+private val RX_2 = Regex("\\s*,\\s*(?=[A-Z])|\\s+&\\s+|\\s+and\\s+")
+private val RX_3 = Regex("^(.+?)[,\\s]+(?:Book|Vol\\.?|Volume|#|No\\.?)\\s*(\\d+(?:\\.\\d+)?)$", RegexOption.IGNORE_CASE)
+private val RX_4 = Regex("\\s*(?:;|&| and )\\s*")
+private val RX_5 = Regex("(?:#|no\\.?|book|vol\\.?)\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+private val RX_6 = Regex("^(\\d{4})-(\\d{2})(?:-(\\d{2}))?")
+private val RX_7 = Regex("(?i)paper|soft")
+private val RX_8 = Regex("(?i)hard|cloth")
+private val RX_9 = Regex("(?i)e-?book|kindle|epub|digital")
+private val RX_10 = Regex("(?i)audio")
+private val RX_11 = Regex("(?i)<br\\s*/?>|</p>")
+private val RX_12 = Regex("<[^>]+>")
+
 /** Everything public about a book, for adding it to a tracker that doesn't have it. */
 data class BookDetails(
     val title: String,
@@ -190,7 +204,7 @@ object BookInfo {
             isbn, google0, ol0, lead,
         )
         return base.copy(
-            authors = (seekquel?.authors.orEmpty() + base.authors).distinctBy { n -> n.lowercase().replace(Regex("[^\\p{L}]"), "").ifEmpty { n } },
+            authors = (seekquel?.authors.orEmpty() + base.authors).distinctBy { n -> n.lowercase().replace(RX_1, "").ifEmpty { n } },
             altTitle = kalpa?.altTitle ?: base.altTitle,
             source = if (seekquel != null) "Seekquel" else if (kalpa != null) "KalpaDB" else null,
         )
@@ -205,11 +219,11 @@ object BookInfo {
             ?: google?.isbn13 ?: ol?.isbn13
         val isbn10 = isbn?.takeIf { it.length == 10 } ?: google?.isbn10 ?: ol?.isbn10
         val authors = (listOfNotNull(book.author) + (google?.authors ?: emptyList()) + (ol?.authors ?: emptyList()))
-            .flatMap { it.split(Regex("\\s*,\\s*(?=[A-Z])|\\s+&\\s+|\\s+and\\s+")) }
+            .flatMap { it.split(RX_2) }
             .map { it.trim() }.filter { it.isNotEmpty() }
-            .distinctBy { n -> n.lowercase().replace(Regex("[^\\p{L}]"), "").ifEmpty { n } }
+            .distinctBy { n -> n.lowercase().replace(RX_1, "").ifEmpty { n } }
         // "…: Dungeon Crawler Carl Book 4" is the series, not a subtitle.
-        val seriesFromTitle = subtitleFromTitle?.let { Regex("^(.+?)[,\\s]+(?:Book|Vol\\.?|Volume|#|No\\.?)\\s*(\\d+(?:\\.\\d+)?)$", RegexOption.IGNORE_CASE).find(it) }
+        val seriesFromTitle = subtitleFromTitle?.let { RX_3.find(it) }
         return BookDetails(
             title = mainTitle,
             subtitle = (if (seriesFromTitle != null) null else subtitleFromTitle) ?: google?.subtitle ?: ol?.subtitle,
@@ -275,7 +289,7 @@ object BookInfo {
     /** "Writer, A:" -> "A Writer"; "Bennett, Robert Jackson" -> "Robert Jackson Bennett". */
     fun cleanAuthor(author: String): String {
         val t = author.trim().removeSuffix(":").trim()
-        val first = t.split(Regex("\\s*(?:;|&| and )\\s*")).first().trim()
+        val first = t.split(RX_4).first().trim()
         val comma = first.indexOf(',')
         return if (comma > 0 && comma == first.lastIndexOf(',')) (first.substring(comma + 1).trim() + " " + first.substring(0, comma).trim()).trim() else first
     }
@@ -372,7 +386,7 @@ object BookInfo {
             coverUrl = e.arr("covers")?.optLong(0)?.takeIf { it > 0 }?.let { "https://covers.openlibrary.org/b/id/$it-L.jpg" },
             format = e.str("physical_format")?.let { formatName(it) },
             series = series?.substringBefore(";")?.substringBefore(",")?.trim(),
-            seriesIndex = series?.let { Regex("(?:#|no\\.?|book|vol\\.?)\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) },
+            seriesIndex = series?.let { RX_5.find(it)?.groupValues?.get(1) },
         )
     }
 
@@ -381,7 +395,7 @@ object BookInfo {
     /** "May 14, 2024" / "2024" / "14 May 2024" -> "2024-05-14" / "2024" / "2024-05-14". */
     fun normaliseDate(s: String): String? {
         val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-        Regex("^(\\d{4})-(\\d{2})(?:-(\\d{2}))?").find(s)?.let { return it.value }
+        RX_6.find(s)?.let { return it.value }
         val year = Regex("(1[5-9]\\d\\d|20\\d\\d)").find(s)?.value ?: return null
         val m = months.indexOfFirst { s.lowercase().contains(it) }.takeIf { it >= 0 }?.plus(1) ?: return year
         val day = Regex("\\b(\\d{1,2})\\b").findAll(s).map { it.value.toInt() }.firstOrNull { it in 1..31 }
@@ -389,10 +403,10 @@ object BookInfo {
     }
 
     fun formatName(raw: String): String? = when {
-        Regex("(?i)paper|soft").containsMatchIn(raw) -> "Paperback"
-        Regex("(?i)hard|cloth").containsMatchIn(raw) -> "Hardcover"
-        Regex("(?i)e-?book|kindle|epub|digital").containsMatchIn(raw) -> "Ebook"
-        Regex("(?i)audio").containsMatchIn(raw) -> "Audiobook"
+        RX_7.containsMatchIn(raw) -> "Paperback"
+        RX_8.containsMatchIn(raw) -> "Hardcover"
+        RX_9.containsMatchIn(raw) -> "Ebook"
+        RX_10.containsMatchIn(raw) -> "Audiobook"
         else -> null
     }
 
@@ -407,7 +421,7 @@ object BookInfo {
     fun languageName(code: String): String? = languages[code.lowercase().take(3)] ?: languages[code.lowercase().take(2)]
 
     private fun stripTags(s: String): String =
-        s.replace(Regex("(?i)<br\\s*/?>|</p>"), "\n").replace(Regex("<[^>]+>"), "").replace("&quot;", "\"").replace("&amp;", "&").trim()
+        s.replace(RX_11, "\n").replace(RX_12, "").replace("&quot;", "\"").replace("&amp;", "&").trim()
 
     /** For tests and trackers that want it as JSON. */
     fun toJson(d: BookDetails): JSONObject = JSONObject()

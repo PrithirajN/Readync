@@ -199,7 +199,8 @@ object Wrapped {
         fun top(list: List<String>, n: Int) = list.map { it.trim().replaceFirstChar { c -> c.uppercase() } }.filter { it.isNotBlank() }
             .groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(n)
             .map { e -> list.first { it.trim().equals(e.key, ignoreCase = true) }.trim().replaceFirstChar { c -> c.uppercase() } to e.value }
-        val genres = top(facts.flatMap { it.genres.take(3) }, 5)
+        // "Fiction" says nothing about what kind: left out when there's anything more telling.
+        val genres = top(facts.flatMap { f -> f.genres.filter { !it.trim().equals("fiction", true) }.take(3) }, 5)
         val moods = top(facts.flatMap { it.moods.take(3) }, 4)
         val pace = facts.mapNotNull { it.pace?.lowercase()?.trim() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         // Authors you hadn't finished a book by before this stretch.
@@ -255,20 +256,21 @@ object Wrapped {
     private const val H = 1920
 
     /** Every slide that has something to say, in order. Blocking: covers load from the phone or the web. */
-    fun slides(context: Context, s: Snapshot, d: Data): List<Bitmap> {
+    fun slides(context: Context, s: Snapshot, d: Data, persona: Pair<String, String>? = persona(d)): List<Pair<String, Bitmap>> {
         val f = Ink.faces(context)
         val covers = HashMap<String, Bitmap?>()
         fun cover(b: Book): Bitmap? = covers.getOrPut(b.document) { b.coverUrl?.let { runCatching { CoverCache.load(context, it, 900) }.getOrNull() } }
         val tint = d.finished.lastOrNull()?.let { cover(it) }?.let { Ink.coverColor(it) }
             ?: s.books.values.maxByOrNull { it.timestamp }?.let { cover(it) }?.let { Ink.coverColor(it) } ?: Ink.SIGNAL
-        val out = ArrayList<Bitmap>()
-        fun slide(bloom: Float = 0.18f, draw: (Canvas) -> Unit) {
+        val out = ArrayList<Pair<String, Bitmap>>()
+        // Each slide is named, so the animated story can share the picture that goes with what's showing.
+        fun slide(key: String, bloom: Float = 0.18f, draw: (Canvas) -> Unit) {
             val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
             val cv = Canvas(bmp)
             Ink.wallpaper(cv, W, H, tint, bloom)
             draw(cv)
             Ink.mark(cv, f, W / 2f, H - 80f)
-            out += bmp
+            out += key to bmp
         }
         val num = java.text.NumberFormat.getIntegerInstance(Locale.getDefault())
 
@@ -292,27 +294,8 @@ object Wrapped {
             before <= 0 -> "new"
             else -> { val p = Math.round((now - before) * 100.0 / before).toInt(); if (p == 0) "same" else (if (p > 0) "↑ $p%" else "↓ ${-p}%") }
         }
-        // Your reader type: the on-device AI's, when it's set up, else worked out from your genres, moods and pace.
-        val persona: Pair<String, String>? = run {
-            if (d.finished.isEmpty()) return@run null
-            val ai = io.github.prithirajn.readync.ai.Ai.model()?.let { m ->
-                runCatching {
-                    io.github.prithirajn.readync.ai.Assistant.readerPersona(
-                        m, d.short, d.finished.map { it.displayTitle }, d.genres.map { it.first }, d.moods.map { it.first }, d.pace,
-                        listOfNotNull(
-                            "${d.finished.size} books finished, ${d.pages} pages",
-                            d.avgDays?.let { "About ${Math.round(it)} days a book" },
-                            d.favouriteDay?.let { "Reads most on ${it.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}s" },
-                            d.ratingAvg?.let { "Average rating ${String.format(Locale.ENGLISH, "%.1f", it)}" },
-                        ),
-                    )
-                }.getOrNull()
-            }
-            ai ?: rulePersona(d)
-        }
-
         // 1. The cover: the period, and the books of it stacked like a pile.
-        slide { cv ->
+        slide("cover") { cv ->
             Ink.line(cv, d.short.uppercase(), 96f, 250f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.interBold; color = Ink.TEXT; letterSpacing = -0.02f }
             Ink.text(cv, Ink.fit(d.title, tp, W - 192, 380, 120f, 70f, 1.0f), 96f, 290f)
@@ -330,7 +313,7 @@ object Wrapped {
         }
 
         // 2. Pages: the big number, the days and hours, and a bar for every day.
-        if (d.pages > 0) slide { cv ->
+        if (d.pages > 0) slide("pages") { cv ->
             Ink.line(cv, "YOU READ", 96f, 300f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             Ink.bigNumber(cv, num.format(d.pages), 88f, 560f, 270f, W - 176f, Ink.SIGNAL, f.interBold)
             Ink.line(cv, "pages", 100f, 660f, f.interBold, 64f, Ink.TEXT, W - 192f)
@@ -361,7 +344,7 @@ object Wrapped {
         }
 
         // 3. The rhythm: your longest streak and the day you read most.
-        if (d.longestStreak >= 2 || d.favouriteDay != null) slide(0.5f) { cv ->
+        if (d.longestStreak >= 2 || d.favouriteDay != null) slide("streak", 0.5f) { cv ->
             Ink.line(cv, "LONGEST STREAK", 96f, 330f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             Ink.bigNumber(cv, "${d.longestStreak}", 84f, 640f, 330f, W - 176f, Ink.SIGNAL, f.interBold)
             Ink.line(cv, "days in a row", 100f, 740f, f.interBold, 60f, Ink.TEXT, W - 192f)
@@ -380,7 +363,7 @@ object Wrapped {
         }
 
         // 3b. A year month by month: books and pages, and the best month.
-        if (d.year && d.months.any { it.second > 0 || it.third > 0 }) slide(0.3f) { cv ->
+        if (d.year && d.months.any { it.second > 0 || it.third > 0 }) slide("months", 0.3f) { cv ->
             label(cv, "MONTH BY MONTH", 260f)
             val best = d.months.maxByOrNull { it.third }?.takeIf { it.third > 0 } ?: d.months.maxByOrNull { it.second }
             best?.let { (m, b, p) ->
@@ -401,7 +384,7 @@ object Wrapped {
         }
 
         // 4. What you finished, covers in a grid, with your stars.
-        if (d.finished.isNotEmpty()) slide { cv ->
+        if (d.finished.isNotEmpty()) slide("finished") { cv ->
             Ink.line(cv, "YOU FINISHED", 96f, 260f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             Ink.line(cv, "${d.finished.size} book${if (d.finished.size == 1) "" else "s"}", 96f, 400f, f.interBold, 120f, Ink.TEXT, W - 192f)
             val shown = d.finished.takeLast(if (d.year) 24 else 9)
@@ -431,7 +414,7 @@ object Wrapped {
         }
 
         // 4b. The first book of the stretch and the latest.
-        if (d.finished.size >= 2) slide(0.4f) { cv ->
+        if (d.finished.size >= 2) slide("firstlast", 0.4f) { cv ->
             label(cv, if (d.year) "FIRST AND LATEST OF THE YEAR" else "FIRST AND LATEST OF THE MONTH", 260f)
             val w = 360f
             fun whenOf(b: Book) = b.finishedAt?.let { java.time.Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -444,7 +427,7 @@ object Wrapped {
 
         // 5. The one you flew through (or your favourite).
         val star = d.fastest?.first ?: d.topRated
-        if (star != null) slide(0.35f) { cv ->
+        if (star != null) slide("star", 0.35f) { cv ->
             val fast = d.fastest
             Ink.line(cv, if (fast != null) "YOU FLEW THROUGH" else "YOUR FAVOURITE", 96f, 260f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             val bw = 560f; val bh = 840f
@@ -463,7 +446,7 @@ object Wrapped {
 
         // 5b. Lengths: the longest and the shortest, and the average.
         val longest = d.longest
-        if (longest != null) slide(0.2f) { cv ->
+        if (longest != null) slide("lengths", 0.2f) { cv ->
             label(cv, "BOOK LENGTHS", 260f)
             d.avgPages?.let { head(cv, num.format(it), 420f, 150f, Ink.SIGNAL); sub(cv, "pages a book on average", 480f, Ink.TEXT) }
             val sh = d.shortest
@@ -477,7 +460,7 @@ object Wrapped {
 
         // 5c. Speed: how long a book took you, the quickest and the slowest.
         val quick = d.quickest; val slow = d.slowest
-        if (quick != null && slow != null && quick.first.document != slow.first.document) slide(0.45f) { cv ->
+        if (quick != null && slow != null && quick.first.document != slow.first.document) slide("speed", 0.45f) { cv ->
             label(cv, "TIME TO FINISH", 260f)
             d.avgDays?.let { a -> head(cv, if (a < 10) String.format(Locale.getDefault(), "%.1f", a).removeSuffix(".0") else "${Math.round(a)}", 420f, 150f, Ink.SIGNAL); sub(cv, "days a book on average", 480f, Ink.TEXT) }
             fun daysText(n: Int) = if (n == 1) "in a day" else "in $n days"
@@ -487,7 +470,7 @@ object Wrapped {
 
         // 5d. Your stars: the average, how they spread, and (for a month) against the year.
         val avg = d.ratingAvg
-        if (avg != null && d.rated >= 2) slide(0.3f) { cv ->
+        if (avg != null && d.rated >= 2) slide("ratings", 0.3f) { cv ->
             label(cv, "YOUR RATINGS", 260f)
             head(cv, String.format(Locale.getDefault(), "%.1f", avg), 470f, 200f, Ink.SIGNAL)
             sub(cv, "average over ${d.rated} rated book${if (d.rated == 1) "" else "s"}", 540f, Ink.TEXT)
@@ -509,7 +492,7 @@ object Wrapped {
         }
 
         // 5e. What kind of reading: genres, moods and pace (from the books' details).
-        if (d.genres.isNotEmpty() || d.moods.isNotEmpty()) slide(0.55f) { cv ->
+        if (d.genres.isNotEmpty() || d.moods.isNotEmpty()) slide("genres", 0.55f) { cv ->
             label(cv, "WHAT YOU READ", 260f)
             var y = 400f
             if (d.genres.isNotEmpty()) {
@@ -542,7 +525,7 @@ object Wrapped {
         }
 
         // 5f. New and returning: authors new to you, series and standalones, books you put down.
-        if (d.authors > 0) slide(0.25f) { cv ->
+        if (d.authors > 0) slide("authors", 0.25f) { cv ->
             label(cv, "NEW TO YOU", 260f)
             head(cv, "${d.newAuthors.size}", 470f, 220f, Ink.SIGNAL)
             sub(cv, "new author${if (d.newAuthors.size == 1) "" else "s"}, of ${d.authors} you read", 540f, Ink.TEXT)
@@ -564,7 +547,7 @@ object Wrapped {
         // 6. Your passage of the period, on a page.
         d.passage?.let { item ->
             val b = s.books[item.clip.document]
-            slide(0.6f) { cv ->
+            slide("passage", 0.6f) { cv ->
                 Ink.line(cv, if (d.year) "YOUR PASSAGE OF THE YEAR" else "YOUR PASSAGE OF THE MONTH", 96f, 260f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
                 val card = RectF(80f, 340f, W - 80f, 1560f)
                 cv.drawRoundRect(card, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2EEE6.toInt(); setShadowLayer(40f, 0f, 20f, 0x99000000.toInt()) })
@@ -583,7 +566,7 @@ object Wrapped {
 
         // 6b. Against the stretch before.
         d.prev?.let { p ->
-            slide(0.35f) { cv ->
+            slide("compare", 0.35f) { cv ->
                 label(cv, "COMPARED WITH ${p.label.uppercase()}", 260f)
                 val rows = listOf(
                     Triple("Books", d.finished.size, p.books),
@@ -604,7 +587,7 @@ object Wrapped {
 
         // 6c. Your reader type.
         persona?.let { (name, line) ->
-            slide(0.6f) { cv ->
+            slide("persona", 0.6f) { cv ->
                 label(cv, "YOUR READER TYPE", 330f)
                 val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.interBold; color = Ink.SIGNAL; letterSpacing = -0.02f }
                 val l = Ink.fit(name, tp, W - 192, 520, 140f, 70f, 1.0f)
@@ -617,7 +600,7 @@ object Wrapped {
         }
 
         // 7. Everything in one card.
-        slide(0.25f) { cv ->
+        slide("summary", 0.25f) { cv ->
             Ink.line(cv, d.short.uppercase(), 96f, 300f, f.mono, 30f, Ink.DIM, W - 192f, spacing = 0.16f)
             Ink.line(cv, "In short", 96f, 420f, f.interBold, 100f, Ink.TEXT, W - 192f)
             val panel = RectF(80f, 520f, W - 80f, 1500f)
@@ -637,6 +620,25 @@ object Wrapped {
         }
         return out
     }
+
+    /** Your reader type: the on-device AI's, when it's set up, else worked out from your genres, moods and pace. Blocking. */
+    fun persona(d: Data): Pair<String, String>? = run {
+            if (d.finished.isEmpty()) return@run null
+            val ai = io.github.prithirajn.readync.ai.Ai.model()?.let { m ->
+                runCatching {
+                    io.github.prithirajn.readync.ai.Assistant.readerPersona(
+                        m, d.short, d.finished.map { it.displayTitle }, d.genres.map { it.first }, d.moods.map { it.first }, d.pace,
+                        listOfNotNull(
+                            "${d.finished.size} books finished, ${d.pages} pages",
+                            d.avgDays?.let { "About ${Math.round(it)} days a book" },
+                            d.favouriteDay?.let { "Reads most on ${it.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}s" },
+                            d.ratingAvg?.let { "Average rating ${String.format(Locale.ENGLISH, "%.1f", it)}" },
+                        ),
+                    )
+                }.getOrNull()
+            }
+            ai ?: rulePersona(d)
+        }
 
     /** A reader type from the genres, moods and pace alone (no AI): "Dark fantasy page-turner". */
     internal fun rulePersona(d: Data): Pair<String, String>? {
@@ -670,92 +672,3 @@ object Wrapped {
     }
 }
 
-/**
- * The slides as a story: they advance by themselves (a bar along the top fills for each), tap the
- * right side for the next and the left for the one before, hold to pause. Share, save or post the
- * one showing, or save them all.
- */
-@Composable
-fun WrappedSheet(state: Snapshot, start: Wrapped.Period = Wrapped.Period.THIS_MONTH, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    var period by remember { mutableStateOf(start) }
-    val data = remember(period, state.pagesByDay, state.books) { Wrapped.data(state, period) }
-    val slides by produceState<List<Bitmap>?>(null, data) {
-        value = null
-        value = withContext(Dispatchers.Default) { runCatching { Wrapped.slides(context, state, data) }.getOrNull() }
-    }
-    var at by remember(slides) { mutableStateOf(0) }
-    var paused by remember { mutableStateOf(false) }
-    var said by remember { mutableStateOf<String?>(null) }
-    val fill = remember(at, slides) { Animatable(0f) }
-    LaunchedEffect(at, slides, paused) {
-        val n = slides?.size ?: return@LaunchedEffect
-        if (paused) return@LaunchedEffect
-        fill.animateTo(1f, tween(((1f - fill.value) * 6000).toInt().coerceAtLeast(1), easing = LinearEasing))
-        if (at < n - 1) at++
-    }
-    Dialog(onDismissRequest = onClose, properties = FullScreen) {
-        DarkGadget {
-            val c = Cp.colors
-            Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
-                // Which stretch of time.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconCircleButton(io.github.prithirajn.readync.R.drawable.lucide_x, "Close", onClose, tint = c.text)
-                    Spacer(Modifier.width(10.dp))
-                    Segmented(Wrapped.Period.entries, period, { when (it) { Wrapped.Period.THIS_MONTH -> "This month"; Wrapped.Period.LAST_MONTH -> "Last month"; Wrapped.Period.THIS_YEAR -> "${java.time.LocalDate.now().year}"; Wrapped.Period.LAST_YEAR -> "${java.time.LocalDate.now().year - 1}" } }, { period = it }, Modifier.weight(1f))
-                }
-                val list = slides
-                // The bars: one per slide, filled for those seen, filling for this one.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(list?.size ?: 1) { i ->
-                        Box(
-                            Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.screenOff)
-                                .drawBehind {
-                                    val p = when { i < at -> 1f; i == at -> fill.value; else -> 0f }
-                                    drawRoundRect(c.accent, size = Size(size.width * p, size.height), cornerRadius = CornerRadius(2.dp.toPx()))
-                                },
-                        )
-                    }
-                }
-                Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        list == null -> CircularProgressIndicator(Modifier.size(28.dp), color = c.accent, strokeWidth = 2.dp)
-                        data.isEmpty -> Text("Nothing read in this stretch yet.", style = CpType.body, color = c.quiet)
-                        else -> AnimatedContent(
-                            at.coerceIn(0, list.lastIndex),
-                            transitionSpec = { (fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = 300f), initialScale = 0.96f)) togetherWith fadeOut(tween(160)) },
-                            label = "slide",
-                        ) { i ->
-                            Image(
-                                list[i].asImageBitmap(), "Slide ${i + 1} of ${list.size}", contentScale = ContentScale.Fit,
-                                modifier = Modifier.aspectRatio(1080f / 1920f).clip(RoundedCornerShape(22.dp))
-                                    .pointerInput(list.size) {
-                                        detectTapGestures(
-                                            onPress = { paused = true; tryAwaitRelease(); paused = false },
-                                            onTap = { p ->
-                                                Haptics.tick(view)
-                                                if (p.x < size.width / 3) { if (at > 0) at-- } else if (at < list.lastIndex) at++
-                                            },
-                                        )
-                                    },
-                            )
-                        }
-                    }
-                }
-                said?.let { AnimatedQuiet(it, Modifier.padding(horizontal = 16.dp), color = c.textMid) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val cur = list?.getOrNull(at)
-                    BigButton("Save all", {
-                        list?.let { all -> val ok = all.all { QuoteCard.save(context, it) }; said = if (ok) "Saved ${all.size} slides to Pictures" else "Couldn't save here; use Share instead." }
-                    }, Modifier.weight(1f), filled = false, enabled = list != null && !data.isEmpty)
-                    BigButton("Threads", {
-                        cur?.let { said = when (QuoteCard.postToThreads(context, it, Wrapped.caption(data))) { "app" -> "Opened in Threads"; "web" -> "Threads opened in the browser"; else -> "Couldn't open Threads" } }
-                    }, Modifier.weight(1f), look = KeyKind.INK, enabled = cur != null && !data.isEmpty)
-                    BigButton("X", { cur?.let { said = XPost.said(XPost.pictures(context, listOf(it), Wrapped.caption(data)), "this slide") } }, Modifier.weight(0.6f), look = KeyKind.INK, enabled = cur != null && !data.isEmpty)
-                    BigButton("Share", { cur?.let { runCatching { QuoteCard.share(context, it, Wrapped.caption(data)) } } }, Modifier.weight(1f), enabled = cur != null && !data.isEmpty)
-                }
-            }
-        }
-    }
-}

@@ -4,6 +4,10 @@ import io.github.prithirajn.readync.data.Account
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+private val RX_2 = Regex("DocFragment\\[(\\d+)\\]")
+
 /** One KOReader highlight or note, from a sync plugin's file. [createdAt] is unix seconds. */
 data class KoAnnotation(
     /** Stable for the same highlight between syncs: its position in the book, else its time and text. */
@@ -212,7 +216,7 @@ class KoHighlightsClient(account: Account) {
             // HighlightSync: the sidecar folder's name ("Red_Rising.sdr"), with characters other
             // than letters, digits, ".", "-" and "_" made "_".
             val name = base.removeSuffix(".sdr").removeSuffix(".SDR")
-            return null to name.replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+            return null to name.replace('_', ' ').replace(RX_1, " ").trim()
         }
 
         private fun timeOf(s: String?): Long? {
@@ -258,7 +262,7 @@ class KoHighlightsClient(account: Account) {
                     createdAt = created,
                     updatedAt = timeOf(a.optString("datetime_updated", "")),
                     spine = listOf(a.opt("pos0"), a.opt("page")).firstNotNullOfOrNull { p ->
-                        (p as? String)?.let { Regex("DocFragment\\[(\\d+)\\]").find(it)?.groupValues?.get(1)?.toIntOrNull()?.minus(1)?.takeIf { n -> n >= 0 } }
+                        (p as? String)?.let { RX_2.find(it)?.groupValues?.get(1)?.toIntOrNull()?.minus(1)?.takeIf { n -> n >= 0 } }
                     },
                 )
             }

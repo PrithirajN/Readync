@@ -10,6 +10,108 @@ import io.github.prithirajn.readync.sync.Matcher
 import org.json.JSONObject
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+private val RX_2 = Regex("(?i)\\b(Anniversary|Special|Deluxe|Collector's|Limited|Illustrated|Signed|\\d+(?:st|nd|rd|th))\\s+ED\\b\\.?")
+private val RX_3 = Regex("(?i)[\\s(\\[-]*\\b(PB|HB|HBK|PBK)\\b[)\\]]?\\s*$")
+private val RX_4 = Regex("^\\d+(st|nd|rd|th)$")
+private val RX_5 = Regex("^[ivxlc]+$")
+private val RX_6 = Regex("(?<=['’-])(\\p{L})")
+private val RX_7 = Regex("(?i)[(\\[]?\\s*\\b(\\d+(st|nd|rd|th)\\s+)?(anniversary|deluxe|special|collector['’]?s|limited|illustrated|signed|exclusive|gift|premium)(\\s+(hardcover\\s+)?edition)?\\b\\s*[)\\]]?")
+private val RX_8 = Regex("(?i)\\b(hardcover|paperback|edition)\\b")
+private val RX_9 = Regex("/products/([^/?#]+)")
+private val RX_10 = Regex("""data-old-hires="(https[^"]+)"""")
+private val RX_11 = Regex(""""hiRes":"(https[^"]+)"""")
+private val RX_12 = Regex("""id="(?:landingImage|imgBlkFront)"[^>]*src="(https[^"]+)"""")
+private val RX_13 = Regex("(?i)hard ?(cover|back)")
+private val RX_14 = Regex("(?i)paper ?back|mass market")
+private val RX_15 = Regex("""(?i)(?:print length|no\.? of pages|number of pages|pages)\s*(?:&rlm;|&lrm;|\u200f|\u200e|[:\s]|</?[a-z][^>]*>)*(\d{2,4})""")
+private val RX_16 = Regex("""(?i)\b(\d{2,4})\s*pages\b""")
+private val RX_17 = Regex("""(?is)Publisher\s*(?:&rlm;|&lrm;|\u200f|\u200e|[:\s])*</span>\s*<span[^>]*>\s*([^<(;]{2,80})""")
+private val RX_18 = Regex("""(?is)Publisher\s*(?:&rlm;|&lrm;|[:\s]|</?[a-z][^>]*>){1,12}([A-Za-z][^<(;]{1,80})""")
+private val RX_19 = Regex("""(?:&#8377;|&#x20b9;|₹)\s*(?:</span>)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""", RegexOption.IGNORE_CASE)
+private val RX_20 = Regex("""(?is)<h1[^>]*product_title[^>]*>(.*?)</h1>""")
+private val RX_21 = Regex("""(?is)<title>(.*?)</title>""")
+private val RX_22 = Regex("<[^>]+>")
+private val RX_23 = Regex("""(?is)<span[^>]*class="[^"]*\bprice\b[^"]*"[^>]*>(.*?)</span>\s*</span>""")
+private val RX_24 = Regex("""(?is)<ins[^>]*>(.*?)</ins>""")
+private val RX_25 = Regex("""(?is)<del[^>]*>(.*?)</del>""")
+private val RX_26 = Regex("""(?is)\bby\s+(?:<[^>]+>\s*)*([^<(]{2,80}?)\s*(?:<[^>]+>\s*)*\(Author\)""")
+private val RX_27 = Regex("""href="(https://boichitro\.in/product/[^"/?#]+/)"""")
+private val RX_28 = Regex("(?i)Author\\(?s?\\)?\\s*:\\s*([^<\\n]{2,160})")
+private val RX_29 = Regex("[^\\p{L}]+")
+private val RX_30 = Regex("(?i)hard ?(cover|back)|paper ?back|mass market|board book")
+private val RX_31 = Regex("(?i)\\b(hardcover|hardback|paperback)\\b")
+private val RX_32 = Regex("(?i)pages?\\D{0,3}(\\d{2,4})")
+private val RX_33 = Regex("/(\\d{13})")
+private val RX_34 = Regex("[^a-z0-9]+")
+private val RX_35 = Regex("""(?i)out\s+of\s+stock|currently\s+unavailable|not\s+available""")
+private val RX_36 = Regex("""\\+u([0-9a-fA-F]{4})""")
+private val RX_37 = Regex("""\\(.)""")
+private val RX_38 = Regex("(?i)\\b(Paperback|Hardcover|Hardback|Board book|Mass Market)\\b")
+private val RX_39 = Regex("""\\"iD_Product\\":""")
+private val RX_40 = Regex("\\d{13}")
+private val RX_41 = Regex("[a-z0-9-]+")
+private val RX_42 = Regex("""images\.bookswagon\.com/productimages/(?:mainimages|images\d*)/([^"'\s?]+)""")
+private val RX_43 = Regex("(?is)<(script|style)\\b.*?</\\1>")
+private val RX_44 = Regex("""(?i)(?:alt|title)="([^"]{3,200})"""")
+private val RX_45 = Regex("(?i)^\\s*(?:cover\\s+(?:image\\s+)?of|book\\s+cover\\s*(?:of|:)?)\\s+")
+private val RX_46 = Regex("""(?is)<h1[^>]*product-title[^>]*>(.*?)</h1>""")
+private val RX_47 = Regex("""(?is)<h1[^>]*>(.*?)</h1>""")
+private val RX_48 = Regex("(?i)\\s+-\\s+books?wagon.*$")
+private val RX_49 = Regex(""""price"\s*:\s*"?([\d,.]+)"?""")
+private val RX_50 = Regex("""itemprop=["']price["'][^>]*content=["']([\d.,]+)""")
+private val RX_51 = Regex("""(?is)(?:our\s*price|offer\s*price|lblOfferPrice|lblourprice|actualprice|sell(?:ing)?\s*price|price-?box|sellingprice)[^₹]{0,240}₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_52 = Regex("[^a-z0-9 ]")
+private val RX_53 = Regex("""(?i)\b(Paperback|Hardcover|Hardback|Board book|Mass Market)\b""")
+private val RX_54 = Regex("""id="productTitle"[^>]*>\s*([^<]+)<""")
+private val RX_55 = Regex("/(?:dp|gp/product|d)/([A-Z0-9]{10})")
+private val RX_56 = Regex("""(?s)<div[^>]+data-asin="([A-Z0-9]{10})"[^>]*data-component-type="s-search-result"(.{0,1500})""")
+private val RX_57 = Regex("""(?s)Kindle Edition.{0,600}?₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_58 = Regex("""(?s)twister-plus-buying-options-price-data[^>]*>\s*(\{.*?\}|\[.*?\])\s*</""")
+private val RX_59 = Regex(""""displayPrice"\s*:\s*"[^"\d]*([\d,]+(?:\.\d+)?)"[^}]*"buyingOptionType"\s*:\s*"NEW"""")
+private val RX_60 = Regex(""""priceAmount"\s*:\s*([\d.]+)""")
+private val RX_61 = Regex("""id="(?:attach-base-product-price|twister-plus-price-data-price)"[^>]*value="([\d.]+)"""")
+private val RX_62 = Regex("""(?s)class="[^"]*(?:priceToPay|apexPriceToPay)[^"]*".{0,600}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_63 = Regex("""(?s)class="a-price-whole">\s*([\d,]+)""")
+private val RX_64 = Regex("""id="(?:price|newBuyBoxPrice|price_inside_buybox)"[^>]*>\s*₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_65 = Regex("""(?s)M\.R\.P\.?:?.{0,300}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_66 = Regex("""(?s)id="productSubtitle"[^>]*>\s*([A-Za-z ]+)""")
+private val RX_67 = Regex("""(?s)Format:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([A-Za-z][A-Za-z ]{2,28})""")
+private val RX_68 = Regex("""id="tmm-grid-swatch-([A-Z_]+)"[^>]*class="[^"]*\bselected""")
+private val RX_69 = Regex("""class="[^"]*\bselected[^"]*"[^>]*id="tmm-grid-swatch-([A-Z_]+)"""")
+private val RX_70 = Regex("""(?s)class="[^"]*swatchElement selected[^"]*".{0,400}?<span>\s*([A-Za-z][A-Za-z ]{2,28})\s*</span>""")
+private val RX_71 = Regex(""""binding"\s*:\s*"([A-Za-z ]{3,28})"""")
+private val RX_72 = Regex("""(?is)ISBN-13[^0-9]{0,40}(97[89][-\s]?[0-9][-0-9\s]{8,14})""")
+private val RX_73 = Regex("""(?is)ISBN-10[^0-9]{0,40}([0-9]{9}[0-9Xx])""")
+private val RX_74 = Regex("""(?is)(?:\bby\b|author)[^<]{0,30}<a[^>]*>([^<]{2,80})</a>""")
+private val RX_75 = Regex("""id="title"[^>]*>\s*(?:<span[^>]*>)?\s*([^<]{3,})<""")
+private val RX_76 = Regex("""(?is)<title>\s*(?:Amazon\.in\s*:\s*(?:Buy\s+)?)?([^<]+?)\s*(?:Book Online at.*|:\s*Amazon\.in.*)?</title>""")
+private val RX_77 = Regex("""(?s)class="author[^"]*".{0,400}?<a[^>]*>([^<]{2,80})</a>""")
+private val RX_78 = Regex("""id="(?:landingImage|imgBlkFront|ebooksImgBlkFront)"[^>]*src="(https[^"]+)"""")
+private val RX_79 = Regex("^[0-9]{9}[0-9X]$")
+private val RX_80 = Regex("(?is)<h1[^>]*>(.*?)</h1>")
+private val RX_81 = Regex("""itemprop="price"[^>]*content="([0-9.,]+)"""")
+private val RX_82 = Regex("(?i)out.?of.?stock|sold.?out|discontinued|unavailable")
+private val RX_83 = Regex("(?i)\\b(paperback|hardcover|hardback|board book)\\b")
+private val RX_84 = Regex("""(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>""")
+private val RX_85 = Regex("(?i)^buy\\s+")
+private val RX_86 = Regex("(?i)\\s+(?:book\\s+)?online\\s+at\\s+.*$")
+private val RX_87 = Regex("(?i)\\s*[|–—-]\\s*(?:buy|shop|order|online|flipkart|amazon|crossword|sapna|bookchor|best price).*$")
+private val RX_88 = Regex("(?i)\\s*:\\s*buy\\b.*$")
+private val RX_89 = Regex("(?i)\\s*\\((?:paperback|hardcover|hardback|english|board book)[^)]*\\)")
+private val RX_90 = Regex("""name="ASIN"[^>]*value="([A-Z0-9]{10})"""")
+private val RX_91 = Regex(""""asin"\s*:\s*"([A-Z0-9]{10})"""")
+private val RX_92 = Regex("""<link rel="canonical" href="[^"]*/dp/([A-Z0-9]{10})""")
+private val RX_93 = Regex("/(?:hz/)?wishlist/(?:ls/|genericItemsPage/)?([A-Z0-9]{10,16})")
+private val RX_94 = Regex("""title="([^"]*)"""")
+private val RX_95 = Regex("""href="([^"]+)"""")
+private val RX_96 = Regex("/dp/([A-Z0-9]{10})")
+private val RX_97 = Regex("""\(([^)]*)\)\s*$""")
+private val RX_98 = Regex("(?i)paperback|hardcover|hardback|kindle|mass market|board book|audible|audiobook|library binding|flexibound")
+private val RX_99 = Regex("""\._[A-Z0-9_,]+_\.""")
+private val RX_100 = Regex(""""showMoreUrl"\s*:\s*"([^"]+)"""")
+
 /**
  * Book prices at the stores you buy from: Amazon.in, Bookswagon and Atlantic Books, read the way a
  * browser sees them. A book is found by its ISBN where it has one (else its title and author), or at
@@ -185,7 +287,7 @@ object BookPrices {
      * "Leviathan Wakes 10th Anniversary Edition". Titles already in normal case keep their case.
      */
     fun tidyShopTitle(raw: String): String {
-        var t = raw.trim().replace(Regex("\\s+"), " ")
+        var t = raw.trim().replace(RX_1, " ")
         val letters = t.filter { it.isLetter() }
         val shouting = letters.length >= 6 && letters.count { it.isUpperCase() } >= letters.length * 0.8
         // Shop shorthand spelled out.
@@ -198,26 +300,26 @@ object BookPrices {
             words[bare]?.let { w.replace(Regex("(?i)" + Regex.escape(bare)), it) } ?: w
         }
         // "ED" after an edition word (or at the very end after one): "Edition".
-        t = t.replace(Regex("(?i)\\b(Anniversary|Special|Deluxe|Collector's|Limited|Illustrated|Signed|\\d+(?:st|nd|rd|th))\\s+ED\\b\\.?"), "$1 Edition")
+        t = t.replace(RX_2, "$1 Edition")
         // "(PB)", "HB", "Paperback" tags off the end.
-        t = t.replace(Regex("(?i)[\\s(\\[-]*\\b(PB|HB|HBK|PBK)\\b[)\\]]?\\s*$"), "").trim()
+        t = t.replace(RX_3, "").trim()
         if (!shouting) return t
         return t.split(' ').mapIndexed { i, w ->
             val lower = w.lowercase()
             when {
-                Regex("^\\d+(st|nd|rd|th)$").matches(lower) -> lower
-                Regex("^[ivxlc]+$").matches(lower) && lower.length <= 4 && i > 0 -> w.uppercase()
+                RX_4.matches(lower) -> lower
+                RX_5.matches(lower) && lower.length <= 4 && i > 0 -> w.uppercase()
                 i > 0 && lower in SMALL -> lower
-                else -> lower.replaceFirstChar { it.uppercase() }.replace(Regex("(?<=['’-])(\\p{L})")) { m -> m.value.uppercase() }.replace("'S", "'s").replace("’S", "’s")
+                else -> lower.replaceFirstChar { it.uppercase() }.replace(RX_6) { m -> m.value.uppercase() }.replace("'S", "'s").replace("’S", "’s")
             }
         }.joinToString(" ")
     }
 
     /** A title without its edition words, for searching ("Leviathan Wakes 10th Anniversary Edition" -> "Leviathan Wakes"). */
     fun withoutEdition(title: String): String =
-        title.replace(Regex("(?i)[(\\[]?\\s*\\b(\\d+(st|nd|rd|th)\\s+)?(anniversary|deluxe|special|collector['’]?s|limited|illustrated|signed|exclusive|gift|premium)(\\s+(hardcover\\s+)?edition)?\\b\\s*[)\\]]?"), " ")
-            .replace(Regex("(?i)\\b(hardcover|paperback|edition)\\b"), " ")
-            .replace(Regex("\\s+"), " ").trim().trimEnd(':', '-', '–', ',').trim()
+        title.replace(RX_7, " ")
+            .replace(RX_8, " ")
+            .replace(RX_1, " ").trim().trimEnd(':', '-', '–', ',').trim()
             .ifBlank { title }
 
     /**
@@ -259,7 +361,7 @@ object BookPrices {
     private fun storeCover(w: PriceWatch): String? {
         fun abs(u: String?) = u?.trim()?.ifBlank { null }?.let { if (it.startsWith("//")) "https:$it" else it }?.takeIf { it.startsWith("https://") }
         w.links["atlantic"]?.let { link ->
-            Regex("/products/([^/?#]+)").find(link)?.groupValues?.get(1)?.let { handle ->
+            RX_9.find(link)?.groupValues?.get(1)?.let { handle ->
                 runCatching { abs(JSONObject(get("https://atlanticbooks.com/products/$handle.js")).optString("featured_image")) }.getOrNull()?.let { return it }
             }
         }
@@ -267,9 +369,9 @@ object BookPrices {
         w.links["amazon"]?.let { link ->
             runCatching {
                 val html = get(link)
-                abs(Regex("""data-old-hires="(https[^"]+)"""").find(html)?.groupValues?.get(1))
-                    ?: abs(Regex(""""hiRes":"(https[^"]+)"""").find(html)?.groupValues?.get(1))
-                    ?: abs(Regex("""id="(?:landingImage|imgBlkFront)"[^>]*src="(https[^"]+)"""").find(html)?.groupValues?.get(1))
+                abs(RX_10.find(html)?.groupValues?.get(1))
+                    ?: abs(RX_11.find(html)?.groupValues?.get(1))
+                    ?: abs(RX_12.find(html)?.groupValues?.get(1))
                     ?: abs(meta(html, "og:image"))
             }.getOrNull()?.let { return it }
         }
@@ -283,18 +385,18 @@ object BookPrices {
     /** Hardcovers first, then paperbacks, then anything else. */
     private fun formatRank(format: String?): Int = when {
         format == null -> 2
-        Regex("(?i)hard ?(cover|back)").containsMatchIn(format) -> 0
-        Regex("(?i)paper ?back|mass market").containsMatchIn(format) -> 1
+        RX_13.containsMatchIn(format) -> 0
+        RX_14.containsMatchIn(format) -> 1
         else -> 2
     }
 
     private fun pagesIn(text: String): Int? =
-        Regex("""(?i)(?:print length|no\.? of pages|number of pages|pages)\s*(?:&rlm;|&lrm;|\u200f|\u200e|[:\s]|</?[a-z][^>]*>)*(\d{2,4})""").find(text)?.groupValues?.get(1)?.toIntOrNull()
-            ?: Regex("""(?i)\b(\d{2,4})\s*pages\b""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+        RX_15.find(text)?.groupValues?.get(1)?.toIntOrNull()
+            ?: RX_16.find(text)?.groupValues?.get(1)?.toIntOrNull()
 
     private fun publisherIn(html: String): String? =
-        Regex("""(?is)Publisher\s*(?:&rlm;|&lrm;|\u200f|\u200e|[:\s])*</span>\s*<span[^>]*>\s*([^<(;]{2,80})""").find(html)?.groupValues?.get(1)
-            ?: Regex("""(?is)Publisher\s*(?:&rlm;|&lrm;|[:\s]|</?[a-z][^>]*>){1,12}([A-Za-z][^<(;]{1,80})""").find(html)?.groupValues?.get(1)
+        RX_17.find(html)?.groupValues?.get(1)
+            ?: RX_18.find(html)?.groupValues?.get(1)
                 ?.let { it.trim() }?.takeIf { it.isNotBlank() }
 
     /**
@@ -420,14 +522,14 @@ object BookPrices {
 
     /** An amount after Woo's currency symbol ("<span class=…currencySymbol>&#8377;</span>450"), or after "₹". */
     private fun bcAmount(s: String): Double? =
-        Regex("""(?:&#8377;|&#x20b9;|₹)\s*(?:</span>)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""", RegexOption.IGNORE_CASE).find(s)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+        RX_19.find(s)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
 
     internal fun bcRead(url: String, html: String): BcPage? {
         val raw = meta(html, "og:title")
-            ?: Regex("""(?is)<h1[^>]*product_title[^>]*>(.*?)</h1>""").find(html)?.groupValues?.get(1)
-            ?: Regex("""(?is)<title>(.*?)</title>""").find(html)?.groupValues?.get(1)
+            ?: RX_20.find(html)?.groupValues?.get(1)
+            ?: RX_21.find(html)?.groupValues?.get(1)
             ?: return null
-        val title = unescape(raw.replace(Regex("<[^>]+>"), "")).substringBefore(" – Boichitro").substringBefore(" - Boichitro").trim()
+        val title = unescape(raw.replace(RX_22, "")).substringBefore(" – Boichitro").substringBefore(" - Boichitro").trim()
         if (title.isBlank()) return null
         val parts = title.split("||").map { it.trim() }.filter { it.isNotEmpty() }
         // Price: WooCommerce's own words for a sale ("Original price was: ₹600. Current price is: ₹450."), else the first amount in the price block.
@@ -436,13 +538,13 @@ object BookPrices {
         val was = Regex("""(?is)Original price was:\s*(.{0,80}?)\.""").find(main)?.groupValues?.get(1)?.let(::bcAmount)
         val now = Regex("""(?is)Current price is:\s*(.{0,80}?)\.""").find(main)?.groupValues?.get(1)?.let(::bcAmount)
         val block = Regex("""(?is)<p[^>]*class="[^"]*\bprice\b[^"]*"[^>]*>(.*?)</p>""").find(main)?.groupValues?.get(1)
-            ?: Regex("""(?is)<span[^>]*class="[^"]*\bprice\b[^"]*"[^>]*>(.*?)</span>\s*</span>""").find(main)?.groupValues?.get(1)
-        val price = now ?: block?.let { b -> Regex("""(?is)<ins[^>]*>(.*?)</ins>""").find(b)?.groupValues?.get(1)?.let(::bcAmount) ?: bcAmount(b) }
-        val mrp = was ?: block?.let { b -> Regex("""(?is)<del[^>]*>(.*?)</del>""").find(b)?.groupValues?.get(1)?.let(::bcAmount) }
+            ?: RX_23.find(main)?.groupValues?.get(1)
+        val price = now ?: block?.let { b -> RX_24.find(b)?.groupValues?.get(1)?.let(::bcAmount) ?: bcAmount(b) }
+        val mrp = was ?: block?.let { b -> RX_25.find(b)?.groupValues?.get(1)?.let(::bcAmount) }
         val out = Regex("""(?i)class="[^"]*\bstock\s+out-of-stock|Out of stock right now|>\s*Out of stock\s*<""").containsMatchIn(main)
         val preorder = Regex("""(?i)pre-?order""").containsMatchIn(main)
         fun attr(tax: String) = Regex("""(?is)href="[^"]*/$tax/[^"]+"[^>]*>([^<]{1,120})</a>""").find(html)?.groupValues?.get(1)?.let(::unescape)
-        val author = attr("authorname") ?: Regex("""(?is)\bby\s+(?:<[^>]+>\s*)*([^<(]{2,80}?)\s*(?:<[^>]+>\s*)*\(Author\)""").find(html)?.groupValues?.get(1)?.let(::unescape)
+        val author = attr("authorname") ?: RX_26.find(html)?.groupValues?.get(1)?.let(::unescape)
             ?: parts.getOrNull(1)
         val isbn = Regex("""/isbn/([0-9Xx]{10,13})/""").find(html)?.groupValues?.get(1)
         return BcPage(url, title, parts, author, price, mrp, !out || preorder, attr("binding"), isbn, meta(html, "og:image"), attr("publisher"))
@@ -455,7 +557,7 @@ object BookPrices {
 
     /** The /product/ pages a Boichitro listing (an ISBN's page, a search) links to, each once. */
     private fun bcProducts(html: String): List<String> =
-        Regex("""href="(https://boichitro\.in/product/[^"/?#]+/)"""").findAll(html).map { it.groupValues[1] }.distinct().toList()
+        RX_27.findAll(html).map { it.groupValues[1] }.distinct().toList()
 
     /** Whether a Boichitro page is [book]: its English or Bengali title, by the same author. */
     private fun bcIs(book: Book, p: BcPage): Boolean {
@@ -518,7 +620,7 @@ object BookPrices {
      */
     internal fun atlanticAuthor(p: JSONObject): String? {
         val body = p.optString("description").ifBlank { p.optString("body") }.ifBlank { p.optString("body_html") }
-        return Regex("(?i)Author\\(?s?\\)?\\s*:\\s*([^<\\n]{2,160})").find(body)?.groupValues?.get(1)
+        return RX_28.find(body)?.groupValues?.get(1)
             ?.replace("&amp;", "&")?.trim()?.trimEnd(',', ';', '.')?.takeIf { it.isNotBlank() }
     }
 
@@ -529,14 +631,14 @@ object BookPrices {
     internal fun authorsAgree(book: String?, shop: String?): Boolean {
         if (book.isNullOrBlank() || shop.isNullOrBlank()) return true
         fun names(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).lowercase()
-            .split(Regex("[^\\p{L}]+")).filter { it.length >= 3 && it !in setOf("and", "the", "with", "editor", "edited", "translated", "illustrated") }.toSet()
+            .split(RX_29).filter { it.length >= 3 && it !in setOf("and", "the", "with", "editor", "edited", "translated", "illustrated") }.toSet()
         val a = names(book); val b = names(shop)
         if (a.isEmpty() || b.isEmpty()) return true
         return a.any { it in b }
     }
 
     private fun atlantic(book: Book, link: String?, now: Long, pinned: Boolean = false): List<PricePoint> {
-        val linked = link?.let { Regex("/products/([^/?#]+)").find(it)?.groupValues?.get(1) }
+        val linked = link?.let { RX_9.find(it)?.groupValues?.get(1) }
             ?.takeIf { h ->
                 // A followed page by another author (a different book of the same name) is searched again.
                 pinned || runCatching { JSONObject(get("https://atlanticbooks.com/products/$h.js")) }.getOrNull()
@@ -596,10 +698,10 @@ object BookPrices {
         val tags = p.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty()
         val body = p.optString("description").ifBlank { p.optString("body_html") }
         val format = listOfNotNull(v?.optString("title")?.takeIf { it != "Default Title" }, p.optString("type").ifBlank { null })
-            .plus(tags).firstOrNull { Regex("(?i)hard ?(cover|back)|paper ?back|mass market|board book").containsMatchIn(it) }
-            ?.let { Regex("(?i)hard ?(cover|back)|paper ?back|mass market|board book").find(it)!!.value.replaceFirstChar { c -> c.uppercase() } }
-            ?: Regex("(?i)\\b(hardcover|hardback|paperback)\\b").find(body)?.value?.replaceFirstChar { it.uppercase() }
-        val pages = tags.firstNotNullOfOrNull { Regex("(?i)pages?\\D{0,3}(\\d{2,4})").find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: pagesIn(body)
+            .plus(tags).firstOrNull { RX_30.containsMatchIn(it) }
+            ?.let { RX_30.find(it)!!.value.replaceFirstChar { c -> c.uppercase() } }
+            ?: RX_31.find(body)?.value?.replaceFirstChar { it.uppercase() }
+        val pages = tags.firstNotNullOfOrNull { RX_32.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: pagesIn(body)
         val title = p.optString("title").ifBlank { null }
         val price = ((v?.optLong("price") ?: p.optLong("price")).takeIf { it > 0 })?.let { it / 100.0 }
         val variants = p.optJSONArray("variants")
@@ -623,14 +725,14 @@ object BookPrices {
             page0 = get(url)
             // A page found earlier (not one you chose) that turns out to be another book is let go.
             // (Any printing of it counts here: Bookswagon often has another edition than the one followed.)
-            val linkIsbn = link?.let { Regex("/(\\d{13})").find(it)?.groupValues?.get(1) }
-            val linkTitle = titleOf(page0!!)
-            val linkData = bwBook(page0!!)
+            val linkIsbn = link?.let { RX_33.find(it)?.groupValues?.get(1) }
+            val linkTitle = titleOf(page0)
+            val linkData = bwBook(page0)
             if (!pinned && (!loose { matches(book, linkTitle, linkIsbn) } || !authorsAgree(book.author, linkData?.author))) { url = null; page0 = null; rejected = true }
             // Sold out there: another edition the shop has in stock is looked for (this one stays if none is).
             else if (!pinned && strictEdition.get() != true && linkData?.inStock == false) { url = null; page0 = null }
             // This book, but another edition or binding than the one followed: looked for again below.
-            else if (!pinned && wrongEdition(bookswagonListing(url!!, page0!!))) { url = null; page0 = null }
+            else if (!pinned && wrongEdition(bookswagonListing(url, page0))) { url = null; page0 = null }
         }
         // Bookswagon's own search first (/search-books/leviathan-wakes): one page lists every edition it
         // has, each with its price, so nothing more needs opening to compare them.
@@ -640,7 +742,7 @@ object BookPrices {
             val surname = book.author?.split(",", "&", " and ")?.firstOrNull()?.trim()?.split(" ")?.lastOrNull()
             val searches = listOfNotNull(title, surname?.let { "$title $it" }, isbn).distinct()
             for (qRaw in searches) {
-                val slug = qRaw.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                val slug = qRaw.lowercase().replace(RX_34, "-").trim('-')
                 val page = bwGet("https://www.bookswagon.com/search-books/$slug", BW_LINK)?.takeIf { BW_LINK.containsMatchIn(it) } ?: continue
                 val tiles = bwTiles(page)
                 // Your exact edition first, then the others that are this book, in Bookswagon's order.
@@ -693,9 +795,9 @@ object BookPrices {
             val t = tile ?: return listOf(PricePoint("bookswagon", now, null, inStock = false, url = url))
             return listOf(PricePoint("bookswagon", now, t.price, t.mrp?.takeIf { t.price == null || it > t.price }, t.price != null, t.format, url, t.title))
         }
-        var html: String = page0!!
+        var html: String = page0
         // A page whose price is filled in by its script: read as a browser would.
-        if (bwBook(html)?.price == null && bwPrice(html) == null) browser?.invoke(url!!)?.takeIf { bwBook(it)?.price != null || bwPrice(it) != null }?.let { html = it }
+        if (bwBook(html)?.price == null && bwPrice(html) == null) browser?.invoke(url)?.takeIf { bwBook(it)?.price != null || bwPrice(it) != null }?.let { html = it }
         val title = titleOf(html)
         // The book's own data on the page first (the redesigned site), then structured data, then the
         // page's price labels.
@@ -705,8 +807,8 @@ object BookPrices {
         val mrp = Regex("""(?is)(?:M\.?R\.?P\.?|lblMrp|mrp)[^₹]{0,120}₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1)
         val price = data?.price ?: money(ld) ?: money(labelled) ?: bwPrice(html) ?: tile?.price
         val out = data?.inStock == false ||
-            (Regex("""(?i)out\s+of\s+stock|currently\s+unavailable|not\s+available""").containsMatchIn(html) && price == null)
-        val binding = data?.format ?: bookswagonListing(url!!, html).format
+            (RX_35.containsMatchIn(html) && price == null)
+        val binding = data?.format ?: bookswagonListing(url, html).format
         // With the book's data there, no struck-out price means none (the label hunt could catch another book's).
         val listPrice = if (data?.price != null) data.mrp ?: tile?.mrp else money(mrp) ?: tile?.mrp
         return listOf(PricePoint("bookswagon", now, price, listPrice?.takeIf { price == null || it > price }, !out && price != null, binding ?: tile?.format, url, title ?: tile?.title))
@@ -725,13 +827,13 @@ object BookPrices {
 
     /** A text value from that data, with its two layers of escaping undone. */
     private fun bwText(raw: String): String =
-        raw.replace(Regex("""\\+u([0-9a-fA-F]{4})""")) { it.groupValues[1].toInt(16).toChar().toString() }
-            .replace(Regex("""\\(.)""")) { it.groupValues[1] }.replace(Regex("""\\(.)""")) { it.groupValues[1] }
-            .let(::unescape).replace(Regex("\\s+"), " ").trim()
+        raw.replace(RX_36) { it.groupValues[1].toInt(16).toChar().toString() }
+            .replace(RX_37) { it.groupValues[1] }.replace(RX_37) { it.groupValues[1] }
+            .let(::unescape).replace(RX_1, " ").trim()
 
     /** "Paperback", "Hardcover"… as the rest of the app writes them. */
     private fun bwBinding(s: String?): String? =
-        s?.let { Regex("(?i)\\b(Paperback|Hardcover|Hardback|Board book|Mass Market)\\b").find(it)?.value }
+        s?.let { RX_38.find(it)?.value }
             ?.replaceFirstChar { it.uppercase() }?.replace("Hardback", "Hardcover")
 
     /** The selling price and the struck-out list price among two amounts, whichever field each came in. */
@@ -747,12 +849,12 @@ object BookPrices {
      */
     private fun bwDataTiles(page: String): List<BwTile> {
         val out = LinkedHashMap<String, BwTile>()
-        for (m in Regex("""\\"iD_Product\\":""").findAll(page)) {
+        for (m in RX_39.findAll(page)) {
             val end = page.indexOf('}', m.range.last).takeIf { it > 0 } ?: continue
             val obj = page.substring(m.range.first, end + 1)
-            val isbn = bwField(obj, "iSBN13")?.takeIf { Regex("\\d{13}").matches(it) } ?: continue
+            val isbn = bwField(obj, "iSBN13")?.takeIf { RX_40.matches(it) } ?: continue
             if (isbn in out) continue
-            val slug = bwField(obj, "product_TitleURl")?.takeIf { Regex("[a-z0-9-]+").matches(it) } ?: "book"
+            val slug = bwField(obj, "product_TitleURl")?.takeIf { RX_41.matches(it) } ?: "book"
             // The search names its prices the opposite way to the book page, so the lower one is the price.
             val (price, mrp) = bwPrices(money(bwField(obj, "product_SalePrice")), money(bwField(obj, "product_ActualPrice")))
             out[isbn] = BwTile("https://www.bookswagon.com/book/$slug/$isbn", isbn, bwField(obj, "product_Title")?.let(::bwText),
@@ -788,7 +890,7 @@ object BookPrices {
      * (https fails there), so the shop's own https address for the same cover is used instead.
      */
     private fun bwCover(u: String?): String? {
-        val path = u?.let { Regex("""images\.bookswagon\.com/productimages/(?:mainimages|images\d*)/([^"'\s?]+)""").find(it)?.groupValues?.get(1) }
+        val path = u?.let { RX_42.find(it)?.groupValues?.get(1) }
         return when {
             path != null -> "https://www.bookswagon.com/api/cover/$path"
             u.isNullOrBlank() -> null
@@ -813,8 +915,8 @@ object BookPrices {
             if (isbn in out) continue
             val end = links.drop(k + 1).firstOrNull { it.groupValues[2] != isbn }?.range?.first ?: (m.range.last + 6000).coerceAtMost(page.length)
             val chunk = page.substring(m.range.first, end)
-            val parts = chunk.replace(Regex("(?is)<(script|style)\\b.*?</\\1>"), " ").split(Regex("<[^>]+>"))
-                .map { unescape(it).replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }
+            val parts = chunk.replace(RX_43, " ").split(RX_22)
+                .map { unescape(it).replace(RX_1, " ").trim() }.filter { it.isNotEmpty() }
             val amounts = Regex("(?:₹|Rs\\.?)\\s*([\\d,]+(?:\\.\\d+)?)").findAll(parts.joinToString(" ")).mapNotNull { money(it.groupValues[1]) }.toList()
             val (mrp, price) = when {
                 amounts.size >= 2 -> if (amounts[0] >= amounts[1]) amounts[0] to amounts[1] else amounts[1] to amounts[0]
@@ -823,9 +925,9 @@ object BookPrices {
             // Its title: the line just before "By:", else the picture's description.
             val byAt = parts.indexOfFirst { it.startsWith("By", true) && (it.length <= 3 || it[2] == ':' || it[2] == ' ') }
             val title = parts.getOrNull(byAt - 1)?.takeIf { byAt > 0 && !it.endsWith("%") && !it.contains('₹') }
-                ?: Regex("""(?i)(?:alt|title)="([^"]{3,200})"""").find(chunk)?.groupValues?.get(1)?.let(::unescape)
+                ?: RX_44.find(chunk)?.groupValues?.get(1)?.let(::unescape)
                     // The redesigned site describes each picture as "Cover of <title>".
-                    ?.replace(Regex("(?i)^\\s*(?:cover\\s+(?:image\\s+)?of|book\\s+cover\\s*(?:of|:)?)\\s+"), "")
+                    ?.replace(RX_45, "")
             val format = Regex("(?i)\\b(Paperback|Hardcover|Hardback|Board book|Mass Market)\\b").find(chunk)?.value?.replaceFirstChar { it.uppercase() }?.replace("Hardback", "Hardcover")
             val u = m.groupValues[1].let { if (it.startsWith("/")) "https://www.bookswagon.com$it" else it }
             out[isbn] = BwTile(u, isbn, title?.trim(), price, mrp, format)
@@ -847,11 +949,11 @@ object BookPrices {
      */
     private fun bwTitle(html: String): String? {
         bwBook(html)?.title?.let { return it }
-        fun clean(s: String) = unescape(s.replace(Regex("<[^>]+>"), " ")).replace(Regex("\\s+"), " ").trim()
-        Regex("""(?is)<h1[^>]*product-title[^>]*>(.*?)</h1>""").find(html)?.groupValues?.get(1)?.let(::clean)?.takeIf { it.isNotBlank() }?.let { return it }
-        Regex("""(?is)<h1[^>]*>(.*?)</h1>""").findAll(html).map { clean(it.groupValues[1]) }.firstOrNull { it.length > 2 && it != "BW" }?.let { return it }
+        fun clean(s: String) = unescape(s.replace(RX_22, " ")).replace(RX_1, " ").trim()
+        RX_46.find(html)?.groupValues?.get(1)?.let(::clean)?.takeIf { it.isNotBlank() }?.let { return it }
+        RX_47.findAll(html).map { clean(it.groupValues[1]) }.firstOrNull { it.length > 2 && it != "BW" }?.let { return it }
         // "Buy The Great Indian Novel Book by Shashi Tharoor - BooksWagon"
-        return meta(html, "og:title")?.let(::unescape)?.substringBefore(" | ")?.replace(Regex("(?i)\\s+-\\s+books?wagon.*$"), "")
+        return meta(html, "og:title")?.let(::unescape)?.substringBefore(" | ")?.replace(RX_48, "")
             ?.removePrefix("Buy ")?.substringBefore(" by ")?.trim()?.removeSuffix(" Book")?.trim()?.ifBlank { null }
     }
 
@@ -860,9 +962,9 @@ object BookPrices {
 
     /** The selling price on a Bookswagon page, however it's marked up. */
     private fun bwPrice(html: String): Double? =
-        money(Regex(""""price"\s*:\s*"?([\d,.]+)"?""").find(html)?.groupValues?.get(1))
-            ?: money(Regex("""itemprop=["']price["'][^>]*content=["']([\d.,]+)""").find(html)?.groupValues?.get(1))
-            ?: money(Regex("""(?is)(?:our\s*price|offer\s*price|lblOfferPrice|lblourprice|actualprice|sell(?:ing)?\s*price|price-?box|sellingprice)[^₹]{0,240}₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1))
+        money(RX_49.find(html)?.groupValues?.get(1))
+            ?: money(RX_50.find(html)?.groupValues?.get(1))
+            ?: money(RX_51.find(html)?.groupValues?.get(1))
 
     /**
      * Bookswagon's address for a book's page: /book/<the title's and author's main words>/<ISBN>
@@ -870,7 +972,7 @@ object BookPrices {
      */
     private fun bwAddresses(book: Book, isbn: String): List<String> {
         val stop = setOf("the", "a", "an", "of", "and", "in", "to", "for", "on", "at", "by", "with", "from", "edition", "book", "novel")
-        fun words(t: String?) = t.orEmpty().lowercase().replace(Regex("[^a-z0-9 ]"), " ").split(' ').filter { it.isNotBlank() && it !in stop }
+        fun words(t: String?) = t.orEmpty().lowercase().replace(RX_52, " ").split(' ').filter { it.isNotBlank() && it !in stop }
         val title = withoutEdition(tidyShopTitle(book.displayTitle)).substringBefore(":")
         val slug = (words(title).take(4) + words(book.author?.substringBefore(',')?.substringBefore('&'))).take(5).joinToString("-").ifBlank { "book" }
         return listOf("https://www.bookswagon.com/book/$slug/$isbn", "https://www.bookswagon.com/book/book/$isbn").distinct()
@@ -895,8 +997,8 @@ object BookPrices {
             return PriceListing("bookswagon", url, title, d.format, d.publisher ?: publisherIn(html), pagesIn(html), editionOf(title), d.price, d.inStock)
         }
         val binding = Regex("""(?i)(?:binding|format)\s*(?:[:\s]|</?[a-z][^>]*>){0,8}(Paperback|Hardcover|Hardback|Board book|Mass Market)""").find(html)?.groupValues?.get(1)
-            ?: Regex("""(?i)\b(Paperback|Hardcover|Hardback|Board book|Mass Market)\b""").find(html)?.value
-        val price = money(Regex(""""price"\s*:\s*"?([\d,.]+)"?""").find(html)?.groupValues?.get(1))
+            ?: RX_53.find(html)?.value
+        val price = money(RX_49.find(html)?.groupValues?.get(1))
         return PriceListing("bookswagon", url, title, binding, publisherIn(html), pagesIn(html), editionOf(title), price)
     }
 
@@ -905,9 +1007,9 @@ object BookPrices {
     private val ASIN = Regex("""data-asin="([A-Z0-9]{10})"""")
 
     private fun amazon(book: Book, link: String?, now: Long, pinned: Boolean = false): List<PricePoint> {
-        fun titleOf(html: String) = Regex("""id="productTitle"[^>]*>\s*([^<]+)<""").find(html)?.groupValues?.get(1)?.trim()
+        fun titleOf(html: String) = RX_54.find(html)?.groupValues?.get(1)?.trim()
         // A pasted short link (amzn.in/d/…) is followed to its product.
-        val linked = link?.let { Regex("/(?:dp|gp/product|d)/([A-Z0-9]{10})").find(it)?.groupValues?.get(1) ?: amazonAsin(it) }
+        val linked = link?.let { RX_55.find(it)?.groupValues?.get(1) ?: amazonAsin(it) }
         var asin: String? = null
         var html: String? = null
         var title: String? = null
@@ -929,7 +1031,7 @@ object BookPrices {
             for (qRaw in (listOfNotNull(isbn13(book)) + queries(book)).distinct()) {
                 if (candidates.size >= 6) break
                 val page = runCatching { get("https://www.amazon.in/s?k=${URLEncoder.encode(qRaw, "UTF-8")}&i=stripbooks") }.getOrNull() ?: continue
-                candidates += Regex("""(?s)<div[^>]+data-asin="([A-Z0-9]{10})"[^>]*data-component-type="s-search-result"(.{0,1500})""")
+                candidates += RX_56
                     .findAll(page).filter { !it.groupValues[2].contains("AdHolder") && !it.groupValues[2].contains("Sponsored") }
                     .map { it.groupValues[1] }.toList()
                     .ifEmpty { ASIN.findAll(page).map { it.groupValues[1] }.filter { it.isNotBlank() }.toList() }
@@ -959,7 +1061,7 @@ object BookPrices {
         val format = amazonFormat(html)
         val out = arrayListOf(PricePoint("amazon", now, price, mrp?.takeIf { price == null || it > price }, !unavailable && price != null, format ?: "Print", url, title))
         // The Kindle edition's price, from the formats offered beside it.
-        Regex("""(?s)Kindle Edition.{0,600}?₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1)?.let(::money)
+        RX_57.find(html)?.groupValues?.get(1)?.let(::money)
             ?.takeIf { format?.contains("Kindle", true) != true }
             ?.let { out += PricePoint("amazon", now, it, null, true, "Kindle", url, title) }
         return out
@@ -975,30 +1077,30 @@ object BookPrices {
         val mrp = amazonMrp(html)
         val buyBox = Regex("""(?s)id="(?:corePriceDisplay_desktop_feature_div|corePrice_feature_div|apex_offerDisplay_desktop|apex_desktop)".{0,3000}""").find(html)?.value.orEmpty()
         val candidates = sequence {
-            Regex("""(?s)twister-plus-buying-options-price-data[^>]*>\s*(\{.*?\}|\[.*?\])\s*</""").find(html)?.groupValues?.get(1)?.let { j ->
-                Regex(""""displayPrice"\s*:\s*"[^"\d]*([\d,]+(?:\.\d+)?)"[^}]*"buyingOptionType"\s*:\s*"NEW"""").find(j)?.groupValues?.get(1)?.let { yield(money(it)) }
-                Regex(""""priceAmount"\s*:\s*([\d.]+)""").find(j)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_58.find(html)?.groupValues?.get(1)?.let { j ->
+                RX_59.find(j)?.groupValues?.get(1)?.let { yield(money(it)) }
+                RX_60.find(j)?.groupValues?.get(1)?.let { yield(money(it)) }
             }
-            Regex("""id="(?:attach-base-product-price|twister-plus-price-data-price)"[^>]*value="([\d.]+)"""").find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
-            Regex("""(?s)class="[^"]*(?:priceToPay|apexPriceToPay)[^"]*".{0,600}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
-            Regex("""(?s)class="a-price-whole">\s*([\d,]+)""").find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
-            Regex("""id="(?:price|newBuyBoxPrice|price_inside_buybox)"[^>]*>\s*₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_61.find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_62.find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_63.find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_64.find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
         }
         return candidates.filterNotNull().firstOrNull { mrp == null || it >= mrp * 0.25 }
     }
 
     /** The page's M.R.P. (the printed price, struck through). */
     private fun amazonMrp(html: String): Double? =
-        money(Regex("""(?s)M\.R\.P\.?:?.{0,300}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1))
+        money(RX_65.find(html)?.groupValues?.get(1))
 
     /** The format the Amazon page is for: its subtitle, the "Format:" line, the selected format swatch, or the binding in its data. */
     private fun amazonFormat(html: String): String? =
-        Regex("""(?s)id="productSubtitle"[^>]*>\s*([A-Za-z ]+)""").find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..29 }
-            ?: Regex("""(?s)Format:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([A-Za-z][A-Za-z ]{2,28})""").find(html)?.groupValues?.get(1)?.trim()
-            ?: Regex("""id="tmm-grid-swatch-([A-Z_]+)"[^>]*class="[^"]*\bselected""").find(html)?.groupValues?.get(1)?.let(::swatchName)
-            ?: Regex("""class="[^"]*\bselected[^"]*"[^>]*id="tmm-grid-swatch-([A-Z_]+)"""").find(html)?.groupValues?.get(1)?.let(::swatchName)
-            ?: Regex("""(?s)class="[^"]*swatchElement selected[^"]*".{0,400}?<span>\s*([A-Za-z][A-Za-z ]{2,28})\s*</span>""").find(html)?.groupValues?.get(1)?.trim()
-            ?: Regex(""""binding"\s*:\s*"([A-Za-z ]{3,28})"""").find(html)?.groupValues?.get(1)
+        RX_66.find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..29 }
+            ?: RX_67.find(html)?.groupValues?.get(1)?.trim()
+            ?: RX_68.find(html)?.groupValues?.get(1)?.let(::swatchName)
+            ?: RX_69.find(html)?.groupValues?.get(1)?.let(::swatchName)
+            ?: RX_70.find(html)?.groupValues?.get(1)?.trim()
+            ?: RX_71.find(html)?.groupValues?.get(1)
 
     private fun swatchName(id: String) = id.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
 
@@ -1024,8 +1126,8 @@ object BookPrices {
     private fun unescape(s: String) = android.text.Html.fromHtml(s, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
 
     private fun isbnIn(html: String): String? =
-        Regex("""(?is)ISBN-13[^0-9]{0,40}(97[89][-\s]?[0-9][-0-9\s]{8,14})""").find(html)?.groupValues?.get(1)?.filter { it.isDigit() }?.takeIf { it.length == 13 }
-            ?: Regex("""(?is)ISBN-10[^0-9]{0,40}([0-9]{9}[0-9Xx])""").find(html)?.groupValues?.get(1)
+        RX_72.find(html)?.groupValues?.get(1)?.filter { it.isDigit() }?.takeIf { it.length == 13 }
+            ?: RX_73.find(html)?.groupValues?.get(1)
 
     /**
      * Reads the book on a pasted Amazon.in, Bookswagon or Atlantic Books page: its title, author,
@@ -1054,7 +1156,7 @@ object BookPrices {
                 val data = bwBook(html)
                 val title = bwTitle(html) ?: throw PriceException("No book on that page")
                 val author = data?.author
-                    ?: Regex("""(?is)(?:\bby\b|author)[^<]{0,30}<a[^>]*>([^<]{2,80})</a>""").find(html)?.groupValues?.get(1)?.let(::unescape)
+                    ?: RX_74.find(html)?.groupValues?.get(1)?.let(::unescape)
                 val isbn = Regex("/(\\d{13})").find(url)?.groupValues?.get(1) ?: data?.isbn ?: isbnIn(html)
                 val fake = Book(document = "x", title = title, author = author, percentage = 0.0, status = null, timestamp = 0, isbn = isbn)
                 Found("bookswagon", url, title, author, isbn, bwCover(meta(html, "og:image")), bookswagon(fake, url, now, pinned = true))
@@ -1074,10 +1176,10 @@ object BookPrices {
                 val asin = amazonAsin(link) ?: throw PriceException("That Amazon address isn't a product's page")
                 val url = "https://www.amazon.in/dp/$asin"
                 fun titleIn(html: String): String? =
-                    Regex("""id="productTitle"[^>]*>\s*([^<]+)<""").find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
-                        ?: Regex("""id="title"[^>]*>\s*(?:<span[^>]*>)?\s*([^<]{3,})<""").find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
+                    RX_54.find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
+                        ?: RX_75.find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
                         ?: meta(html, "title")?.let(::unescape)?.substringBefore(" : ")?.substringBefore(": Amazon")?.takeIf { it.isNotBlank() && !it.contains("Amazon.in", true) }
-                        ?: Regex("""(?is)<title>\s*(?:Amazon\.in\s*:\s*(?:Buy\s+)?)?([^<]+?)\s*(?:Book Online at.*|:\s*Amazon\.in.*)?</title>""").find(html)?.groupValues?.get(1)
+                        ?: RX_76.find(html)?.groupValues?.get(1)
                             ?.let(::unescape)?.takeIf { it.isNotBlank() && !it.contains("Robot", true) && !it.equals("Amazon.in", true) }
                 // The product page, then its mobile page (a robot check on one often lets the other through).
                 var html = ""
@@ -1091,12 +1193,12 @@ object BookPrices {
                 var cover: String? = null
                 var isbn: String? = null
                 if (title != null) {
-                    author = Regex("""(?s)class="author[^"]*".{0,400}?<a[^>]*>([^<]{2,80})</a>""").find(html)?.groupValues?.get(1)?.let(::unescape)
-                    cover = Regex("""data-old-hires="(https[^"]+)"""").find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-                        ?: Regex(""""hiRes":"(https[^"]+)"""").find(html)?.groupValues?.get(1)
-                        ?: Regex("""id="(?:landingImage|imgBlkFront|ebooksImgBlkFront)"[^>]*src="(https[^"]+)"""").find(html)?.groupValues?.get(1)
+                    author = RX_77.find(html)?.groupValues?.get(1)?.let(::unescape)
+                    cover = RX_10.find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+                        ?: RX_11.find(html)?.groupValues?.get(1)
+                        ?: RX_78.find(html)?.groupValues?.get(1)
                     isbn = isbnIn(html)
-                } else if (Regex("^[0-9]{9}[0-9X]$").matches(asin)) {
+                } else if (RX_79.matches(asin)) {
                     // Amazon wouldn't show the page, but a printed book's ASIN is its ISBN: the book from Google Books.
                     val v = runCatching {
                         JSONObject(get("https://www.googleapis.com/books/v1/volumes?q=isbn:$asin")).optJSONArray("items")?.optJSONObject(0)?.optJSONObject("volumeInfo")
@@ -1151,7 +1253,7 @@ object BookPrices {
         val named = ld.firstOrNull { it.optString("name").isNotBlank() }
         val offer = ld.firstNotNullOfOrNull { offerOf(it.opt("offers")) }
         val title = (named?.optString("name")?.ifBlank { null } ?: meta(html, "og:title")
-            ?: Regex("(?is)<h1[^>]*>(.*?)</h1>").find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), ""))
+            ?: RX_80.find(html)?.groupValues?.get(1)?.replace(RX_22, ""))
             ?.let(::unescape)?.let(::cleanTitle)?.takeIf { it.length >= 2 }
         val author = ld.firstNotNullOfOrNull { authorOf(it.opt("author")) }
             ?: meta(html, "book:author")?.takeIf { !it.startsWith("http") } ?: meta(html, "author")?.takeIf { it.length in 3..60 }
@@ -1160,12 +1262,12 @@ object BookPrices {
         val cover = ld.firstNotNullOfOrNull { imageOf(it.opt("image")) } ?: meta(html, "og:image")
         val price = offer?.let { o -> money(o.optString("price").ifBlank { o.optString("lowPrice") }) }
             ?: money(meta(html, "product:price:amount")) ?: money(meta(html, "og:price:amount"))
-            ?: Regex("""itemprop="price"[^>]*content="([0-9.,]+)"""").find(html)?.groupValues?.get(1)?.let(::money)
+            ?: RX_81.find(html)?.groupValues?.get(1)?.let(::money)
         val availability = offer?.optString("availability")?.ifBlank { null } ?: meta(html, "product:availability") ?: meta(html, "og:availability")
-        val inStock = availability?.let { a -> !Regex("(?i)out.?of.?stock|sold.?out|discontinued|unavailable").containsMatchIn(a) } ?: true
+        val inStock = availability?.let { a -> !RX_82.containsMatchIn(a) } ?: true
         val format = ld.firstNotNullOfOrNull { it.optString("bookFormat").substringAfterLast('/').ifBlank { null } }
             ?.replace("EBook", "Ebook")?.replace("Hardback", "Hardcover")
-            ?: Regex("(?i)\\b(paperback|hardcover|hardback|board book)\\b").find(title.orEmpty() + " " + url)?.value?.lowercase()?.replaceFirstChar { it.uppercase() }?.replace("Hardback", "Hardcover")
+            ?: RX_83.find(title.orEmpty() + " " + url)?.value?.lowercase()?.replaceFirstChar { it.uppercase() }?.replace("Hardback", "Hardcover")
         return SitePage(url, title, author, isbn, cover, price, inStock, format)
     }
 
@@ -1187,7 +1289,7 @@ object BookPrices {
                 is org.json.JSONArray -> for (i in 0 until x.length()) walk(x.opt(i), depth + 1)
             }
         }
-        Regex("""(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>""").findAll(html).forEach { m ->
+        RX_84.findAll(html).forEach { m ->
             runCatching { org.json.JSONTokener(m.groupValues[1].trim()).nextValue() }.getOrNull()?.let { walk(it, 0) }
         }
         return found
@@ -1219,11 +1321,11 @@ object BookPrices {
 
     /** A shop's page title without the shop's words: "Buy X Book Online at…", "X (Paperback) | Flipkart". */
     private fun cleanTitle(t: String): String = t
-        .replace(Regex("(?i)^buy\\s+"), "")
-        .replace(Regex("(?i)\\s+(?:book\\s+)?online\\s+at\\s+.*$"), "")
-        .replace(Regex("(?i)\\s*[|–—-]\\s*(?:buy|shop|order|online|flipkart|amazon|crossword|sapna|bookchor|best price).*$"), "")
-        .replace(Regex("(?i)\\s*:\\s*buy\\b.*$"), "")
-        .replace(Regex("(?i)\\s*\\((?:paperback|hardcover|hardback|english|board book)[^)]*\\)"), "")
+        .replace(RX_85, "")
+        .replace(RX_86, "")
+        .replace(RX_87, "")
+        .replace(RX_88, "")
+        .replace(RX_89, "")
         .trim().trim('-', '|', ':').trim()
 
     /** A book named by a shop's address: "last-song-of-ash-paperback-adrian-tchaikovsky" -> Last Song of Ash, Adrian Tchaikovsky. */
@@ -1256,9 +1358,9 @@ object BookPrices {
             if (loc == null) {
                 // No more redirects: the page itself names its product.
                 return ASIN_IN.find(r.url.ifBlank { url })?.groupValues?.get(1)
-                    ?: Regex("""name="ASIN"[^>]*value="([A-Z0-9]{10})"""").find(r.body)?.groupValues?.get(1)
-                    ?: Regex(""""asin"\s*:\s*"([A-Z0-9]{10})"""").find(r.body)?.groupValues?.get(1)
-                    ?: Regex("""<link rel="canonical" href="[^"]*/dp/([A-Z0-9]{10})""").find(r.body)?.groupValues?.get(1)
+                    ?: RX_90.find(r.body)?.groupValues?.get(1)
+                    ?: RX_91.find(r.body)?.groupValues?.get(1)
+                    ?: RX_92.find(r.body)?.groupValues?.get(1)
             }
             ASIN_IN.find(java.net.URLDecoder.decode(loc, "UTF-8"))?.groupValues?.get(1)?.let { return it }
             url = loc
@@ -1266,7 +1368,7 @@ object BookPrices {
         return null
     }
 
-    private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+    private const val DESKTOP_UA = Http.DESKTOP_UA
 
     /** One book on an Amazon wish list. */
     data class Wished(val asin: String, val title: String, val author: String?, val format: String?, val price: Double?, val cover: String?)
@@ -1293,7 +1395,7 @@ object BookPrices {
         }
         // The list's own address (a short amzn.in link followed first), in list view.
         val listId = Regex("/(?:hz/)?wishlist/(?:ls/|genericItemsPage/)?([A-Z0-9]{10,16})").find(link)?.groupValues?.get(1)
-            ?: Regex("/(?:hz/)?wishlist/(?:ls/|genericItemsPage/)?([A-Z0-9]{10,16})").find(runCatching { page(link).url }.getOrDefault(""))?.groupValues?.get(1)
+            ?: RX_93.find(runCatching { page(link).url }.getOrDefault(""))?.groupValues?.get(1)
             ?: throw PriceException("That isn't a wish list's address (open the list, then Share › Copy link)")
         val first = page("https://www.amazon.in/hz/wishlist/ls/$listId?viewType=list")
         val out = LinkedHashMap<String, Wished>()
@@ -1308,7 +1410,7 @@ object BookPrices {
                 val grid = Regex("""(?s)<li[^>]*data-itemId="([A-Z0-9]+)"(.*?)</li>""").findAll(html).mapNotNull { m ->
                     val body = m.groupValues[2]
                     val asin = Regex("/dp/([A-Z0-9]{10})").find(body)?.groupValues?.get(1) ?: return@mapNotNull null
-                    if (!Regex("^[0-9]{9}[0-9X]$").matches(asin)) return@mapNotNull null
+                    if (!RX_79.matches(asin)) return@mapNotNull null
                     val title = Regex("""(?:aria-label|title)="([^"]{2,})"""").find(body)?.groupValues?.get(1)?.let(::unescape) ?: return@mapNotNull null
                     val price = Regex("""a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(body)?.groupValues?.get(1)?.let(::money)
                     val cover = Regex("""<img[^>]+src="(https[^"]+)"""").find(body)?.groupValues?.get(1)
@@ -1320,27 +1422,27 @@ object BookPrices {
             for (id in ids) {
                 // The name is the link's title (attributes in either order), else its text.
                 val name = Regex("""<a[^>]*id="itemName_$id"[^>]*>""").find(html)?.value
-                val titleAttr = name?.let { Regex("""title="([^"]*)"""").find(it)?.groupValues?.get(1) }
+                val titleAttr = name?.let { RX_94.find(it)?.groupValues?.get(1) }
                 val title = titleAttr?.takeIf { it.isNotBlank() }?.let(::unescape)
                     ?: Regex("""(?s)id="itemName_$id"[^>]*>([^<]+)<""").find(html)?.groupValues?.get(1)?.let(::unescape) ?: continue
-                val href = name?.let { Regex("""href="([^"]+)"""").find(it)?.groupValues?.get(1) }
-                val asin = href?.let { Regex("/dp/([A-Z0-9]{10})").find(it)?.groupValues?.get(1) } ?: continue
+                val href = name?.let { RX_95.find(it)?.groupValues?.get(1) }
+                val asin = href?.let { RX_96.find(it)?.groupValues?.get(1) } ?: continue
                 val byline = Regex("""(?s)id="item-byline-$id"[^>]*>(.*?)</span>""").find(html)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), " ")?.let(::unescape)?.replace(Regex("\\s+"), " ")
-                val format = byline?.let { Regex("""\(([^)]*)\)\s*$""").find(it)?.groupValues?.get(1) }
-                val bookish = format?.let { Regex("(?i)paperback|hardcover|hardback|kindle|mass market|board book|audible|audiobook|library binding|flexibound").containsMatchIn(it) } == true
+                val format = byline?.let { RX_97.find(it)?.groupValues?.get(1) }
+                val bookish = format?.let { RX_98.containsMatchIn(it) } == true
                 if (!bookish) continue
-                val author = byline?.removePrefix("by ")?.substringBefore(" (")?.trim()?.takeIf { it.isNotBlank() }
+                val author = byline.removePrefix("by ")?.substringBefore(" (")?.trim()?.takeIf { it.isNotBlank() }
                 val price = Regex("""(?s)id="itemPrice_$id".{0,300}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1)?.let(::money)
                     ?: Regex("""data-price="([\d.]+)"[^>]*data-itemid="$id"""").find(html)?.groupValues?.get(1)?.let(::money)
                 // The item's picture: in its own block (list view puts it before the name), full size.
                 val cover = (Regex("""(?s)id="itemImage_$id".{0,400}?src="(https[^"]+)"""").find(html)?.groupValues?.get(1)
                     ?: Regex("""(?s)data-itemId="$id".{0,4000}?<img[^>]+src="(https://m\.media-amazon\.com/images/I/[^"]+)"""").find(html)?.groupValues?.get(1))
-                    ?.replace(Regex("""\._[A-Z0-9_,]+_\."""), ".")
+                    ?.replace(RX_99, ".")
                 out[asin] = Wished(asin, title, author, format, price, cover)
             }
             // More of the list, a page at a time.
             val more = Regex("""name="showMoreUrl"[^>]*value="([^"]+)"""").find(html)?.groupValues?.get(1)
-                ?: Regex(""""showMoreUrl"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.get(1)
+                ?: RX_100.find(html)?.groupValues?.get(1)
             if (more.isNullOrBlank() || ++pages >= 15) break
             html = runCatching { page(if (more.startsWith("/")) "https://www.amazon.in" + unescape(more) else unescape(more)).body }.getOrNull() ?: break
             Thread.sleep(500)
@@ -1441,7 +1543,7 @@ object BookPrices {
                     val rest = byCheck[h.at].orEmpty().filter { it.store != h.store && it.price != null && it.inStock && it.format != "Kindle" }.mapNotNull { it.price }
                     h.price == null || h.format == "Kindle" || rest.isEmpty() || h.price >= rest.min() * 0.4
                 }.filter { h ->
-                    h.store !in wrong && !(h.store in moved && h.url != null && h.url != moved[h.store]) && (h.store in cur.pinned || h.title == null || (if (h.store == "bookswagon") loose { matches(book, h.title, h.url?.let { u -> Regex("/(\\d{13})").find(u)?.groupValues?.get(1) }) } else matches(book, h.title, h.url?.let { u -> Regex("/(\\d{13})").find(u)?.groupValues?.get(1) })))
+                    h.store !in wrong && !(h.store in moved && h.url != null && h.url != moved[h.store]) && (h.store in cur.pinned || h.title == null || (if (h.store == "bookswagon") loose { matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) }) } else matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) })))
                 }
                 s.copy(priceWatch = s.priceWatch + (w.document to cur.copy(
                     history = (keep + points2.map { if (it.url == "drop") it.copy(url = null) else it }).takeLast(400),
@@ -1473,6 +1575,40 @@ object BookPrices {
      * Drops worth saying: under your price, or 10% or more under the lowest seen before, and not
      * said already at this price or lower. Marks them said.
      */
+    /**
+     * Watched books newly on sale at a shop: sold out there at its check before, or not listed there
+     * at all (that shop was looked in and didn't have it), and on sale there now; whatever the other
+     * shops had meanwhile (in stock at Amazon, sold out or missing at Bookswagon: the alert is for
+     * Bookswagon). A shop never looked in before (one the app has only just started following) doesn't
+     * count. Each shop's arrival comes up once. [Triple.third] says which: "back" or "new".
+     */
+    fun newRestocks(store: Store): List<Restock> {
+        val s = store.snapshot
+        val out = ArrayList<Triple<Book, PricePoint, String>>()
+        for (w in s.priceWatch.values) {
+            for ((shop, pts) in w.history.filter { it.format != "Kindle" }.groupBy { it.store }) {
+                val byCheck = pts.groupBy { it.at }.toSortedMap(compareByDescending { it })
+                if (byCheck.size < 2) continue
+                val (last, nowPts) = byCheck.entries.first()
+                val beforePts = byCheck.entries.elementAt(1).value
+                val key = "restock.${w.document}.$shop"
+                // Told about this check already (the app and the background job both ask).
+                if (s.extras[key] == last.toString()) continue
+                // In stock there before: nothing new. Otherwise either sold out there (its page known)
+                // or not listed there at all (looked for, not found): both alert once it's on sale.
+                val was = beforePts.any { it.inStock && it.price != null }
+                val now = nowPts.filter { it.inStock && it.price != null }.minByOrNull { it.price!! } ?: continue
+                val kind = if (beforePts.any { it.url != null || it.title != null }) "back" else "new"
+                if (!was) w.book(s)?.let { out += Triple(it, now, "$key=$last=$kind") }
+            }
+        }
+        if (out.isNotEmpty()) store.update { st -> st.copy(extras = st.extras + out.associate { it.third.split('=').let { (k, at) -> k to at } }) }
+        return out.map { (b, p, t) -> Restock(b, p, firstTime = t.substringAfterLast('=') == "new") }
+    }
+
+    /** A watched book on sale at a shop: again ([firstTime] false) or the first time it's there. */
+    data class Restock(val book: Book, val at: PricePoint, val firstTime: Boolean)
+
     fun newDrops(store: Store): List<Pair<Book, PricePoint>> {
         val out = ArrayList<Pair<Book, PricePoint>>()
         store.update { s ->

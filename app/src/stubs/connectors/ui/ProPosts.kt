@@ -8,7 +8,7 @@ import io.github.prithirajn.readync.data.Store
 /** Stand-in for the full edition's own posting: nothing here. */
 object ProPosts {
     const val available = false
-    class Network(val id: String, val name: String, val hint: String)
+    class Network(val id: String, val name: String, val hint: String, val logo: Int? = null)
     val networks: List<Network> = emptyList()
     fun connected(s: Snapshot, id: String): Boolean = false
     fun summary(s: Snapshot, id: String): String = ""

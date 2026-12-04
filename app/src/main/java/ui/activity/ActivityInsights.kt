@@ -56,21 +56,59 @@ import java.util.Locale
 private fun openBook(document: String) { AppActions.pending.value = AppAction.OpenBook(document) }
 
 /** The reading half of the Activity page, as list items. */
-internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, onReviewClosed: () -> Unit) {
+internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, recapOpen: Boolean, onRecapOpened: () -> Unit, onReviewClosed: () -> Unit) {
     // Worked out in the background (a moment, the first time only): until then just the header.
     if (data == null) return
-    // Today, this week and your streak on the device's screen, first.
+    val m = data.more
+    // Sections folded away (tap a section's name), remembered with the library.
+    val folded = state.extras["stats.folded"]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty()
+    fun toggle(k: String) = vm.setExtra("stats.folded", (if (k in folded) folded - k else folded + k).joinToString(",").ifEmpty { null })
+    fun LazyListScope.section(k: String, title: String, line: String) = item(key = "s-$k", contentType = "section") { StatsSection(title, line, k in folded) { toggle(k) } }
+    // ---- Now: today and this week, when your books will be done, the week's recap, this day in other years.
     item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { TodayPanel(data) } } }
-    // The things made from your reading: Wrapped, today's review, the shelf poster.
-    item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column(Modifier.riseIn(1)) { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
-    // How you read (the Library already lists what you're reading).
+    if (m.forecasts.isNotEmpty()) item(key = "forecasts", contentType = "forecasts") { ForecastsCard(vm, m.forecasts) }
+    item(key = "recap", contentType = "recap") { RecapCard(vm, state, m.recap, recapOpen, onRecapOpened) }
+    if (m.onThisDay.isNotEmpty()) item(key = "onthisday", contentType = "onthisday") { OnThisDayCard(m.onThisDay) }
+    // ---- Patterns: how and when you read.
+    section("patterns", "Patterns", "How, when and how fast you read")
+    if ("patterns" !in folded) {
+    item(key = "months", contentType = "months") { MonthCompareCard(m.months) }
     data.rhythm?.let { r -> item(key = "rhythm", contentType = "rhythm") { DebugTimed("rhythm") { RhythmCard(r) } } }
     // When in the day you read, from your CrossPoint device's measured sessions.
     io.github.prithirajn.readync.sync.ReadingSessions.fromJson(state.extras[io.github.prithirajn.readync.sync.ReadingSessions.KEY])?.takeIf { it.count > 0 }?.let { w ->
         item(key = "when", contentType = "when") { DebugTimed("when") { WhenCard(state, w) } }
     }
     item(key = "heat", contentType = "heat") { DebugTimed("heat") { HeatmapCard(state, data) } }
+    m.speed?.let { item(key = "speed", contentType = "speed") { SpeedCard(it) } }
+    }
+    // ---- You: your taste, your stars against others', where you stop.
+    if (m.drift != null || m.crowd != null || m.dnf != null || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
+        section("you", "You", "Your taste, your stars, where you stop")
+        if ("you" !in folded) {
+        m.drift?.let { item(key = "drift", contentType = "drift") { DriftCard(it) } }
+        m.crowd?.let { item(key = "crowd", contentType = "crowd") { CrowdCard(it) } }
+        if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
+        m.dnf?.let { item(key = "dnf", contentType = "dnf") { DnfCard(it) } }
+        }
+    }
+    // ---- Up next: your series and your to-read pile.
+    if (m.series.isNotEmpty() || m.pile != null) {
+        section("next", "Up next", "Your series and your to-read pile")
+        if ("next" !in folded) {
+        if (m.series.isNotEmpty()) item(key = "series", contentType = "series") { SeriesCard(m.series) }
+        m.pile?.let { item(key = "pile", contentType = "pile") { PileCard(it) } }
+        }
+    }
+    // ---- Your year: the goal, what it needs, your pages made physical, stamps, and Wrapped.
+    section("year", "Your year", "The goal, your stamps, and your year to share")
+    if ("year" !in folded) {
     item(key = "year", contentType = "year") { DebugTimed("year") { YearCard(vm, state, data.year) } }
+    m.pace?.let { item(key = "pace", contentType = "pace") { Box(Modifier.padding(top = 10.dp)) { GoalPaceCard(it) } } }
+    m.scale?.let { item(key = "scale", contentType = "scale") { FunScaleCard(it) } }
+    item(key = "stamps", contentType = "stamps") { StampsCard(vm, state, m.stamps) }
+    // The things made from your reading: Wrapped and the pictures.
+    item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
+    }
 }
 
 // ---- What needs you ----

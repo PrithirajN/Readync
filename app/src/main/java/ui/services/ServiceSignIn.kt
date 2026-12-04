@@ -160,8 +160,8 @@ private fun OAuthPage(t: Tracker, start: OAuthStart, onClose: () -> Unit, onCode
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val c = Cp.colors
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(c.page).systemBarsPadding()) {
+    Dialog(onDismissRequest = onClose, properties = FullScreen) {
+        Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconCircleButton(R.drawable.lucide_x, "Cancel", onClose)
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -174,9 +174,10 @@ private fun OAuthPage(t: Tracker, start: OAuthStart, onClose: () -> Unit, onCode
             error?.let { Text(it, style = CpType.small, color = c.errorText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             RowDivider()
             AndroidView(
+                onRelease = { Webs.release(it) },
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    Webs.make(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = object : WebViewClient() {

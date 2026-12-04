@@ -7,6 +7,9 @@ import io.github.prithirajn.readync.net.ServiceException
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[^\\p{L}\\p{N}]+")
+
 /*
  * Shared by the reading apps and servers linked like crosspoint-sync's connectors (Audiobookshelf,
  * Jellyfin, BookOrbit, BookFusion, Readest, Readwise Reader, Spotify, Micro.blog, another KOSync
@@ -145,7 +148,7 @@ object Anchors {
 
     /** A chapter title as (its number, its other words): "04 - Chapter Four: The Storm" -> (4, {storm}). */
     internal fun key(title: String): kotlin.Pair<Int?, Set<String>> {
-        val words = title.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val words = title.lowercase().split(RX_1).filter { it.isNotEmpty() }
         var number: Int? = null
         val rest = LinkedHashSet<String>()
         for ((i, w) in words.withIndex()) {
@@ -194,12 +197,30 @@ object Anchors {
         return out.takeIf { it.size >= 2 }
     }
 
-    /** Every point places are mapped through for this audiobook: its matched chapters and your "Not the right spot?" one. */
+    /** Places found by listening ([AudioAlign]) for this audiobook, oldest first. */
+    fun heard(session: Session, externalId: String?): List<Anchor> {
+        val arr = session.data.optJSONObject("heard")?.optJSONArray(externalId ?: return emptyList()) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i -> arr.optJSONArray(i)?.let { Anchor(it.optDouble(0), it.optDouble(1)) } }
+            .filter { it.text > 0 && it.text < 1 && it.audio > 0 && it.audio < 1 }
+    }
+
+    /** Keeps a place found by listening; the newest win where they'd cross, and the last 40 are kept. */
+    fun addHeard(session: Session, externalId: String, a: Anchor) {
+        val kept = heard(session, externalId).filter { (it.text < a.text && it.audio < a.audio) || (it.text > a.text && it.audio > a.audio) }
+            .filter { kotlin.math.abs(it.text - a.text) > 0.0005 }.takeLast(39) + a
+        val all = session.data.optJSONObject("heard") ?: JSONObject()
+        all.put(externalId, JSONArray().also { arr -> kept.forEach { arr.put(JSONArray().put(it.text).put(it.audio)) } })
+        session.put("heard", all)
+    }
+
+    /** Every point places are mapped through for this audiobook: your "Not the right spot?" one, the places found by listening, and its matched chapters, in that order of trust. */
     fun points(session: Session, link: Link): List<Anchor> {
         val chapters = chapterMap(session, link.externalId)?.pairs.orEmpty().map { Anchor(it.text, it.audio) }
-        val mine = of(session, link)
-        // Yours wins: chapter points that would cross it are left out.
-        val kept = if (mine == null) chapters else chapters.filter { (it.text < mine.text && it.audio < mine.audio) || (it.text > mine.text && it.audio > mine.audio) } + mine
+        fun agrees(a: Anchor, b: Anchor) = (a.text < b.text && a.audio < b.audio) || (a.text > b.text && a.audio > b.audio)
+        val kept = ArrayList<Anchor>()
+        of(session, link)?.let { kept += it }
+        for (a in heard(session, link.externalId).asReversed()) if (kept.all { agrees(a, it) }) kept += a
+        for (a in chapters) if (kept.all { agrees(a, it) }) kept += a
         return kept.filter { it.text > 0 && it.text < 1 && it.audio > 0 && it.audio < 1 }.sortedBy { it.text }
             .fold(ArrayList<Anchor>()) { acc, a -> if (acc.isEmpty() || (a.text > acc.last().text && a.audio > acc.last().audio)) acc += a; acc }
     }

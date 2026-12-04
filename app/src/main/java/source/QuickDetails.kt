@@ -18,6 +18,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[^a-z0-9]+")
+
 /**
  * A quick look at a book that isn't in your library (one found in a post): a short description,
  * its rating on each site that has it and overall, and its genres. Asks Hardcover, Goodreads,
@@ -39,6 +42,13 @@ object QuickDetails {
         val pages: Int?,
         val year: Int?,
         val sources: List<String>,
+        /** Content warnings, the graphic ones first; the series and its number. */
+        val warnings: List<String> = emptyList(),
+        val graphic: List<String> = emptyList(),
+        val series: String? = null,
+        val seriesNumber: String? = null,
+        val moods: List<String> = emptyList(),
+        val tropes: List<String> = emptyList(),
     )
 
     private class Part(
@@ -95,7 +105,7 @@ object QuickDetails {
         val merged = Facts.merge(parts.mapNotNull { it.facts }, now)
         val genres = (merged.genres + parts.flatMap { it.genres })
             .map { it.trim() }.filter { it.isNotEmpty() && !it.equals("General", true) }
-            .distinctBy { it.lowercase().replace(Regex("[^a-z0-9]+"), "") }.take(6)
+            .distinctBy { it.lowercase().replace(RX_1, "") }.take(6)
         // The fullest description, Hardcover's or Seekquel's before Google Books', tidied and kept short.
         val description = parts.sortedBy { if (it.site == "Google Books") 1 else 0 }
             .mapNotNull { it.description?.let(::plain)?.takeIf { d -> d.length >= 40 } }.firstOrNull()?.let(::short)
@@ -111,6 +121,12 @@ object QuickDetails {
             pages = parts.firstNotNullOfOrNull { it.pages },
             year = merged.year ?: parts.firstNotNullOfOrNull { it.year },
             sources = parts.map { it.site },
+            warnings = merged.warnings,
+            graphic = merged.graphic,
+            series = merged.series,
+            seriesNumber = merged.seriesNumber,
+            moods = merged.moods,
+            tropes = merged.tropes,
         )
     }
 

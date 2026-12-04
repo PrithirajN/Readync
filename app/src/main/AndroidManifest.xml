@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- For the finer touch feedback (Haptics in Gadget.kt): a normal permission, granted on install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Reading mode: Do Not Disturb while a reading session runs (only once you allow it). -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Discover › Nearby: bookshops, libraries and books set near you (rough location, only when you ask). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Only for reading a printed ISBN live, asked for the first time you do. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -20,6 +24,7 @@
          as it does in the CrossPoint Sync companion app. Every tracker is reached over HTTPS. -->
     <application
         android:name=".ReadyncApp"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -81,11 +86,27 @@
 
         <!-- The app's icon on the home screen, one entry per colour; only one is ever on. With
              "Icon colour follows your book" on, the app turns on the one nearest the latest
-             book's cover (see IconSwitcher). Green is the usual one. -->
+             book's cover (see IconSwitcher). The usual one is the riso R on plum (the shared
+             edition's ribbon is longer); green is one of the book colours (5 Dec). -->
         <activity-alias
             android:name="io.github.prithirajn.trackersync.Launcher"
             android:targetActivity=".MainActivity"
             android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name="io.github.prithirajn.trackersync.LauncherGreen"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_green"
             android:roundIcon="@mipmap/ic_launcher_green">

@@ -5,6 +5,15 @@ import io.github.prithirajn.readync.source.MoonReaderClient
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)\\.(epub|kepub|azw3?|mobi|pdf|fb2|txt)$")
+private val RX_2 = Regex("[\\s_]*-[\\s_]*(97[89])?\\d{9}[\\dXx]\\s*$")
+private val RX_3 = Regex("(?i)[_ ]?(z-library|1lib|z-lib|worldfreebooks)\\S*(,\\s*\\S+)*")
+private val RX_4 = Regex("_+")
+private val RX_5 = Regex("\\s*\\(\\d+\\)\\s*$")
+private val RX_6 = Regex("\\s+")
+private val RX_7 = Regex("\\d+")
+
 /**
  * Names for books known only by KOReader's document ID, from files you have: one or more, read
  * together. Any of these work:
@@ -27,21 +36,21 @@ object NameImport {
     /** "Cat Who Saved Books, The - Sosuke Natsukawa" -> ("The Cat Who Saved Books", "Sosuke Natsukawa"), with file-name noise taken off. */
     internal fun split(name: String): Pair<String, String?> {
         val clean = name
-            .replace(Regex("(?i)\\.(epub|kepub|azw3?|mobi|pdf|fb2|txt)$"), "")
+            .replace(RX_1, "")
             // A file name's "_ " stands for a colon ("Ripe_ A Novel"); an ISBN on the end isn't part of the name.
             .replace("_ ", ": ")
-            .replace(Regex("[\\s_]*-[\\s_]*(97[89])?\\d{9}[\\dXx]\\s*$"), "")
-            .replace(Regex("(?i)[_ ]?(z-library|1lib|z-lib|worldfreebooks)\\S*(,\\s*\\S+)*"), "")
-            .replace(Regex("_+"), " ")
-            .replace(Regex("\\s*\\(\\d+\\)\\s*$"), "")
-            .replace(Regex("\\s+"), " ").trim().trimEnd(',', '-', ' ')
+            .replace(RX_2, "")
+            .replace(RX_3, "")
+            .replace(RX_4, " ")
+            .replace(RX_5, "")
+            .replace(RX_6, " ").trim().trimEnd(',', '-', ' ')
         var (t, a) = MoonReaderClient.guesses(clean).firstOrNull() ?: (clean to null)
         // "Roger Zelazny - A Night in the Lonesome October": the author first, when the first part reads like a name and the other doesn't.
         fun nameLike(x: String) = x.split(' ').let { w -> w.size in 2..3 && w.all { it.firstOrNull()?.isUpperCase() == true } && w.none { it.lowercase() in setOf("the", "a", "an", "of", "and", "in") } }
         if (a != null && nameLike(t) && !nameLike(a) && a.split(' ').size > t.split(' ').size) { val x = t; t = a; a = x }
         // The title without a long subtitle ("Trad Wife: A Modern Social Horror…" -> "Trad Wife").
         t = t.substringBefore(": ").trim().ifEmpty { t }
-        return KoHighlightSync.tidyTitle(t.replace(Regex("\\s*\\(\\d+\\)\\s*$"), "").trim()) to a?.replace(Regex("\\s*\\(\\d+\\)\\s*$"), "")?.trim()?.takeIf { it.isNotEmpty() }
+        return KoHighlightSync.tidyTitle(t.replace(RX_5, "").trim()) to a?.replace(RX_5, "")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /** Every JSON value in [text]: the whole text, else each JSON object or array found inside it (a script's data). */
@@ -103,7 +112,7 @@ object NameImport {
                 if (!hex32.matches(k)) continue
                 when (val v = o.opt(k)) {
                     is Number -> byNumber[k.lowercase()] = v.toLong().toString()
-                    is String -> if (v.trim().matches(Regex("\\d+"))) byNumber[k.lowercase()] = v.trim() else direct[k.lowercase()] = split(v)
+                    is String -> if (v.trim().matches(RX_7)) byNumber[k.lowercase()] = v.trim() else direct[k.lowercase()] = split(v)
                     is JSONObject -> str(v, "title", "book", "name")?.let { t -> direct[k.lowercase()] = split(t).let { (tt, a) -> tt to (str(v, "authors", "author") ?: a) } }
                 }
             }
@@ -133,7 +142,7 @@ object NameImport {
                 } else for (line in text.lines()) {
                     val m = Regex("(?i)\\b([0-9a-f]{32})\\b[\\s,;:|\\t=-]+(.+)").find(line) ?: continue
                     val rest = m.groupValues[2].trim().trim('"')
-                    if (rest.matches(Regex("\\d+"))) { byNumber[m.groupValues[1].lowercase()] = rest; continue }
+                    if (rest.matches(RX_7)) { byNumber[m.groupValues[1].lowercase()] = rest; continue }
                     val parts = HistoryImport.csvRows(rest).firstOrNull()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: continue
                     direct[m.groupValues[1].lowercase()] = if (parts.size >= 2) KoHighlightSync.tidyTitle(parts[0]) to parts[1] else split(parts[0])
                 }

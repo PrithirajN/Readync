@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import org.json.JSONObject
 import java.io.File
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("shelf-\\d+\\.jpg")
+
 /**
  * Photos of the spines of the books you own, cut from a shelf photo (or one book's photo), one per
  * book, kept on this phone only. The reading room puts them on its shelves instead of a spine painted
@@ -82,7 +85,7 @@ object SpinePhotos {
     }
 
     fun shelfPhoto(context: Context, name: String): File? =
-        File(File(dir(context), "shelves"), name).takeIf { Regex("shelf-\\d+\\.jpg").matches(name) && it.exists() }
+        File(File(dir(context), "shelves"), name).takeIf { RX_1.matches(name) && it.exists() }
 
     /** The shelf names used so far, newest first. */
     fun shelves(context: Context): List<String> = all(context).values.mapNotNull { s -> s.home?.let { it.shelf to s.at } }

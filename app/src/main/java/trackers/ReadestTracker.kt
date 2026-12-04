@@ -19,6 +19,10 @@ import io.github.prithirajn.readync.source.Clipping
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("^epubcfi\\(/6/(\\d+)")
+private val RX_2 = Regex("[,&;]| and ")
+
 /**
  * Readest (readest.com, the reader app): your place both ways, through the KOSync routes Readest
  * serves for CrossPoint readers (web.readest.com/api/crosspoint). Readest knows books by the same
@@ -210,7 +214,7 @@ object ReadestTracker : Tracker {
                 val id = n.idString("id") ?: continue
                 val cfi = n.str("cfi")
                 // epubcfi(/6/14!/4/2,…): the 7th item of the book's spine.
-                val spine = cfi?.let { Regex("^epubcfi\\(/6/(\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull()?.let { s -> s / 2 - 1 } }
+                val spine = cfi?.let { RX_1.find(it)?.groupValues?.get(1)?.toIntOrNull()?.let { s -> s / 2 - 1 } }
                 val at = isoSeconds(n.opt("created_at") ?: n.opt("createdAt")).takeIf { it > 0 } ?: isoSeconds(n.opt("updated_at") ?: n.opt("updatedAt"))
                 out.putIfAbsent(id, io.github.prithirajn.readync.source.Clipping(
                     id = "readest:$id", document = link.document, text = text,
@@ -234,7 +238,7 @@ object ReadestTracker : Tracker {
             ?.firstOrNull { usable(it) && it.str("book_hash") == link.document }
         if (book == null) {
             val title = squash(link.title).ifEmpty { return null }
-            val author = squash(link.author?.split(Regex("[,&;]| and "))?.firstOrNull())
+            val author = squash(link.author?.split(RX_2)?.firstOrNull())
             book = sync(session, "GET", "?since=0&type=books").arr("books")?.objects()
                 ?.filter { usable(it) && squash(it.str("title")) == title && (author.isEmpty() || squash(it.str("author")).startsWith(author)) }
                 ?.maxByOrNull { it.str("updated_at") ?: "" }
@@ -308,7 +312,7 @@ object ReadestTracker : Tracker {
                 "reading" -> if ((f ?: 0.0) >= 0.98) ReadStatus.FINISHED else ReadStatus.READING
                 // No status set: a book with pages turned is being read.
                 else -> when {
-                    f == null || (page?.first ?: 0) <= 1 -> ReadStatus.TO_READ
+                    f == null || (page.first ?: 0) <= 1 -> ReadStatus.TO_READ
                     f >= 0.98 -> ReadStatus.FINISHED
                     else -> ReadStatus.READING
                 }

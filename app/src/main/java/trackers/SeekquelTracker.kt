@@ -23,6 +23,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)<br\\s*/?>|</p>")
+private val RX_2 = Regex("\\s*,\\s*")
+
 /**
  * Seekquel's Reading API (seekquel.app/for-developers): `https://api.seekquel.app/reading`,
  * `Authorization: Bearer <key>`. A book is a "document" keyed by our own id: CrossPoint's
@@ -312,7 +316,7 @@ object SeekquelTracker : Tracker {
 
     private fun descriptionOf(o: JSONObject): String? =
         (o.str("description") ?: o.str("synopsis") ?: o.str("summary") ?: o.str("blurb"))
-            ?.let { io.github.prithirajn.readync.util.Html.text(it.replace(Regex("(?i)<br\\s*/?>|</p>"), "\n\n")) }
+            ?.let { io.github.prithirajn.readync.util.Html.text(it.replace(RX_1, "\n\n")) }
             ?.trim()?.takeIf { it.isNotEmpty() }
 
     /** A catalogue book's description: from its search result, else its own page in the API (when it has one). */
@@ -344,14 +348,14 @@ object SeekquelTracker : Tracker {
             val workId = mine.keys.firstOrNull { it.startsWith("work:") }?.removePrefix("work:")
             val desc = mine.description ?: workId?.let { w -> runCatching { workDescription(session, w) }.getOrNull() }
             return io.github.prithirajn.readync.source.BookDetails(
-                title = mine.title, authors = mine.author?.split(Regex("\\s*,\\s*"))?.filter { it.isNotBlank() } ?: emptyList(),
+                title = mine.title, authors = mine.author?.split(RX_2)?.filter { it.isNotBlank() } ?: emptyList(),
                 pages = mine.pageCount, coverUrl = mine.coverUrl, description = desc, source = "Seekquel",
                 format = mine.mediaKind?.let { io.github.prithirajn.readync.source.BookInfo.formatName(it) ?: if (it.contains("phys", true) || it.contains("print", true)) "Paperback" else null },
             )
         }
         val hit = runCatching { search(session, plain, author) }.getOrNull()?.firstOrNull { same(it.title, it.author) } ?: return null
         return io.github.prithirajn.readync.source.BookDetails(
-            title = hit.title, authors = hit.author?.split(Regex("\\s*,\\s*"))?.filter { it.isNotBlank() } ?: emptyList(),
+            title = hit.title, authors = hit.author?.split(RX_2)?.filter { it.isNotBlank() } ?: emptyList(),
             pages = hit.pages, published = hit.year?.toString(), coverUrl = hit.coverUrl, source = "Seekquel",
             // The catalogue book's description, which the shelf entry doesn't carry.
             description = runCatching { workDescription(session, hit.id) }.getOrNull(),

@@ -52,7 +52,7 @@ object MangaVolumes {
                     }
                     else -> all = false
                 }
-                mine.mapNotNull { it.readAt }.maxOrNull()?.let { t -> if (last == null || t > last!!) last = t }
+                mine.mapNotNull { it.readAt }.maxOrNull()?.let { t -> if (last == null || t > last) last = t }
             }
             if (!any) continue
             out += Progress(v.number, if (all) 1.0 else (done / total).coerceIn(0.0, 0.99), all, last, lastChapter)

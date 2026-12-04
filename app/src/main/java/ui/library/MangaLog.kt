@@ -30,6 +30,9 @@ import io.github.prithirajn.readync.sync.MangaSources
 import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpType
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(\d+(?:\.\d+)?)""")
+
 /**
  * On a manga or comic volume's page: where you are in it, and logging the next bit without
  * leaving the library. "Log page" opens the log with this series filled in; "Done" is
@@ -102,7 +105,7 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
     if (logging) {
         // The chapter or issue tapped, else the one you were on (from this volume's place line).
         val n = logAt?.let { io.github.prithirajn.readync.sync.ComicIssues.label(it) }
-            ?: book.place?.let { Regex("""(\d+(?:\.\d+)?)""").find(it)?.groupValues?.get(1) }
+            ?: book.place?.let { RX_1.find(it)?.groupValues?.get(1) }
         LogReadingSheet(vm, state, null, onClose = { logging = false }, prefillTitle = title, prefillComic = comic, prefillNumber = n)
     }
     if (volumes) {

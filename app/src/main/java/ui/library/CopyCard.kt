@@ -19,6 +19,10 @@ import io.github.prithirajn.readync.source.BookCopies
 import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpType
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""[\[\]()]""")
+private val RX_2 = Regex("\\s+")
+
 /**
  * On a book's page: the app's own copy of it (for the lines around its quotes), live. Being looked
  * for, downloading (how far), kept (from where, how big, when), or why it couldn't be had and when
@@ -97,7 +101,7 @@ private fun sizeOf(bytes: Long): String =
  */
 internal fun serverName(raw: String): String {
     val noLinks = raw.replace(Regex("""\[([^\]]*)]\([^)]*\)"""), "$1").replace(Regex("""\(?https?://[^\s)]+\)?"""), "")
-        .replace(Regex("""[\[\]()]"""), "").replace(Regex("\\s+"), " ").trim()
+        .replace(RX_1, "").replace(RX_2, " ").trim()
     if (noLinks.isNotEmpty()) return noLinks
     return Regex("""https?://([^/:\s]+)""").find(raw)?.groupValues?.get(1) ?: raw
 }

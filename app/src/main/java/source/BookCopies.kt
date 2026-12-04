@@ -13,6 +13,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+private val RX_2 = Regex("(?<=[.!?…])\\s+")
+private val RX_3 = Regex("\\s*(?:,|&|\\band\\b|;)\\s*")
+
 /**
  * The app's own copies of books (EPUBs found on your OPDS catalogs), kept in its private storage
  * and never shown in Downloads or to other apps. They're read for the words around a passage: the
@@ -183,7 +188,7 @@ object BookCopies {
             val cut = Regex("[.!?…][\"”’)]?(?=\\s)").findAll(afterRaw).lastOrNull()?.range?.last
             if (cut != null && cut > 40) afterRaw.substring(0, cut + 1) else afterRaw.substringBeforeLast(' ')
         } else afterRaw
-        fun tidy(s: String) = s.replace(Regex("\\s+"), " ")
+        fun tidy(s: String) = s.replace(RX_1, " ")
         return (tidy(before) + tidy(middle) + tidy(after)).trim().takeIf { it.length > q.length + 20 }
     }
 
@@ -203,7 +208,7 @@ object BookCopies {
             val cut = Regex("[.!?…][\"”’)]?\\s+").findAll(raw).firstOrNull()?.range?.last
             if (cut != null && cut < raw.length - 40) raw.substring(cut + 1) else raw.substringAfter(' ')
         } else raw
-        val tidy = text.replace(Regex("\\s+"), " ").trim()
+        val tidy = text.replace(RX_1, " ").trim()
         if (tidy.length < 40) return null
         // Its chapter's name from the contents, when the book has one ("Chapter 12", "The Butcher's Masquerade").
         val title = runCatching {
@@ -233,6 +238,21 @@ object BookCopies {
      * chapter ends when the place is near a chapter's start), with the chapter's title. Nothing from
      * after the place. Null with no copy. Blocking.
      */
+    /** Sentences of the book (up to [upTo] of the way through) that match [pattern], at most [max] of them. */
+    fun sentencesMatching(context: Context, document: String, pattern: Regex, upTo: Double = 1.0, max: Int = 60): List<String> {
+        val book = open(context, document) ?: return emptyList()
+        val last = ((book.spine.size - 1) * upTo).toInt().coerceIn(0, (book.spine.size - 1).coerceAtLeast(0))
+        val out = ArrayList<String>()
+        for (i in 0..last) {
+            val ch = book.chapter(i) ?: continue
+            val text = ch.textOf(0, ch.length).replace(RX_1, " ")
+            for (sn in text.split(RX_2)) {
+                if (sn.length in 20..400 && pattern.containsMatchIn(sn)) { out += sn.trim(); if (out.size >= max) return out }
+            }
+        }
+        return out
+    }
+
     fun textBefore(context: Context, document: String, upTo: Double, chars: Int = 6000): Pair<String, String?>? {
         val book = open(context, document) ?: return null
         val (spine, at) = placeOf(book, upTo)
@@ -245,7 +265,7 @@ object BookCopies {
             if (ch != null) {
                 val stop = end.coerceAtMost(ch.length)
                 val start = (stop - need).coerceAtLeast(0)
-                val t = ch.textOf(start, stop).replace(Regex("\\s+"), " ").trim()
+                val t = ch.textOf(start, stop).replace(RX_1, " ").trim()
                 if (t.isNotEmpty()) { pieces.add(0, t); need -= t.length }
             }
             i--
@@ -315,7 +335,7 @@ object BookCopies {
     }
 
     private fun surnames(names: String): Set<String> =
-        names.split(Regex("\\s*(?:,|&|\\band\\b|;)\\s*")).mapNotNull { n ->
+        names.split(RX_3).mapNotNull { n ->
             Matcher.normalizeText(n).split(' ').filter { it.length >= 2 }.lastOrNull()
         }.toSet() + Matcher.normalizeText(names).split(' ').filter { it.length >= 4 }
 
@@ -366,7 +386,7 @@ object BookCopies {
             if (Matcher.otherLanguage(title, book.displayTitle)) return null to "The file is in another language (“$title”)"
         }
         if (creator != null && !book.author.isNullOrBlank()) {
-            val mine = surnames(book.author!!)
+            val mine = surnames(book.author)
             if (mine.isNotEmpty() && surnames(creator).none { it in mine }) return null to "The file is by $creator, not ${book.author}"
         }
         // A sample or a cut-down edition: far less text than the book's pages would hold.

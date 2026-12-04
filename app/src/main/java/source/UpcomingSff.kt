@@ -7,6 +7,41 @@ import io.github.prithirajn.readync.util.Html
 import java.time.LocalDate
 import java.time.ZoneId
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""/(?:dp|gp/product|product|ASIN)/([A-Z0-9]{10})(?:[/?]|$)""")
+private val RX_2 = Regex("^[IVXLC]+$")
+private val RX_3 = Regex("""(?s)<t[dh][^>]*>(.*?)</t[dh]>""")
+private val RX_4 = Regex("""(?s)<tr[^>]*>(.*?)</tr>""")
+private val RX_5 = Regex("""^[^:(]*?\s(\d{1,3})\s*(?=[:(]|$)""")
+private val RX_6 = Regex("""(?i)\s*:\s*(?:an?|the)\s[^:]*(?:litrpg|gamelit|progression|fantasy|adventure|isekai|cultivation|xianxia|apocalypse|dungeon|series|epic|novel|nightmare|crafting|system|regressor|sci-fi|space|portal|harem)[^:]*$""")
+private val RX_7 = Regex("""(?i)\s*:\s*(?:book|vol(?:ume)?\.?|part)\s*\d+\s*$""")
+private val RX_8 = Regex("""(?i)^(.{3,}?):\s+[^:]*\b(?:litrpg|gamelit|progression|cultivation|isekai|xianxia|dungeon core|apocalypse|adventure|fantasy)\b[^:]*$""")
+private val RX_9 = Regex("""\s*\([^)]*\)""")
+private val RX_10 = Regex("""\s+:\s+""")
+private val RX_11 = Regex("\\s+")
+private val RX_12 = Regex("""(?s)<a[^>]*class="card"[^>]*href="(/series/[^"]+)"[^>]*>(.*?)</a>|<a[^>]*href="(/series/[^"]+)"[^>]*class="card"[^>]*>(.*?)</a>""")
+private val RX_13 = Regex("""(?s)<li>\s*<time datetime="(\d{4}-\d{2}-\d{2})"[^>]*>.*?</time>\s*<div>(.*?)</div>\s*</li>""")
+private val RX_14 = Regex("(?i)·\\s*audiobook\\b")
+private val RX_15 = Regex("""^(.*?)\s+(\d{1,3})$""")
+private val RX_16 = Regex("""\s(\d{1,3})$""")
+private val RX_17 = Regex("""\s*\((?:manga|manhwa|manhua|webtoon)\)\s*""", RegexOption.IGNORE_CASE)
+private val RX_18 = Regex("""(?s)<tr>(.*?)</tr>""")
+private val RX_19 = Regex("""/products/(\d{9}[\dX])\.""")
+private val RX_20 = Regex("""(?s)<tr id="volumes">(.*?)</tr>""")
+private val RX_21 = Regex("^97[89]\\d{10}$")
+private val RX_22 = Regex("^[A-Z0-9]{10}$")
+private val RX_23 = Regex("""^(\d{4})-(\d{2})-(\d{2})""")
+private val RX_24 = Regex("""(?s)<item>(.*?)</item>""")
+private val RX_25 = Regex("""(?s)<title>(.*?)</title>""")
+private val RX_26 = Regex("""(?i)^(?:book|volume|vol\.?|part)\s+([0-9]+|[IVXLC]+)$""")
+private val RX_27 = Regex("""(?i),?\s*(?:#|book\s+|volume\s+|vol\.?\s*)\s*[0-9IVXLC.]+\s*$""")
+private val RX_28 = Regex("""(?i)(?:#|book\s+|volume\s+|vol\.?\s*)\s*(\d+(?:\.\d+)?|[IVXLC]+)\s*$""")
+private val RX_29 = Regex("""\s*(?:,|&| and )\s*""")
+private val RX_30 = Regex("""\._S[XY]\d+_\.""")
+private val RX_31 = Regex("""\s*\([^()]*#\s*[\d.]+\)\s*$""")
+private val RX_32 = Regex("""/book/show/(\d+)""")
+private val RX_33 = Regex("""(?i)published\s+on\s*$""")
+
 /**
  * Upcoming speculative fiction beyond your own series: Reactor's monthly lists of every new
  * fantasy, science fiction, horror, YA, romantasy and crossover book (publisher copy, with the day
@@ -74,14 +109,14 @@ object UpcomingSff {
 
     /** The ISBN-10 or Kindle id in an Amazon link: /dp/081124038X, /gp/product/081124038X, /product/B0…. */
     fun amazonId(link: String?): String? =
-        link?.let { Regex("""/(?:dp|gp/product|product|ASIN)/([A-Z0-9]{10})(?:[/?]|$)""").find(it)?.groupValues?.get(1) }
+        link?.let { RX_1.find(it)?.groupValues?.get(1) }
 
     private val ROMAN = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100)
 
     /** "V" → 5, "12" → 12: a book's number as a list writes it. */
     internal fun numberOf(s: String): String? {
         s.toIntOrNull()?.let { return it.toString() }
-        if (!Regex("^[IVXLC]+$").matches(s)) return null
+        if (!RX_2.matches(s)) return null
         var total = 0; var prev = 0
         for (ch in s.reversed()) { val v = ROMAN[ch] ?: return null; if (v < prev) total -= v else { total += v; prev = v } }
         return total.toString()
@@ -115,7 +150,7 @@ object UpcomingSff {
     }.getOrNull()?.takeIf { it.ok }?.body
 
     private fun cells(row: String): List<String> =
-        Regex("""(?s)<t[dh][^>]*>(.*?)</t[dh]>""").findAll(row).map { it.groupValues[1] }.toList()
+        RX_3.findAll(row).map { it.groupValues[1] }.toList()
 
     private fun plain(fragment: String): String = Html.decode(fragment.replace(Regex("<[^>]+>"), " ")).replace(Regex("\\s+"), " ").trim()
 
@@ -126,7 +161,7 @@ object UpcomingSff {
 
     internal fun parseRadar(html: String): List<Book> {
         val seen = HashSet<String>()
-        return Regex("""(?s)<tr[^>]*>(.*?)</tr>""").findAll(html).mapNotNull { m ->
+        return RX_4.findAll(html).mapNotNull { m ->
             val c = cells(m.groupValues[1])
             if (c.size < 5) return@mapNotNull null
             val day = dayOfIso(plain(c[0])) ?: return@mapNotNull null
@@ -152,14 +187,14 @@ object UpcomingSff {
     internal fun cleanLitRpgTitle(raw: String, series: String?): Pair<String, String?> {
         val number = Regex("""(?i)\b(?:book|vol(?:ume)?\.?|part|#)\s*(\d{1,3})\b""").find(raw)?.groupValues?.get(1)
             ?: series?.let { sr -> Regex("(?i)^" + Regex.escape(sr) + """[\s,:]+(\d{1,3})\b""").find(raw)?.groupValues?.get(1) }
-            ?: Regex("""^[^:(]*?\s(\d{1,3})\s*(?=[:(]|$)""").find(raw)?.groupValues?.get(1)
+            ?: RX_5.find(raw)?.groupValues?.get(1)
         var t = raw
         // "…: A LitRPG Adventure", "…: An Isekai Progression Fantasy" and the like.
-        repeat(3) { t = t.replace(Regex("""(?i)\s*:\s*(?:an?|the)\s[^:]*(?:litrpg|gamelit|progression|fantasy|adventure|isekai|cultivation|xianxia|apocalypse|dungeon|series|epic|novel|nightmare|crafting|system|regressor|sci-fi|space|portal|harem)[^:]*$"""), "") }
+        repeat(3) { t = t.replace(RX_6, "") }
         // "…: Book 5" at the end, then a selling line after a colon ("Infinite Forge 8: OP MC Cozy Crafting Slice of Life Litrpg").
-        t = t.replace(Regex("""(?i)\s*:\s*(?:book|vol(?:ume)?\.?|part)\s*\d+\s*$"""), "")
-        repeat(2) { t = t.replace(Regex("""(?i)^(.{3,}?):\s+[^:]*\b(?:litrpg|gamelit|progression|cultivation|isekai|xianxia|dungeon core|apocalypse|adventure|fantasy)\b[^:]*$"""), "$1") }
-        t = t.replace(Regex("""\s*\([^)]*\)"""), "").replace(Regex("""\s+:\s+"""), ": ").replace(Regex("\\s+"), " ").trim().trimEnd(':', ',').trim()
+        t = t.replace(RX_7, "")
+        repeat(2) { t = t.replace(RX_8, "$1") }
+        t = t.replace(RX_9, "").replace(RX_10, ": ").replace(RX_11, " ").trim().trimEnd(':', ',').trim()
         return t.ifBlank { raw } to number
     }
 
@@ -167,7 +202,7 @@ object UpcomingSff {
     fun fetchSequelWatch(): List<Book> {
         val list = get("https://sequelwatch.com/releases/") ?: return emptyList()
         val genres = get("https://sequelwatch.com/")?.let { home ->
-            Regex("""(?s)<a[^>]*class="card"[^>]*href="(/series/[^"]+)"[^>]*>(.*?)</a>|<a[^>]*href="(/series/[^"]+)"[^>]*class="card"[^>]*>(.*?)</a>""").findAll(home).mapNotNull { m ->
+            RX_12.findAll(home).mapNotNull { m ->
                 val href = m.groupValues[1].ifBlank { m.groupValues[3] }
                 val inner = m.groupValues[2].ifBlank { m.groupValues[4] }
                 val g = Regex("""class="g"[^>]*>([^<]+)<""").find(inner)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
@@ -179,16 +214,16 @@ object UpcomingSff {
     }
 
     internal fun parseSequelWatch(html: String, genres: Map<String, Pair<String, String?>>): List<Book> =
-        Regex("""(?s)<li>\s*<time datetime="(\d{4}-\d{2}-\d{2})"[^>]*>.*?</time>\s*<div>(.*?)</div>\s*</li>""").findAll(html).mapNotNull { m ->
+        RX_13.findAll(html).mapNotNull { m ->
             val day = dayOfIso(m.groupValues[1]) ?: return@mapNotNull null
             val body = m.groupValues[2]
-            if (Regex("(?i)·\\s*audiobook\\b").containsMatchIn(plain(body)) && !plain(body).contains("Ebook", true)) return@mapNotNull null
+            if (RX_14.containsMatchIn(plain(body)) && !plain(body).contains("Ebook", true)) return@mapNotNull null
             val href = Regex("""href="(/series/[^"]+)"""").find(body)?.groupValues?.get(1)
             val full = Regex("""(?s)<strong>(.*?)</strong>""").find(body)?.groupValues?.get(1)?.let(::plain) ?: return@mapNotNull null
             val sm = Regex("""^(.*?)\s*\(([^()]+?)\s*#\s*([\d.]+)\)\s*$""").find(full)
             val title = sm?.groupValues?.get(1)?.trim() ?: full
-            val series = sm?.groupValues?.get(2)?.trim() ?: Regex("""^(.*?)\s+(\d{1,3})$""").find(full)?.groupValues?.get(1)
-            val number = sm?.groupValues?.get(3) ?: Regex("""\s(\d{1,3})$""").find(full)?.groupValues?.get(1)
+            val series = sm?.groupValues?.get(2)?.trim() ?: RX_15.find(full)?.groupValues?.get(1)
+            val number = sm?.groupValues?.get(3) ?: RX_16.find(full)?.groupValues?.get(1)
             val g = href?.let { genres[it]?.first }
             val genre = when {
                 g == null -> LITRPG
@@ -218,13 +253,13 @@ object UpcomingSff {
     /** A volume title split: "Blue Box, Vol. 22" → ("Blue Box", "22"). */
     internal fun volumeOf(title: String): Pair<String?, String?> {
         val m = Regex("""(?i)^(.*?)[,:]?\s*(?:\((?:manga|manhwa|manhua|light novel|webtoon)\)\s*)?(?:,\s*)?vol(?:ume)?\.?\s*(\d{1,3})\b""").find(title) ?: return null to null
-        return m.groupValues[1].replace(Regex("""\s*\((?:manga|manhwa|manhua|webtoon)\)\s*""", RegexOption.IGNORE_CASE), " ").trim().trimEnd(',', ':').trim() to m.groupValues[2]
+        return m.groupValues[1].replace(RX_17, " ").trim().trimEnd(',', ':').trim() to m.groupValues[2]
     }
 
     /** VIZ's calendar table: cover (named by ISBN-10), title, "Nov 03". */
     internal fun parseViz(html: String, year: Int, month: Int): List<Book> {
         val table = html.substringAfter("id=\"m-table\"", "").ifBlank { return emptyList() }.substringBefore("</table>")
-        return Regex("""(?s)<tr>(.*?)</tr>""").findAll(table).mapNotNull { m ->
+        return RX_18.findAll(table).mapNotNull { m ->
             val row = m.groupValues[1]
             val link = Regex("""class="color-off-black[^"]*" href="([^"]+)">([^<]+)</a>""").find(row) ?: return@mapNotNull null
             val title = Html.decode(link.groupValues[2]).trim()
@@ -235,7 +270,7 @@ object UpcomingSff {
             val y = if (mo < month && month == 12) year + 1 else year
             val day = dayOf(y, mo, d.groupValues[2].toInt()) ?: return@mapNotNull null
             val cover = Regex("""data-original="([^"]+)"""").find(row)?.groupValues?.get(1)
-            val isbn10 = cover?.let { Regex("""/products/(\d{9}[\dX])\.""").find(it)?.groupValues?.get(1) }
+            val isbn10 = cover?.let { RX_19.find(it)?.groupValues?.get(1) }
             val (series, number) = volumeOf(title)
             Book(
                 title = title, series = series, number = number, author = null, publisher = "VIZ Media", day = day, genre = MANGA,
@@ -247,7 +282,7 @@ object UpcomingSff {
 
     /** Seven Seas' release table: day, title, format, ISBN. Only the comics (manga, manhwa, manhua, OEL). */
     internal fun parseSevenSeas(html: String): List<Book> =
-        Regex("""(?s)<tr id="volumes">(.*?)</tr>""").findAll(html).mapNotNull { m ->
+        RX_20.findAll(html).mapNotNull { m ->
             val c = cells(m.groupValues[1])
             if (c.size < 3) return@mapNotNull null
             val format = plain(c[2])
@@ -255,7 +290,7 @@ object UpcomingSff {
             val day = dayOfIso(plain(c[0])) ?: return@mapNotNull null
             val title = plain(c[1]).ifBlank { return@mapNotNull null }
             val link = Regex("""href="([^"]+)"""").find(c[1])?.groupValues?.get(1)
-            val isbn = c.getOrNull(3)?.let(::plain)?.replace("-", "")?.takeIf { Regex("^97[89]\\d{10}$").matches(it) }
+            val isbn = c.getOrNull(3)?.let(::plain)?.replace("-", "")?.takeIf { RX_21.matches(it) }
             val (series, number) = volumeOf(title)
             Book(
                 title = title, series = series, number = number, author = null, publisher = "Seven Seas", day = day, genre = MANGA,
@@ -445,7 +480,7 @@ object UpcomingSff {
         val number = m.optString("series_position").trim().ifBlank { null }?.let { numberOf(it) ?: it }
         val by = b.optJSONArray("book-author")?.let { a -> (0 until a.length()).mapNotNull { authors[a.optInt(it)] } }.orEmpty()
             .filter { !it.equals("Aethon", true) && !it.contains(press, true) }
-        val asin = m.optString("asin").ifBlank { m.optString("asin_kindle") }.trim().takeIf { Regex("^[A-Z0-9]{10}$").matches(it) }
+        val asin = m.optString("asin").ifBlank { m.optString("asin_kindle") }.trim().takeIf { RX_22.matches(it) }
         Book(
             title = title, series = series, number = number, author = by.joinToString(", ").ifBlank { null }, publisher = press,
             day = day, genre = "LitRPG",
@@ -458,7 +493,7 @@ object UpcomingSff {
 
     /** "2026-12-09" → that day, 9 am local. */
     private fun dayOfIso(s: String?): Long? {
-        val m = s?.let { Regex("""^(\d{4})-(\d{2})-(\d{2})""").find(it.trim()) } ?: return null
+        val m = s?.let { RX_23.find(it.trim()) } ?: return null
         return dayOf(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
     }
 
@@ -475,9 +510,9 @@ object UpcomingSff {
     /** Every book in the feed's monthly lists ("All the New Fantasy Books Arriving in November 2026"). */
     internal fun parseReactorFeed(xml: String): List<Book> {
         val out = ArrayList<Book>()
-        for (item in Regex("""(?s)<item>(.*?)</item>""").findAll(xml)) {
+        for (item in RX_24.findAll(xml)) {
             val it = item.groupValues[1]
-            val title = Html.decode(Regex("""(?s)<title>(.*?)</title>""").find(it)?.groupValues?.get(1)?.trim().orEmpty())
+            val title = Html.decode(RX_25.find(it)?.groupValues?.get(1)?.trim().orEmpty())
             val m = Regex("""(?i)All the New (.+?) Books Arriving in ($MONTH) (\d{4})""").find(title) ?: continue
             val genre = genreOf(m.groupValues[1])
             val month = MONTHS.indexOfFirst { mo -> mo.equals(m.groupValues[2], ignoreCase = true) } + 1
@@ -522,15 +557,15 @@ object UpcomingSff {
             val seriesFull = rm.groupValues[1].trim().ifBlank { null }
             // "(Book V)": a number with no series name (Goodreads fills it in); "(The Devils #2)",
             // "(The Devils, Book 2)": the series and its number.
-            val bare = seriesFull?.let { Regex("""(?i)^(?:book|volume|vol\.?|part)\s+([0-9]+|[IVXLC]+)$""").find(it) }
-            val series = if (bare != null) null else seriesFull?.replace(Regex("""(?i),?\s*(?:#|book\s+|volume\s+|vol\.?\s*)\s*[0-9IVXLC.]+\s*$"""), "")?.trim()?.ifBlank { null }
+            val bare = seriesFull?.let { RX_26.find(it) }
+            val series = if (bare != null) null else seriesFull?.replace(RX_27, "")?.trim()?.ifBlank { null }
             val number = bare?.groupValues?.get(1)?.let(::numberOf)
-                ?: seriesFull?.let { Regex("""(?i)(?:#|book\s+|volume\s+|vol\.?\s*)\s*(\d+(?:\.\d+)?|[IVXLC]+)\s*$""").find(it)?.groupValues?.get(1) }?.let { numberOf(it) ?: it }
+                ?: seriesFull?.let { RX_28.find(it)?.groupValues?.get(1) }?.let { numberOf(it) ?: it }
             // "Solvej Balle, Jennifer Russell, translated by Sophia Hersi Smith": the authors, then who translated it.
             val people = rm.groupValues[2].trim()
             val tm = Regex("""(?i)[,;]?\s*(?:translated by|trans\.|tr\.)\s+""").find(people)
             val author = (if (tm != null) people.substring(0, tm.range.first) else people).trim().trimEnd(',').ifBlank { null }
-            val translators = tm?.let { people.substring(it.range.last + 1).split(Regex("""\s*(?:,|&| and )\s*""")).map { t -> t.trim() }.filter { t -> t.length > 2 } }.orEmpty()
+            val translators = tm?.let { people.substring(it.range.last + 1).split(RX_29).map { t -> t.trim() }.filter { t -> t.length > 2 } }.orEmpty()
             val link = Regex("""href="([^"]+)"""").find(first)?.groupValues?.get(1)
             val blurb = para.substringAfter("<br", "").substringAfter(">", "").let { Html.text(it).trim() }
                 .ifBlank { null }?.let { if (it.length > 320) it.take(317).trimEnd() + "…" else it }
@@ -542,7 +577,7 @@ object UpcomingSff {
     // ---- Goodreads: series, rating, pages… ----
 
     private const val GOODREADS = "https://www.goodreads.com"
-    private val DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+    private val DESKTOP = Http.DESKTOP_UA
 
     private fun page(url: String): io.github.prithirajn.readync.net.HttpResponse? =
         runCatching { Http.request("GET", url, mapOf("User-Agent" to DESKTOP, "Accept" to "text/html", "Accept-Language" to "en-US,en;q=0.9"), timeoutMs = 15_000) }
@@ -590,7 +625,7 @@ object UpcomingSff {
             ratings = h.optInt("ratingsCount").takeIf { it > 0 },
             pages = h.optInt("numPages").takeIf { it > 0 },
             author = h.optJSONObject("author")?.optString("name")?.ifBlank { null },
-            cover = h.optString("imageUrl").replace(Regex("""\._S[XY]\d+_\."""), ".").takeIf { it.startsWith("https://") },
+            cover = h.optString("imageUrl").replace(RX_30, ".").takeIf { it.startsWith("https://") },
             checkedAt = now,
         )
     }
@@ -607,10 +642,10 @@ object UpcomingSff {
         val stats = work?.optJSONObject("stats")
         val bs = book.optJSONArray("bookSeries")?.optJSONObject(0)
         val series = ref(bs?.optJSONObject("series"))?.optString("title")?.ifBlank { null }
-        val author = ref(book.optJSONObject("primaryContributorEdge")?.optJSONObject("node"))?.optString("name")?.replace(Regex("\\s+"), " ")?.trim()
+        val author = ref(book.optJSONObject("primaryContributorEdge")?.optJSONObject("node"))?.optString("name")?.replace(RX_11, " ")?.trim()
         val translators = book.optJSONArray("secondaryContributorEdges")?.let { a ->
             (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("role").equals("Translator", ignoreCase = true) }
-                .mapNotNull { ref(it.optJSONObject("node"))?.optString("name")?.replace(Regex("\\s+"), " ")?.trim()?.ifBlank { null } }
+                .mapNotNull { ref(it.optJSONObject("node"))?.optString("name")?.replace(RX_11, " ")?.trim()?.ifBlank { null } }
         }.orEmpty()
         val genres = book.optJSONArray("bookGenres")?.let { a ->
             (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optJSONObject("genre")?.optString("name")?.ifBlank { null } }
@@ -618,7 +653,7 @@ object UpcomingSff {
         fun year(ms: Long) = if (ms == 0L) null else java.time.Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).year
         // "Title (Series, #5)" and "Title (A S.C.Y.T.H.E. Mystery)" → "Title": the series is said apart.
         val title = book.optString("titleComplete").ifBlank { book.optString("title") }
-            .replace(Regex("""\s*\([^()]*#\s*[\d.]+\)\s*$"""), "")
+            .replace(RX_31, "")
             .let { t ->
                 val tail = Regex("""\s*\(([^()]+)\)\s*$""").find(t)
                 val seriesLetters = series?.filter { it.isLetter() }?.lowercase()
@@ -626,7 +661,7 @@ object UpcomingSff {
                     tail.groupValues[1].filter { it.isLetter() }.lowercase().contains(seriesLetters.take(6))) t.substring(0, tail.range.first) else t
             }.trim()
         return io.github.prithirajn.readync.data.ReleaseFacts(
-            goodreadsId = book.optString("legacyId").ifBlank { null } ?: Regex("""/book/show/(\d+)""").find(book.optString("webUrl"))?.groupValues?.get(1),
+            goodreadsId = book.optString("legacyId").ifBlank { null } ?: RX_32.find(book.optString("webUrl"))?.groupValues?.get(1),
             title = title.ifBlank { null },
             series = series, position = bs?.optString("userPosition")?.ifBlank { null },
             rating = stats?.optDouble("averageRating")?.takeIf { !it.isNaN() && it > 0 },
@@ -681,7 +716,7 @@ object UpcomingSff {
         for (m in Regex("""(?i)\b$cue\b(?:[^.!?]|(?-i:\.(?!\s+[A-Z][a-z]))){0,90}?\b$date""").findAll(text)) {
             // A byline's "Published on November 17" is the post, not the book.
             val dateAt = m.groups[1]?.range?.first ?: continue
-            if (Regex("""(?i)published\s+on\s*$""").containsMatchIn(text.substring(0, dateAt).takeLast(30))) continue
+            if (RX_33.containsMatchIn(text.substring(0, dateAt).takeLast(30))) continue
             val mo = MONTHS.indexOfFirst { it.equals(m.groupValues[1], ignoreCase = true) } + 1
             val d = m.groupValues[2].toIntOrNull() ?: continue
             val today = java.time.Instant.ofEpochSecond(now).atZone(ZoneId.systemDefault()).toLocalDate()

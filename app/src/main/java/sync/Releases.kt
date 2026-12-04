@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.bookLike
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Release
@@ -8,6 +9,12 @@ import io.github.prithirajn.readync.data.Store
 import io.github.prithirajn.readync.trackers.GoodreadsTracker
 import io.github.prithirajn.readync.trackers.HardcoverTracker
 import io.github.prithirajn.readync.trackers.Session
+
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""/book/show/(\d+)""")
+private val RX_2 = Regex("\\s*(?:,|&|;| and )\\s*")
+private val RX_3 = Regex("""(?i)#\s*\d|\bvol(?:ume)?\.?\s*\d|\bissue\s*\d|\bchapter\s*\d""")
+private val RX_4 = Regex("/issue/(\\d+)/")
 
 /**
  * New & upcoming in the series you read: the next book or volume after the one you're on (out
@@ -79,7 +86,7 @@ object Releases {
                     val id = s0.link("goodreads", c.book.document)?.externalId
                         ?: c.book.isbn?.let { GoodreadsTracker.bookIdFor(session, it) }
                         ?: GoodreadsTracker.bookUrlFor(session, c.book.title ?: return@runCatching emptyList(), c.author, c.book.isbn, null)
-                            ?.let { Regex("""/book/show/(\d+)""").find(it)?.groupValues?.get(1) }
+                            ?.let { RX_1.find(it)?.groupValues?.get(1) }
                         ?: return@runCatching emptyList()
                     val url = GoodreadsTracker.seriesUrlForBook(session, id) ?: return@runCatching emptyList()
                     GoodreadsTracker.seriesBooks(session, url)
@@ -162,7 +169,7 @@ object Releases {
         s.books.values.filter { it.status == ReadStatus.FINISHED && !it.author.isNullOrBlank() && isNovel(it) }
             .sortedByDescending { it.finishedAt ?: it.timestamp }
             // The first-listed author only: a comic's or an illustrated book's later names are its artists.
-            .map { b -> b.author!!.split(Regex("\\s*(?:,|&|;| and )\\s*")).first().trim() }
+            .map { b -> b.author!!.split(RX_2).first().trim() }
             .filter { it.length > 2 }
             .distinctBy { Matcher.baseTitle(it) }
 
@@ -178,7 +185,7 @@ object Releases {
 
     /** "Guardians of the Galaxy #1", "Dandadan, Vol. 9", "Issue 4": one part of a comic or manga run. */
     fun singleIssue(title: String): Boolean =
-        Regex("""(?i)#\s*\d|\bvol(?:ume)?\.?\s*\d|\bissue\s*\d|\bchapter\s*\d""").containsMatchIn(title)
+        RX_3.containsMatchIn(title)
 
     /**
      * New books by authors you've read: anything they have coming (or out in the last fortnight)
@@ -240,7 +247,7 @@ object Releases {
                 .maxByOrNull { it.finishedAt ?: it.timestamp } ?: return emptyList()
             val bookId = s.link("goodreads", book.document)?.externalId
                 ?: runCatching { GoodreadsTracker.bookUrlFor(gr, book.title ?: return emptyList(), author, book.isbn, null) }.getOrNull()
-                    ?.let { Regex("""/book/show/(\d+)""").find(it)?.groupValues?.get(1) }
+                    ?.let { RX_1.find(it)?.groupValues?.get(1) }
                 ?: return emptyList()
             val found = runCatching { GoodreadsTracker.authorIdForBook(gr, bookId) }.getOrNull() ?: return emptyList()
             store.update { it.copy(extras = it.extras + ("gr.author.$base" to found)) }
@@ -480,7 +487,7 @@ object Releases {
         }
         val id = io.github.prithirajn.readync.source.UpcomingSff.amazonId(r.url)
         val f = runCatching { io.github.prithirajn.readync.source.UpcomingSff.goodreadsFacts(id, r.title, r.author, now) }.getOrNull() ?: return null
-        return if (f.translators.isEmpty() && !r.facts?.translators.isNullOrEmpty()) f.copy(translators = r.facts!!.translators) else f
+        return if (f.translators.isEmpty() && !r.facts?.translators.isNullOrEmpty()) f.copy(translators = r.facts.translators) else f
     }
 
     /**
@@ -488,7 +495,7 @@ object Releases {
      * watch's key. The release remembers it, so the button says "Price watched".
      */
     fun watchPrice(s: Snapshot, r: Release, now: Long = System.currentTimeMillis() / 1000): Pair<Snapshot, String> {
-        val lib = s.books.values.firstOrNull { it.title != null && Matcher.sameBook(r.title, r.author, it.title, it.author) }
+        val lib = s.bookLike(r.title, r.author)
         val key = lib?.document?.takeIf { it in s.priceWatch }
             ?: s.priceWatch.values.firstOrNull { w -> w.title != null && Matcher.sameBook(r.title, r.author, w.title, w.author) }?.document
             ?: lib?.document
@@ -617,7 +624,7 @@ object Releases {
         store.update { it.copy(releasesChecked = it.releasesChecked + ("metron:pull" to now), extras = it.extras - "metron.refused") }
         var found = 0
         for (b in issues) {
-            val id = b.url?.let { Regex("/issue/(\\d+)/").find(it)?.groupValues?.get(1) } ?: continue
+            val id = b.url?.let { RX_4.find(it)?.groupValues?.get(1) } ?: continue
             found += keep(store, Release(
                 key = "metron:$id", kind = "issue", series = b.series ?: b.title, title = b.title, number = b.number, date = b.day,
                 source = listOfNotNull("Metron", b.publisher).joinToString(" · "), coverUrl = b.cover, url = b.url, seenAt = now,

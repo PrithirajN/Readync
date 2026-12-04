@@ -45,6 +45,8 @@ internal class ActivityData(
     val gut: List<Triple<Book, Double, Double>>,
     val releasesOut: List<Release>,
     val releasesComing: List<Release>,
+    /** Forecasts, pace, pile, series, month against month, speed, taste and stamps (4 Dec). */
+    val more: StatsMore,
 ) {
     companion object {
         const val HEAT_WEEKS = 18
@@ -71,6 +73,7 @@ internal class ActivityData(
                 Triple(b, r * 2, avg)
             }
             val now = System.currentTimeMillis() / 1000
+            val year = Insights.year(s, today)
             return ActivityData(
                 todayPages = todayPages,
                 week = week,
@@ -82,13 +85,14 @@ internal class ActivityData(
                 heat = heat,
                 heatLevels = levels,
                 allDays = all,
-                year = Insights.year(s, today),
+                year = year,
                 issues = runCatching { LibraryChecks.run(s) }.getOrDefault(emptyList()),
                 collectionLine = if (CollectionHooks.available) runCatching { CollectionHooks.summary(s) }.getOrDefault("") else "",
                 reviewLeft = runCatching { DailyReview.left(context, s) }.getOrDefault(0),
                 gut = gut,
                 releasesOut = s.releases.values.filter { !it.skipped && it.kind != "sff" && it.isOut(now) }.sortedByDescending { it.date ?: it.seenAt },
                 releasesComing = s.releases.values.filter { !it.skipped && it.kind != "sff" && !it.isOut(now) }.sortedBy { it.date ?: Long.MAX_VALUE },
+                more = StatsMore.of(s, all, year, streak, today),
             )
         }
     }

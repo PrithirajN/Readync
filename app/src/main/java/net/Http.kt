@@ -6,6 +6,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)HTTP (429|5\\d\\d)\\b|rate.?limit|too many requests|\\bbusy\\b|try again later|temporarily|timed? ?out|service unavailable|bad gateway|gateway time|cloudflare|bot check|just a moment")
+
 /** A finished HTTP exchange. Header names are lowercased. */
 class HttpResponse(
     val code: Int,
@@ -68,7 +71,7 @@ class BusyException(message: String, val retryAfterSec: Long? = null) : Exceptio
         fun looksBusy(e: Throwable): Boolean {
             if (e is BusyException) return true
             val m = e.message ?: return false
-            return Regex("(?i)HTTP (429|5\\d\\d)\\b|rate.?limit|too many requests|\\bbusy\\b|try again later|temporarily|timed? ?out|service unavailable|bad gateway|gateway time|cloudflare|bot check|just a moment").containsMatchIn(m)
+            return RX_1.containsMatchIn(m)
         }
     }
 }
@@ -107,6 +110,11 @@ object BotCheck {
 }
 
 object Http {
+    /** A desktop browser's user agent, for sites that only serve full pages to one (Goodreads, shops). */
+    const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+    /** The plainest browser user agent: enough for X, Threads and Goodreads' quotes to answer. */
+    const val PLAIN_UA = "Mozilla/5.0"
+
     const val BROWSER_USER_AGENT: String =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230803.041) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
     /** This phone's browser (set when the app starts); the fixed one only until then. */
@@ -134,6 +142,8 @@ object Http {
         timeoutMs: Int,
         raw: ByteArray?,
     ): HttpResponse {
+        // The sample library sends nothing anywhere: only reading (covers, book details) goes out.
+        if (io.github.prithirajn.readync.data.Demo.on && method != "GET" && method != "HEAD") throw NetworkException("This is the sample library: nothing is sent.")
         val conn = try {
             URL(url).openConnection() as HttpURLConnection
         } catch (e: IOException) {

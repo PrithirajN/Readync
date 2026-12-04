@@ -19,6 +19,17 @@ import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\{\\?([a-zA-Z_]+)[^}]*\\}")
+private val RX_2 = Regex("\\n{3,}")
+private val RX_3 = Regex("\\{[a-zA-Z:]+\\?\\}")
+private val RX_4 = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE)
+private val RX_5 = Regex("[\\\\/:*?\"<>|]")
+private val RX_6 = Regex("https?://")
+private val RX_7 = Regex("https?://([^/\\]\\)]+)")
+private val RX_8 = Regex("\\[[^\\]]*]\\(([^)\\s]+)\\)")
+private val RX_9 = Regex("[\\s,;|]+")
+
 /**
  * OPDS catalogs: your book servers (Calibre-Web, Calibre's content server, Kavita, Komga, Stump,
  * COPS, Project Gutenberg…) read the way an OPDS reader reads them, so they can be browsed and,
@@ -315,7 +326,7 @@ object Opds {
 
     /** An OPDS 2 URI template ("/search{?query}") turned into one with {searchTerms}. */
     private fun resolveTemplate(base: String, h: String): String {
-        val withTerms = h.replace(Regex("\\{\\?([a-zA-Z_]+)[^}]*\\}")) { m -> "?" + m.groupValues[1] + "={searchTerms}" }
+        val withTerms = h.replace(RX_1) { m -> "?" + m.groupValues[1] + "={searchTerms}" }
             .replace("{query}", "{searchTerms}")
         return resolve(base, withTerms.replace("{searchTerms}", "SEARCHTERMS"))?.replace("SEARCHTERMS", "{searchTerms}") ?: withTerms
     }
@@ -362,7 +373,7 @@ object Opds {
     }
 
     private fun stripHtml(s: String): String =
-        android.text.Html.fromHtml(s, android.text.Html.FROM_HTML_MODE_COMPACT).toString().replace(Regex("\\n{3,}"), "\n\n").trim()
+        android.text.Html.fromHtml(s, android.text.Html.FROM_HTML_MODE_COMPACT).toString().replace(RX_2, "\n\n").trim()
 
     // ---- search ----
 
@@ -409,7 +420,7 @@ object Opds {
         val url = template
             .replace("{searchTerms}", URLEncoder.encode(query, "UTF-8").replace("+", "%20"))
             // Optional OpenSearch parameters left empty.
-            .replace(Regex("\\{[a-zA-Z:]+\\?\\}"), "")
+            .replace(RX_3, "")
             .replace("{startPage}", "1").replace("{startIndex}", "0").replace("{count}", "50")
         val first = fetch(server, url)
         val all = ArrayList(first.entries)
@@ -442,7 +453,7 @@ object Opds {
         val out = ArrayList(feed.entries.filter { it.isBook })
         var next = feed.next
         while (out.size < count && next != null) {
-            val f = runCatching { fetch(server, next!!) }.getOrNull() ?: break
+            val f = runCatching { fetch(server, next) }.getOrNull() ?: break
             out += f.entries.filter { it.isBook }
             next = f.next
         }
@@ -475,10 +486,10 @@ object Opds {
         val (conn, url) = connect(server, acq.href, cancel, progress)
         val type = conn.contentType?.substringBefore(';')?.trim()?.takeIf { it != "application/octet-stream" } ?: acq.type ?: "application/octet-stream"
         val disposition = conn.getHeaderField("Content-Disposition")
-        val fromHeader = disposition?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+        val fromHeader = disposition?.let { RX_4.find(it)?.groupValues?.get(1) }
             ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
         val ext = extensionFor(acq.type ?: type, url)
-        val name = (fromHeader ?: (title.replace(Regex("[\\\\/:*?\"<>|]"), "").take(80).trim() + ext)).ifBlank { "book$ext" }
+        val name = (fromHeader ?: (title.replace(RX_5, "").take(80).trim() + ext)).ifBlank { "book$ext" }
         val total = conn.contentLengthLong.coerceAtLeast(0)
         progress(Progress("Downloading", name, 0, total))
         var target: Uri? = null
@@ -495,14 +506,14 @@ object Opds {
                         put(MediaStore.Downloads.IS_PENDING, 1)
                     }
                     target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw OpdsException("Couldn't make the file in Downloads")
-                    cr.openOutputStream(target!!)?.use { out -> written = copy(input, out, name, total, cancel, progress) } ?: throw OpdsException("Couldn't write to Downloads")
+                    cr.openOutputStream(target)?.use { out -> written = copy(input, out, name, total, cancel, progress) } ?: throw OpdsException("Couldn't write to Downloads")
                     progress(Progress("Saving", name, written, total))
-                    cr.update(target!!, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                    cr.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                 } else {
                     val dir = File(context.getExternalFilesDir(null), "Books").apply { mkdirs() }
                     file = File(dir, name)
-                    file!!.outputStream().use { out -> written = copy(input, out, name, total, cancel, progress) }
-                    target = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".pages", file!!)
+                    file.outputStream().use { out -> written = copy(input, out, name, total, cancel, progress) }
+                    target = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".pages", file)
                 }
             }
         } catch (e: Exception) {
@@ -664,11 +675,11 @@ object Opds {
      * Names saved from a list pasted with Markdown links carried the link's brackets; they're tidied.
      */
     fun tidyName(name: String, url: String): String {
-        if (!name.contains("](") && !Regex("https?://").containsMatchIn(name)) return name
+        if (!name.contains("](") && !RX_6.containsMatchIn(name)) return name
         val host = runCatching { java.net.URI(url).let { u -> u.host?.let { h -> h + (u.port.takeIf { it > 0 }?.let { ":$it" } ?: "") } } }.getOrNull()
-            ?: Regex("https?://([^/\\]\\)]+)").find(url)?.groupValues?.get(1) ?: url
+            ?: RX_7.find(url)?.groupValues?.get(1) ?: url
         val title = name.substringBefore(" (").substringBefore("(http").substringBefore("[").trim()
-        return if (title.isEmpty() || Regex("https?://").containsMatchIn(title)) host else "$title ($host)"
+        return if (title.isEmpty() || RX_6.containsMatchIn(title)) host else "$title ($host)"
     }
 
     // ---- many at once ----
@@ -683,8 +694,8 @@ object Opds {
      */
     fun addressesIn(text: String): List<String> = text
         // A link pasted in Markdown ("[http://1.2.3.4:8080/](http://1.2.3.4:8080/opds)"): its address.
-        .replace(Regex("\\[[^\\]]*]\\(([^)\\s]+)\\)"), " $1 ")
-        .split(Regex("[\\s,;|]+"))
+        .replace(RX_8, " $1 ")
+        .split(RX_9)
         .map { it.trim().trim('<', '>', '(', ')', '[', ']', '"', '\'', '.') }
         .mapNotNull { t ->
             when {

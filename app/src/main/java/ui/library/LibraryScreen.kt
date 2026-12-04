@@ -129,6 +129,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     var adding by remember { mutableStateOf(false) }
     var loggingManga by remember { mutableStateOf(false) }
     var addQuery by remember { mutableStateOf("") }
+    var addScan by remember { mutableStateOf(false) }
     var rating by remember { mutableStateOf<String?>(null) }
     var autoSnap by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -157,7 +158,9 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     val pages = remember(state.books) { Shelves.pagesRead(all) }
     // Today's pages, live: today's starting point, or the last count when today hasn't one yet.
     val today = remember(pages, state.books, state.pagesDay, state.pagesStartF, state.pagesCleared) { Shelves.todayPages(state) }
-    val shown = remember(state.books, tab, sort, query) { Shelves.shown(all, tab, sort, query) }
+    // Where each book stands at home (from shelf photos), so "living room" finds what's on it.
+    val homes = remember(state.books, query.isNotBlank()) { if (query.isBlank()) emptyMap() else io.github.prithirajn.readync.data.SpinePhotos.all(listContext).mapNotNull { (d, sp) -> sp.home?.let { h -> d to "${h.shelf}, ${nth(h.pos)} from the left" } }.toMap() }
+    val shown = remember(state.books, tab, sort, query, homes) { Shelves.shown(all, tab, sort, query, homes) }
     val dupe = remember(state.books) { Shelves.firstDuplicate(all) }
     val toRate = remember(state.books) { FinishFlow.toRate(all).firstOrNull() }
     // Paused trackers (switched off under Services) aren't shown on books; they get nothing.
@@ -177,6 +180,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
         when (val a = pending) {
             is AppAction.Rate -> { open = null; rating = a.document; AppActions.pending.value = null }
             is AppAction.AddBook -> { addQuery = ""; adding = true; AppActions.pending.value = null }
+            is AppAction.CheckBook -> { addQuery = ""; addScan = true; adding = true; AppActions.pending.value = null }
             is AppAction.OpenBook -> { open = a.document; AppActions.pending.value = null }
             is AppAction.ScanShelf -> { scanningShelf = true; scanFromRoom = a.fromRoom; AppActions.pending.value = null }
             is AppAction.AddFromShare -> { addQuery = a.query; adding = true; AppActions.pending.value = null }
@@ -283,6 +287,11 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
             if (!searching) {
                 val needs = io.github.prithirajn.readync.sync.Insights.needs(state).filter {
                     it is io.github.prithirajn.readync.sync.Insights.Need.SignIn || it is io.github.prithirajn.readync.sync.Insights.Need.Source || it is io.github.prithirajn.readync.sync.Insights.Need.Matches
+                }
+                // New here: the first steps; after that, one of the less obvious things each day.
+                if (vm.store.demo == null) {
+                    if (showGettingStarted(state)) item(key = "getting-started") { Box(Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { GettingStartedCard(vm, state) } }
+                    else if (state.extras["tips.hidden"] != "1" && state.extras["tips.away"] != java.time.LocalDate.now().toEpochDay().toString()) item(key = "did-you-know") { Box(Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { DidYouKnowCard(vm, state) } }
                 }
                 if (needs.isNotEmpty()) item(key = "needs") { Box(Modifier.animateItem()) { NeedsCard(state, needs, quietWhenEmpty = true) } }
                 // The same book here twice (from two places)?
@@ -456,7 +465,15 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 item {
                     Centered {
                         if (state.running) CircularProgressIndicator(Modifier.size(24.dp), color = c.faint)
-                        else Quiet("No books yet. Read on your CrossPoint with sync turned on, then sync.")
+                        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // A way forward, not only a sentence: where your books can come from, or one added by hand.
+                            Quiet("No books yet. Connect where you read (CrossPoint, Kindle, KOReader, Libby…) or add a book yourself.")
+                            VSpace(14)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BigButton("Add a source", { io.github.prithirajn.readync.ui.AppActions.pending.value = io.github.prithirajn.readync.ui.AppAction.Services })
+                                BigButton("Add a book", { addQuery = ""; adding = true }, filled = false)
+                            }
+                        }
                     }
                 }
             } else {
@@ -464,6 +481,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     // Highlights are opened from the Highlight of the day card ("All N"), not a shelf tab.
                     IndexHeading(
                         if (state.running) state.syncStep?.let { "Syncing \u00B7 $it…" } ?: "Syncing…"
+                        else if (io.github.prithirajn.readync.data.Demo.on) "${all.size} sample books \u00B7 out of copyright"
                         else "${all.size} book${if (all.size == 1) "" else "s"} · synced ${ago(state.lastRun)}",
                         grid = grid, onGrid = { grid = it },
                     )
@@ -557,7 +575,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                         }
                         IndexRow(
                             book,
-                            status = book.status?.label ?: "Reading",
+                            // Every row on a shelf has that shelf's status, which the shelf tab already says.
+                            status = null,
                             lastRead = lastReadLabel(book),
                             where = where,
                             held = book.held,
@@ -578,7 +597,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
         }
     }
     rating?.let { doc -> state.books[doc]?.let { RateSheet(vm, state, it) { rating = null } } }
-    if (adding) AddBookSheet(vm, initialQuery = addQuery, onClose = { adding = false }, onAdded = { doc -> adding = false; tab = ReadStatus.READING; open = doc },
+    if (adding) AddBookSheet(vm, initialQuery = addQuery, scanAtOnce = addScan.also { addScan = false }, onClose = { adding = false }, onAdded = { doc -> adding = false; tab = ReadStatus.READING; open = doc },
         onLogManga = { adding = false; loggingManga = true })
     if (loggingManga) LogReadingSheet(vm, state, null, onClose = { loggingManga = false })
     if (asking) AskLibrarySheet(vm) { asking = false }
@@ -871,7 +890,11 @@ private fun Description(book: Book, looked: String? = null, onLookAgain: (() -> 
     if (text == null) {
         VSpace(16)
         if (!book.detailsFetched) {
-            Quiet("Loading description…", color = c.faint)
+            // Shown for a few seconds only: when the details never come (offline, a source not answering)
+            // it used to stay on the page for good.
+            var waited by remember(book.document) { mutableStateOf(false) }
+            LaunchedEffect(book.document) { kotlinx.coroutines.delay(6_000); waited = true }
+            if (!waited) Quiet("Loading description…", color = c.faint)
         } else {
             // Nothing found: where it looked, and a way to look again.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -928,6 +951,7 @@ private fun BookSheet(
     var tidying by remember { mutableStateOf(false) }
     var timing by remember { mutableStateOf(false) }
     var whoIs by remember { mutableStateOf(false) }
+    var catchUp by remember { mutableStateOf(false) }
     var recap by remember { mutableStateOf(false) }
     val openHistory = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     // A book brought in from a tracker or Kindle goes to the others, not back to where it came from.
@@ -1121,15 +1145,36 @@ private fun BookSheet(
                         onLookAgain = { vm.lookAgain(book.document) },
                         onTidy = if (aiReady) ({ tidying = true }) else null,
                     )
+                    // Where your copy stands at home, from a shelf photo.
+                    val home = remember(book.document) { io.github.prithirajn.readync.data.SpinePhotos.get(appContext, book.document)?.home }
+                    home?.let { h -> VSpace(12); Quiet("On your shelf: ${h.shelf}, ${nth(h.pos)} from the left", color = c.accentText) }
                     FeelCard(state.facts[book.document])
+                    // The series as a whole: how it stands, and its reading order with where you are.
+                    SeriesCard(vm, state, book)
+                    // A film or series of it in the news: read it before you watch.
+                    OnScreenCard(state, book)
+                    // Out in other languages (Indian ones first), with that edition's title and price.
+                    LanguagesCard(vm, book)
                 
                 BookSection("Reading")
                 // A reading session with the timer, and (with the on-device model) who's who so far.
                 if (book.status != io.github.prithirajn.readync.data.ReadStatus.FINISHED) {
+                    // Back after a while: what was going on where you stopped, before you read on.
+                    // lastReadAt is in seconds.
+                    val away = ((System.currentTimeMillis() / 1000 - lastReadAt(book)) / 86_400L).toInt()
+                    if (aiReady && book.percent in 1..97 && away >= 10 && lastReadAt(book) > 0) {
+                        VSpace(12)
+                        CpCard {
+                            Column(Modifier.fillMaxWidth().clickable { catchUp = true }.padding(14.dp)) {
+                                Text("Back after $away days?", style = CpType.bodyStrong, color = c.text)
+                                Quiet("Where was I? The story up to your page, nothing past it ›")
+                            }
+                        }
+                    }
                     VSpace(12)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigButton("\u23F1 Start a reading session", { timing = true }, Modifier.weight(1.4f), look = KeyKind.INK)
-                        if (aiReady && book.percent in 1..99) BigButton("Who's this?", { whoIs = true }, Modifier.weight(1f), filled = false)
+                        if (aiReady && book.percent in 1..99) BigButton("Remind me who…", { whoIs = true }, Modifier.weight(1f), filled = false)
                     }
                 } else {
                     // Finished: the book told in numbers, as a video or a carousel to post.
@@ -1139,6 +1184,12 @@ private fun BookSheet(
                     // Where the position comes from, how the reading went, and what's linked to it.
                     ReadingStatsCard(book)
                     DayByDayCard(state.readingDays[book.document])
+                    FitsYourGap(book, state.readingDays[book.document])
+                // What's around the book (going deeper, other forms of it, your scores and cards), apart from
+                // how your reading went, which the Reading part had mixed in (UI review, 4 Dec).
+                BookSection("More around it")
+                    // The author on it, podcasts, readers' discussions, and the food in it.
+                    GoDeeperCard(vm, book, aiReady)
                     if (!book.isMangaOrComic) WebNovelCard(vm, book, state.webNovels[book.document], book.document in state.grewAt, storyLink) { storyLink = it }
                     AudiobookCard(vm, state, book)
                     // Your rubric scores for it (when you've set up a rubric under Activity › Rating rubric).
@@ -1180,7 +1231,12 @@ private fun BookSheet(
                 }
                 VSpace(20)
                 if (linked.isEmpty() && !book.held) {
-                    Quiet(if (state.services.values.any { it.linked }) "Every tracker is paused under Sync." else "Link a tracker under Sync first.")
+                    val sender = io.github.prithirajn.readync.sync.PhoneLink.otherSends(androidx.compose.ui.platform.LocalContext.current, state)
+                    Quiet(when {
+                        sender != null -> "${sender.name} sends this book to your trackers."
+                        state.services.values.any { it.linked } -> "Every tracker is turned off under Sync."
+                        else -> "Link a tracker under Sync first."
+                    })
                 }
                 // Several first matches to check: confirm them together once you've looked.
                 val unconfirmed = linked.filter { t -> state.link(t.id, book.document)?.let { it.externalId != null && !it.confirmed && it.source != LinkSource.NONE } == true }
@@ -1329,6 +1385,7 @@ private fun BookSheet(
     if (tidying) AiDescriptionSheet(vm, book) { tidying = false }
     if (timing) ReadingTimerSheet(vm, book) { timing = false }
     if (whoIs) WhoIsSheet(vm, book) { whoIs = false }
+    if (catchUp) CatchUpSheet(vm, book) { catchUp = false }
     if (recap) BookRecapSheet(vm, state, state.books[book.document] ?: book) { recap = false }
     if (updating) UpdateProgressSheet(vm, book) { updating = false }
     addingTo?.let { first -> AddToTrackerSheet(vm, book, first) { addingTo = null } }
@@ -1618,3 +1675,6 @@ private fun BookSection(title: String) {
         Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(c.divider))
     }
 }
+
+/** 1st, 2nd, 3rd, 4th… */
+internal fun nth(n: Int): String = io.github.prithirajn.readync.util.Format.ordinal(n)

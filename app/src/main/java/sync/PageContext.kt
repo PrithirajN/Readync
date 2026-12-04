@@ -4,6 +4,13 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+private val RX_2 = Regex("^[\\d\\s/%:.,|-]+$")
+private val RX_3 = Regex("(?i)^[ivxlc]{1,6}$")
+private val RX_4 = Regex("(?i)\\b(page|loc|location)\\s*\\d+|\\d+\\s*(min|mins|minutes)\\s+left|\\d+%$")
+private val RX_5 = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}'’]*")
+
 /**
  * The real text around a highlight, read off a photo of its page (an e-reader's screen or a paper
  * page): the photo's lines joined back into running text, and the highlight found in it, so a
@@ -28,12 +35,12 @@ object PageContext {
         val typical = heights[heights.size / 2]
         val kept = ordered.filter { l ->
             val t = l.text.trim()
-            val words = t.split(Regex("\\s+")).size
+            val words = t.split(RX_1).size
             when {
                 t.isEmpty() -> false
                 // Page numbers, "12 / 340", "34%", clock and battery readouts.
-                Regex("^[\\d\\s/%:.,|-]+$").matches(t) || Regex("(?i)^[ivxlc]{1,6}$").matches(t) -> false
-                Regex("(?i)\\b(page|loc|location)\\s*\\d+|\\d+\\s*(min|mins|minutes)\\s+left|\\d+%$").containsMatchIn(t) && words <= 6 -> false
+                RX_2.matches(t) || RX_3.matches(t) -> false
+                RX_4.containsMatchIn(t) && words <= 6 -> false
                 // A short line at the very top or bottom: running head or footer.
                 (l.top < 0.07f || l.bottom > 0.95f) && words <= 6 -> false
                 // Much smaller or larger than the body text (captions, headings on the screen chrome).
@@ -50,7 +57,7 @@ object PageContext {
                 sb.setLength(sb.length - 1); sb.append(t)
             } else sb.append(' ').append(t)
         }
-        return sb.toString().replace(Regex("\\s+"), " ").trim()
+        return sb.toString().replace(RX_1, " ").trim()
     }
 
     /** Lines already in reading order (as the paper-highlight sheet has them) as running text. */
@@ -60,7 +67,7 @@ object PageContext {
     private data class Word(val norm: String, val start: Int, val end: Int)
 
     private fun words(s: String): List<Word> =
-        Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}'’]*").findAll(s).map {
+        RX_5.findAll(s).map {
             Word(it.value.lowercase().replace("'", "").replace("’", ""), it.range.first, it.range.last + 1)
         }.toList()
 

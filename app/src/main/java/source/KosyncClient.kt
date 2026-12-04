@@ -10,6 +10,9 @@ import io.github.prithirajn.readync.util.num
 import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)[0-9a-f]{32}")
+
 /** The newest position a KOSync server holds for one book. */
 data class KosyncProgress(
     val document: String, val percentage: Double, val timestamp: Long, val device: String?,
@@ -107,7 +110,7 @@ class KosyncClient(private val account: Account) {
             val out = ArrayList<KosyncProgress>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val id = listOf("document", "documentHash", "document_hash", "hash", "id").firstNotNullOfOrNull { k -> o.str(k)?.takeIf { it.matches(Regex("(?i)[0-9a-f]{32}")) } } ?: continue
+                val id = listOf("document", "documentHash", "document_hash", "hash", "id").firstNotNullOfOrNull { k -> o.str(k)?.takeIf { it.matches(RX_1) } } ?: continue
                 val pct = (o.num("percentage") ?: o.num("progress_percent"))?.let { if (it > 1.0) it / 100.0 else it } ?: continue
                 fun iso(k: String) = o.str(k)?.let { s -> runCatching { java.time.OffsetDateTime.parse(s).toEpochSecond() }.getOrNull() ?: runCatching { java.time.LocalDateTime.parse(s.removeSuffix("Z")).toEpochSecond(java.time.ZoneOffset.UTC) }.getOrNull() }
                 val ts = (o.long("timestamp") ?: o.long("updated") ?: iso("timestamp") ?: iso("updatedAt") ?: iso("updated_at") ?: 0L)

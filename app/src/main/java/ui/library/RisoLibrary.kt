@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,7 @@ internal fun DeskShelf(books: List<Book>, onOpen: (String) -> Unit, modifier: Mo
     val c = Cp.colors
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
-            Text("also on your desk", style = CpType.eyebrow, color = c.accentText, modifier = Modifier.weight(1f))
+            Text("Also on your desk", style = CpType.eyebrow, color = c.accentText, modifier = Modifier.weight(1f))
             Text("${books.size}", style = CpType.mono, color = c.quiet)
         }
         val desk = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -131,16 +132,9 @@ internal fun Ledger(
 ) {
     val c = Cp.colors
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // The month's figures (reading, pages, done) live on Stats, which opens with the same ones;
+        // here only the day's run is kept (UI review, 3 Dec).
         Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.text.copy(alpha = 0.7f)))
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            LedgerFigure(reading, "reading", Modifier.weight(1f))
-            Rule()
-            LedgerFigure(pages ?: 0, if (month != null) "pages in $month" else "pages", Modifier.weight(1.3f).padding(start = 12.dp),
-                note = if (today != null && today > 0) "$today today" else "none yet today")
-            Rule()
-            LedgerFigure(finished, if (month != null) "done in $month" else "finished", Modifier.weight(1f).padding(start = 12.dp))
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.text.copy(alpha = 0.25f)))
         if (streak > 0 || !readToday) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -149,27 +143,25 @@ internal fun Ledger(
                         // (the stamps show this week, Monday to Sunday; the figure is the whole run)
                         fontFamily = Display, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = c.text,
                     )
-                    if (!readToday) Text(if (streak >= 1) "read a page today to keep it going" else "read a page today to start one", style = CpType.mono, color = c.quiet)
+                    if (!readToday) Text(if (streak >= 1) "Read a page today to keep it going" else "Read a page today to start one", style = CpType.small, color = c.quiet)
                 }
                 Stamps(streak, readToday)
             }
         }
+        // The bedtime nudge: a quiet notification at the time you set, with your book and page.
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var bed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(io.github.prithirajn.readync.sync.Bedtime.time(ctx)) }
+        Text(
+            bed?.let { "Bedtime nudge at ${io.github.prithirajn.readync.sync.Bedtime.label(it)} \u203A" } ?: "Set a bedtime nudge \u203A",
+            style = CpType.small, color = c.accentText,
+            modifier = Modifier.padding(top = 8.dp).clickable {
+                val now = bed ?: (22 * 60 + 30)
+                val dlg = android.app.TimePickerDialog(ctx, { _, h, m -> bed = h * 60 + m; io.github.prithirajn.readync.sync.Bedtime.set(ctx, bed) }, now / 60, now % 60, false)
+                if (bed != null) dlg.setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Turn off") { _, _ -> bed = null; io.github.prithirajn.readync.sync.Bedtime.set(ctx, null) }
+                dlg.show()
+            },
+        )
     }
-}
-
-@Composable
-private fun LedgerFigure(value: Int, label: String, modifier: Modifier, note: String? = null) {
-    val c = Cp.colors
-    Column(modifier) {
-        RollingNumber(value, CpType.screenNumber.copy(fontSize = 36.sp, lineHeight = 38.sp), c.text)
-        Text(label, style = CpType.mono, color = c.accentText, maxLines = 2)
-        note?.let { Text(it, style = CpType.small, color = c.quiet) }
-    }
-}
-
-@Composable
-private fun Rule() {
-    Box(Modifier.width(1.dp).height(58.dp).background(Cp.colors.text.copy(alpha = 0.2f)))
 }
 
 /** This week, Monday to Sunday, as ink stamps; today an empty ring that blinks slowly while it's still to do. */
@@ -342,7 +334,7 @@ internal fun ShelfStamps(
  */
 @Composable
 internal fun IndexRow(
-    book: Book, status: String, lastRead: String, where: String?, held: Boolean, place: String?,
+    book: Book, status: String?, lastRead: String, where: String?, held: Boolean, place: String?,
     modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
     val c = Cp.colors
@@ -373,7 +365,7 @@ internal fun IndexRow(
                 place?.let { Text(it, style = CpType.small, color = c.accentText, maxLines = 1) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SlipStamp(status, ink, filled = true)
+                    status?.let { SlipStamp(it, ink, filled = true) }
                     where?.let { SlipStamp(it, ink, filled = false) }
                     if (held) SlipStamp("not sent yet", c.quiet, filled = false)
                 }

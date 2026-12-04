@@ -45,8 +45,10 @@ fun SyncLogPanel(state: Snapshot) {
     val filtered = remember(state.log, filterMode) {
         val picked = when {
             filterMode == "errors" -> state.log.filter { it.error }
+            filterMode == "timings" -> state.log.filter { isTiming(it.message) }
             filterMode.startsWith("service:") -> filterMode.removePrefix("service:").let { svc -> state.log.filter { it.service == svc } }
-            else -> state.log
+            // How long each sync took filled most of the log: kept under their own chip.
+            else -> state.log.filterNot { isTiming(it.message) }
         }
         picked.groupBy { Triple(it.service, it.message, it.error) }.values
             .map { same -> same.maxBy { it.time } to same.size }
@@ -102,11 +104,15 @@ fun SyncLogPanel(state: Snapshot) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val allOn = filterMode == "all"
                 Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.92f) { filterMode = "all" }) {
-                    Chip("All (${state.log.size})", color = if (allOn) c.accentText else c.quiet, background = if (allOn) c.accentTint else c.divider)
+                    Chip("All (${state.log.count { !isTiming(it.message) }})", color = if (allOn) c.accentText else c.quiet, background = if (allOn) c.accentTint else c.divider)
                 }
                 val errOn = filterMode == "errors"
                 Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.92f) { filterMode = if (errOn) "all" else "errors" }) {
                     Chip("Problems" + if (problemKinds > 0) " ($problemKinds)" else "", color = if (errOn || problemKinds > 0) c.errorText else c.quiet, background = if (errOn) c.accentTint else c.divider)
+                }
+                val timeOn = filterMode == "timings"
+                Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.92f) { filterMode = if (timeOn) "all" else "timings" }) {
+                    Chip("How long syncs took", color = if (timeOn) c.accentText else c.quiet, background = if (timeOn) c.accentTint else c.divider)
                 }
                 for ((id, name) in servicesInLog) {
                     val on = filterMode == "service:$id"
@@ -147,3 +153,6 @@ fun SyncLogPanel(state: Snapshot) {
         }
     }
 }
+
+/** A line saying how long a sync or its extras took (kept out of the log's All view). */
+private fun isTiming(message: String) = message.startsWith("Sync took ") || message.startsWith("Extras took ")

@@ -23,6 +23,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("update_user_book\\s*\\([^)]*object:\\s*\\{([^}]*)\\}")
+private val RX_2 = Regex("""(?i)single\s+issue""")
+private val RX_3 = Regex("""\d{4}-\d{2}-\d{2}""")
+private val RX_4 = Regex("""(?i)\b(box(ed)? set|omnibus|collection|books? \d+\s*[-–]\s*\d+)\b""")
+private val RX_5 = Regex("\\n\\s*\\n")
+private val RX_6 = Regex("(?i)^(insert_book|create_book|createbook|book_create|insert_books_one|add_book|addbook)$")
+
 /**
  * Hardcover's official GraphQL API with a personal API token. The write logic follows
  * crosspoint-sync's src/connectors/hardcover.ts (in production on sync.crosspointreader.com):
@@ -180,7 +188,7 @@ object HardcoverTracker : Tracker {
             if (!ok) throw ServiceException("Readync doesn't make that change on Hardcover ($c)")
         }
         // A shelf entry: only its shelf, stars and review.
-        Regex("update_user_book\\s*\\([^)]*object:\\s*\\{([^}]*)\\}").findAll(query).forEach { m ->
+        RX_1.findAll(query).forEach { m ->
             val keys = Regex("([a-z_]+)\\s*:").findAll(m.groupValues[1]).map { it.groupValues[1] }.toSet()
             val extra = keys - ALLOWED_BOOK_FIELDS
             if (extra.isNotEmpty()) throw ServiceException("Readync doesn't change ${extra.joinToString()} on Hardcover")
@@ -465,7 +473,7 @@ object HardcoverTracker : Tracker {
         }
         val best = candidates.values.filter { o ->
             io.github.prithirajn.readync.sync.Matcher.baseTitle(io.github.prithirajn.readync.sync.MangaSources.seriesTitleOf(o.str("name").orEmpty())) == want &&
-                !Regex("""(?i)single\s+issue""").containsMatchIn(o.str("name").orEmpty())
+                !RX_2.containsMatchIn(o.str("name").orEmpty())
         }.maxByOrNull { it.arr("book_series")?.length() ?: 0 } ?: return emptyList()
         return parseSeriesBooks(best)
     }
@@ -481,7 +489,7 @@ object HardcoverTracker : Tracker {
     fun authorBooks(session: Session, name: String, fromDay: String): List<AuthorBook> {
         // Hardcover's documented "books by author" form (books → contributions → author), which stays
         // within its query-depth limit. The day is a plain literal, checked first.
-        val day = fromDay.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) } ?: return emptyList()
+        val day = fromDay.takeIf { RX_3.matches(it) } ?: return emptyList()
         val q = """query (${"$"}n: String!) { books(where: {contributions: {author: {name: {_eq: ${"$"}n}}, contribution: {_is_null: true}}, release_date: {_gte: "$day"}}, order_by: {release_date: asc}, limit: 40) { id title release_date cached_image users_count book_series(limit: 1) { position series { name } } } }"""
         val all = gql(session, q, JSONObject().put("n", name)).arr("books")?.objects().orEmpty()
             .mapNotNull { b ->
@@ -491,7 +499,7 @@ object HardcoverTracker : Tracker {
                 val bs = b.arr("book_series")?.objects()?.firstOrNull()
                 AuthorBook(b.optString("id"), title, released, cover, bs?.obj("series")?.str("name"), bs?.opt("position")?.toString()?.toDoubleOrNull(), b.optInt("users_count", 0))
             }
-        return all.filter { !Regex("""(?i)\b(box(ed)? set|omnibus|collection|books? \d+\s*[-–]\s*\d+)\b""").containsMatchIn(it.title) }
+        return all.filter { !RX_4.containsMatchIn(it.title) }
             .filter { io.github.prithirajn.readync.sync.Matcher.latinShare(it.title) >= 0.8 }
             .groupBy { io.github.prithirajn.readync.sync.Matcher.baseTitle(it.title) }
             .map { (_, eds) -> eds.maxWith(compareBy<AuthorBook>({ it.readers }, { if (it.releaseDate != null) 1 else 0 })) }
@@ -511,7 +519,7 @@ object HardcoverTracker : Tracker {
         // One per number: skip box sets and omnibuses. Of a number's books (the original and its
         // translations), the one in the Latin alphabet that the most readers have, so an English
         // series doesn't come back with its Japanese or Russian edition.
-        return all.filter { !Regex("""(?i)\b(box(ed)? set|omnibus|collection|books? \d+\s*[-–]\s*\d+)\b""").containsMatchIn(it.title) }
+        return all.filter { !RX_4.containsMatchIn(it.title) }
             .groupBy { it.position }.map { (_, eds) ->
                 val latin = eds.filter { io.github.prithirajn.readync.sync.Matcher.latinShare(it.title) >= 0.8 }.ifEmpty { eds }
                 latin.maxWithOrNull(compareBy<SeriesBook>({ it.readers }, { if (it.releaseDate != null) 1 else 0 })) ?: eds.first()
@@ -541,7 +549,7 @@ object HardcoverTracker : Tracker {
         // Only this series (not a spin-off), and not its run of single issues; the one with the most books first.
         val fitting = candidates.values.filter { o ->
             val name = o.str("name").orEmpty()
-            !Regex("""(?i)single\s+issue""").containsMatchIn(name) &&
+            !RX_2.containsMatchIn(name) &&
                 io.github.prithirajn.readync.sync.Matcher.baseTitle(io.github.prithirajn.readync.sync.MangaSources.seriesTitleOf(name)) == want
         }.sortedByDescending { it.arr("book_series")?.length() ?: 0 }
         for (best in fitting) {
@@ -794,7 +802,7 @@ object HardcoverTracker : Tracker {
             for ((day, reached) in v.second) {
                 val (page, pct) = reached
                 days[day] = io.github.prithirajn.readync.data.ReadDay(
-                    pages = if (page != null && lastPage != null) (page - lastPage!!).takeIf { it > 0 } else null,
+                    pages = if (page != null && lastPage != null) (page - lastPage).takeIf { it > 0 } else null,
                     reached = pct,
                     source = "Hardcover",
                 )
@@ -1033,7 +1041,7 @@ object HardcoverTracker : Tracker {
      * (the shape hardcover-mcp writes and checked against the live API).
      */
     private fun slate(text: String): JSONArray? {
-        val paras = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+        val paras = text.split(RX_5).map { it.trim() }.filter { it.isNotEmpty() }
         if (paras.isEmpty()) return null
         val out = JSONArray()
         for (p in paras) out.put(JSONObject().put("type", "p").put("children", JSONArray().put(JSONObject().put("text", p))))
@@ -1176,7 +1184,7 @@ object HardcoverTracker : Tracker {
             gql(session, "{ __schema { mutationType { fields { name args { name type { $TYPE_REF } } type { $TYPE_REF } } } } }")
         }.getOrNull() ?: throw ServiceException(NO_ADD)
         val fields = schema.obj("__schema")?.obj("mutationType")?.arr("fields")?.objects() ?: throw ServiceException(NO_ADD)
-        val m = fields.firstOrNull { Regex("(?i)^(insert_book|create_book|createbook|book_create|insert_books_one|add_book|addbook)$").matches(it.str("name") ?: "") }
+        val m = fields.firstOrNull { RX_6.matches(it.str("name") ?: "") }
             ?: throw ServiceException(NO_ADD)
         val arg = m.arr("args")?.objects()?.firstOrNull { named(it.obj("type")).first == "INPUT_OBJECT" } ?: throw ServiceException(NO_ADD)
         val inputName = named(arg.obj("type")).second ?: throw ServiceException(NO_ADD)

@@ -16,6 +16,9 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(?:^|;\s*)session=([^;]+)""")
+
 /**
  * Open Library (openlibrary.org), the Internet Archive's free catalogue: your Reading Log (want to
  * read, currently reading, already read) both ways, the days you started and finished (its
@@ -53,7 +56,7 @@ object OpenLibraryTracker : Tracker {
         val form = "username=${Http.enc(email.trim())}&password=${Http.enc(password)}&remember=true&redirect=%2F"
         val r = Http.request("POST", "$BASE/account/login", mapOf("Content-Type" to "application/x-www-form-urlencoded", "Accept" to "text/html"), form, followRedirects = false)
         val set = r.headers["set-cookie"].orEmpty()
-        val session = set.firstNotNullOfOrNull { c -> Regex("""(?:^|;\s*)session=([^;]+)""").find(c)?.groupValues?.get(1) }
+        val session = set.firstNotNullOfOrNull { c -> RX_1.find(c)?.groupValues?.get(1) }
             ?.takeIf { it.isNotBlank() && it != "\"\"" }
             ?: throw AuthException("Open Library didn't accept that email and password")
         // The cookie is "/people/<username>,<time>,<check>", URL-encoded.

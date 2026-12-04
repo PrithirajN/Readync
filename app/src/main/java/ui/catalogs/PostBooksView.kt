@@ -52,6 +52,9 @@ import io.github.prithirajn.readync.ui.theme.CpType
 import io.github.prithirajn.readync.ui.theme.Lora
 import kotlinx.coroutines.launch
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+by\\s+|\\s+[—–-]\\s+")
+
 /** A post link shared to the app (from TikTok or Instagram), for the Posts view to open with. */
 object PostShare {
     val pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -95,8 +98,9 @@ fun PostBooksView(vm: AppViewModel, state: Snapshot) {
     LaunchedEffect(postError) { postError?.let { (_, why) -> error = why; ShareJobs.postError.value = null } }
 
     fun find(url: String, shared: Boolean = false) {
-        val l = PostBooks.linkIn(url) ?: url.trim()
-        if (!l.startsWith("http")) { error = "Paste the post's link (Share › Copy link in TikTok or Instagram)."; return }
+        val quote = url.trim().removePrefix("quote:").takeIf { PostBooks.linkIn(url) == null && io.github.prithirajn.readync.source.QuoteFinder.looksLikeQuote(it) }
+        val l = quote?.let { "quote:$it" } ?: PostBooks.linkIn(url) ?: url.trim()
+        if (quote == null && !l.startsWith("http")) { error = "Paste the post's link (Share › Copy link in TikTok or Instagram)."; return }
         // A shop's page pasted here: its price tracked instead.
         if (PostBooks.platformOf(l) == null && io.github.prithirajn.readync.source.BookPrices.trackable(l) != null) {
             ShareJobs.trackPrice(context, l)
@@ -152,7 +156,7 @@ fun PostBooksView(vm: AppViewModel, state: Snapshot) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         VSpace(14)
         Text("Books in a post", style = CpType.section, color = c.text)
-        Quiet("Paste a TikTok, Instagram, Threads, X or YouTube post (or share it to Readync) and the books it names are found: from its caption, the words on its picture and its hashtags, each checked against Goodreads, Google Books and Open Library. For books only shown in the video, share screenshots or a screen recording of it.")
+        Quiet("Paste a TikTok, Instagram, Threads, X or YouTube post, or a quote (or share it to Readync) and the books it names are found: from its caption, the words on its picture and its hashtags, each checked against Goodreads, Google Books and Open Library. For books only shown in the video, share screenshots or a screen recording of it.")
         VSpace(10)
         CpTextField(link, { link = it; error = null }, "Post link", placeholder = "https://www.tiktok.com/@…/video/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
         VSpace(8)
@@ -225,7 +229,7 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
         if (looking != null || name.isBlank()) return
         looking = name
         // "Title by Author" (or "Title - Author") typed: both used.
-        val parts = name.split(Regex("\\s+by\\s+|\\s+[—–-]\\s+"), limit = 2)
+        val parts = name.split(RX_1, limit = 2)
         scope.launch {
             val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { PostBooks.lookUp(parts[0], parts.getOrNull(1)) }.getOrNull() }
             looking = null
@@ -257,7 +261,7 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                 Quiet((if (isNew) "New · " else "") + "${t.books.size} book${if (t.books.size == 1) "" else "s"} · ${ago(t.at * 1000)}", maxLines = 1)
             }
             // The card's own actions, small and together: look again, open the post, remove.
-            if (!t.post.url.startsWith("media:")) {
+            if (!t.post.url.startsWith("media:") && !t.post.url.startsWith("quote:")) {
                 IconCircleButton(R.drawable.lucide_refresh_cw, "Look again", onAgain)
                 HSpace(6)
                 IconCircleButton(R.drawable.lucide_globe, "Open the post", { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.post.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
@@ -266,14 +270,37 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
             IconCircleButton(R.drawable.lucide_trash, "Remove", onRemove, tint = c.errorText)
         }
         t.post.caption?.takeIf { it.isNotBlank() }?.let { VSpace(6); Quiet(it, maxLines = 1) }
-        if (t.books.isEmpty()) {
+        // One row of covers. A post whose pictures had covers shows them as cut out of its pictures,
+        // each with the book it turned out to be (or "Not recognised", to name it yourself), then any
+        // book found only in its caption; other posts show the books' own covers. Tap one to choose it.
+        val extra = t.books.filter { b -> t.covers.none { it.title != null && it.title == b.title } }
+        if (t.books.isEmpty() && t.covers.isEmpty()) {
             VSpace(8)
             Quiet("No books found in it.", color = c.faint)
         } else {
             VSpace(8)
-            // Just the covers, in a row (scrolls when there are many): tap one to choose it.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (f in t.books) {
+                t.covers.forEachIndexed { i, slot ->
+                    val book = slot.title?.let { st -> t.books.firstOrNull { it.title == st } }
+                    val on = naming == i || (slot.title != null && slot.title == focus)
+                    Column(
+                        Modifier.width(64.dp).clip(RoundedCornerShape(8.dp))
+                            .bouncyClickable(RoundedCornerShape(8.dp), pressedScale = 0.96f, onClickLabel = slot.title ?: "Name this cover") {
+                                if (slot.title != null) { focus = slot.title; naming = null }
+                                else { naming = i; showWords = true; typed = slot.words }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) c.accent else if (slot.title == null) c.errorText.copy(alpha = 0.5f) else c.hairline, RoundedCornerShape(6.dp))) {
+                            BookCover("file:" + slot.file, slot.words, 60.dp, 88.dp)
+                            if (book != null && inLibrary(book)) InLibraryTick(Modifier.align(Alignment.TopEnd))
+                        }
+                        VSpace(3)
+                        Text(slot.title ?: "Not recognised", style = CpType.small.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                            color = if (slot.title == null) c.errorText else c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                for (f in if (t.covers.isEmpty()) t.books else extra) {
                     val on = f.title == focus
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp))
@@ -281,12 +308,19 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                             .bouncyClickable(RoundedCornerShape(8.dp), pressedScale = 0.96f, onClickLabel = "Choose ${f.title}") { focus = f.title },
                     ) {
                         BookCover(f.cover, f.title, 60.dp, 90.dp)
-                        if (inLibrary(f)) Box(
-                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(c.accent),
-                            contentAlignment = Alignment.Center,
-                        ) { Text("✓", style = CpType.small.copy(fontSize = 10.sp), color = c.onAccent) }
+                        if (inLibrary(f)) InLibraryTick(Modifier.align(Alignment.TopEnd))
                     }
                 }
+            }
+            val unknown = t.covers.count { it.title == null }
+            if (t.covers.isNotEmpty()) {
+                VSpace(4)
+                Quiet(
+                    "${t.covers.size - unknown} of ${t.covers.size} covers recognised" +
+                        (if (unknown > 0) ": tap a red one to name it" else "") +
+                        (if (extra.isNotEmpty()) " · ${extra.size} more from its words" else ""),
+                    color = c.faint,
+                )
             }
             val f = t.books.firstOrNull { it.title == focus }
             if (f != null) {
@@ -300,34 +334,6 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                     PillButton("Details", { details = f }, Modifier.weight(1f))
                     PillButton(if (inLibrary(f)) "In library" else "Want to read", { vm.addPostBooks(listOf(f)) { said = it } }, Modifier.weight(1f), outlined = inLibrary(f))
                     PillButton("Track", { vm.trackPostBooks(listOf(f)) { said = it } }, Modifier.weight(1f))
-                }
-            }
-        }
-        // Each cover cut out of its pictures, with the book it turned out to be, or "Not recognised"
-        // to name it yourself (its lettering is put in the box to correct).
-        if (t.covers.isNotEmpty()) {
-            VSpace(10)
-            val known = t.covers.count { it.title != null }
-            Quiet("Covers in its pictures: $known of ${t.covers.size} recognised. Tap one that isn't to name it.", color = c.textMid)
-            VSpace(6)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                t.covers.forEachIndexed { i, slot ->
-                    val on = naming == i || (slot.title != null && slot.title == focus)
-                    Column(
-                        Modifier.width(64.dp).clip(RoundedCornerShape(8.dp))
-                            .bouncyClickable(RoundedCornerShape(8.dp), pressedScale = 0.96f, onClickLabel = slot.title ?: "Name this cover") {
-                                if (slot.title != null) { focus = slot.title; naming = null }
-                                else { naming = i; showWords = true; typed = slot.words }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(Modifier.border(if (on) 2.dp else 1.dp, if (on) c.accent else if (slot.title == null) c.errorText.copy(alpha = 0.5f) else c.hairline, RoundedCornerShape(6.dp))) {
-                            BookCover("file:" + slot.file, slot.words, 60.dp, 88.dp)
-                        }
-                        VSpace(3)
-                        Text(slot.title ?: "Not recognised", style = CpType.small.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                            color = if (slot.title == null) c.errorText else c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
                 }
             }
         }
@@ -371,13 +377,13 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
         }
         said?.let { VSpace(6); AnimatedQuiet(it, color = c.textMid) }
     }
-    details?.let { d -> PostBookDetailsSheet(vm, d, onWant = { vm.addPostBooks(listOf(d)) { said = it } }, onTrack = { vm.trackPostBooks(listOf(d)) { said = it } }, onClose = { details = null }) }
+    details?.let { d -> PostBookDetailsSheet(vm, d, state = state, onWant = { vm.addPostBooks(listOf(d)) { said = it } }, onTrack = { vm.trackPostBooks(listOf(d)) { said = it } }, onClose = { details = null }) }
 }
 
 /** A book found in a post, looked at more closely: its description, ratings and genres. */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun PostBookDetailsSheet(vm: AppViewModel, f: PostBooks.Found, onWant: () -> Unit, onTrack: () -> Unit, onClose: () -> Unit) {
+internal fun PostBookDetailsSheet(vm: AppViewModel, f: PostBooks.Found, onWant: () -> Unit, onTrack: () -> Unit, onClose: () -> Unit, state: Snapshot? = null, printed: Double? = null, onBought: (() -> Unit)? = null) {
     val c = Cp.colors
     var info by remember(f) { mutableStateOf<io.github.prithirajn.readync.source.QuickDetails.Info?>(null) }
     var failed by remember(f) { mutableStateOf(false) }
@@ -405,6 +411,8 @@ private fun PostBookDetailsSheet(vm: AppViewModel, f: PostBooks.Found, onWant: (
                 }
             }
             VSpace(14)
+            // Yours already? And the cheapest in the shops now.
+            if (state != null) { BookCheckCard(vm, state, f.title, f.author, f.isbn, printed); VSpace(14) }
             val i = info
             when {
                 i == null && !failed -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -421,9 +429,35 @@ private fun PostBookDetailsSheet(vm: AppViewModel, f: PostBooks.Found, onWant: (
                         }
                         VSpace(12)
                     }
+                    i.series?.let { sr ->
+                        Quiet(sr + (i.seriesNumber?.let { " · Book $it" } ?: ""))
+                        // How the series stands: a next book coming, or quiet for years.
+                        if (state != null) rememberSeriesGuide(state, sr, f.title, f.author, f.isbn)?.takeIf { it.entries.size >= 2 }?.let { g ->
+                            val st = io.github.prithirajn.readync.source.SeriesGuide.standing(g)
+                            Text(st.line, style = CpType.small, color = if (st.stalled) c.errorText else c.quiet)
+                        }
+                        VSpace(10)
+                    }
                     if (i.genres.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (g in i.genres) Chip(g, color = c.accentText, background = c.accentTint)
+                        }
+                        VSpace(12)
+                    }
+                    // Your hard no's first, then the content warnings, the ones readers called graphic first.
+                    val ctx = LocalContext.current
+                    remember { io.github.prithirajn.readync.data.HardNos.load(ctx) }
+                    val nos by io.github.prithirajn.readync.data.HardNos.current.collectAsState()
+                    val hits = io.github.prithirajn.readync.data.HardNos.hits(nos, i.warnings + i.graphic)
+                    if (hits.isNotEmpty()) { Text("Has your hard no's: " + hits.joinToString(", "), style = CpType.bodyStrong, color = c.warn); VSpace(10) }
+                    val asFacts = io.github.prithirajn.readync.data.BookFacts(moods = i.moods, tropes = i.tropes, genres = i.genres, warnings = i.warnings, graphic = i.graphic)
+                    io.github.prithirajn.readync.data.ContentHints.spice(asFacts)?.let { Quiet("Spice: $it"); VSpace(8) }
+                    val warn = (i.graphic + i.warnings).distinctBy { it.lowercase() }.take(10)
+                    if (warn.isNotEmpty()) {
+                        Text("Content warnings", style = CpType.small, color = c.quiet)
+                        VSpace(4)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (w in warn) Chip(if (w in i.graphic) "$w (graphic)" else w)
                         }
                         VSpace(12)
                     }
@@ -441,6 +475,17 @@ private fun PostBookDetailsSheet(vm: AppViewModel, f: PostBooks.Found, onWant: (
                 PillButton("Want to read", { onWant(); onClose() }, Modifier.weight(1f), outlined = false)
                 PillButton("Track price", { onTrack(); onClose() }, Modifier.weight(1f))
             }
+            onBought?.let { b -> VSpace(8); PillButton("I'm buying it: add to my library", { onClose(); b() }, Modifier.fillMaxWidth()) }
         }
     }
+}
+
+/** The small tick on a cover that's already in your library. */
+@Composable
+private fun InLibraryTick(modifier: Modifier = Modifier) {
+    val c = Cp.colors
+    Box(
+        modifier.padding(4.dp).size(18.dp).clip(CircleShape).background(c.accent),
+        contentAlignment = Alignment.Center,
+    ) { Text("\u2713", style = CpType.small.copy(fontSize = 10.sp), color = c.onAccent) }
 }

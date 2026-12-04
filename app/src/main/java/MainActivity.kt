@@ -89,9 +89,11 @@ class MainActivity : ComponentActivity() {
             ACTION_OPEN_BOOK -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.OpenBook(it) }
             ACTION_SERVICES -> AppAction.Services
             ACTION_ADD_BOOK -> AppAction.AddBook
+            ACTION_CHECK_BOOK -> AppAction.CheckBook
             ACTION_SNAP -> AppAction.Snap
             ACTION_SYNC -> AppAction.Sync
             ACTION_RELEASES -> AppAction.Releases
+            ACTION_RECAP -> AppAction.Recap
             ACTION_POSTS -> AppAction.Posts
             ACTION_DEALS -> AppAction.Deals
             ACTION_X_POST -> { said(io.github.prithirajn.readync.sync.XQueue.open(this)); null }
@@ -134,9 +136,12 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_BOOK = "io.github.prithirajn.trackersync.OPEN_BOOK"
         const val ACTION_SERVICES = "io.github.prithirajn.trackersync.SERVICES"
         const val ACTION_ADD_BOOK = "io.github.prithirajn.trackersync.ADD_BOOK"
+        const val ACTION_CHECK_BOOK = "io.github.prithirajn.trackersync.CHECK_BOOK"
         const val ACTION_SNAP = "io.github.prithirajn.trackersync.SNAP_PAGE"
         const val ACTION_SYNC = "io.github.prithirajn.trackersync.SYNC"
         const val ACTION_RELEASES = "io.github.prithirajn.trackersync.RELEASES"
+        /** The Sunday recap notification: Stats with the week's recap open. */
+        const val ACTION_RECAP = "io.github.prithirajn.trackersync.RECAP"
         const val ACTION_POSTS = "io.github.prithirajn.trackersync.POSTS"
         const val ACTION_DEALS = "io.github.prithirajn.trackersync.DEALS"
         /** The daily "Ready to post on X" notification: X opens with the oldest waiting post. */

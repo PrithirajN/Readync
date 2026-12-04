@@ -5,6 +5,9 @@ import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+
 /** The Library's status tabs and numbers, as the companion app's library page has them. */
 object Shelves {
     val tabs = listOf(ReadStatus.READING, ReadStatus.PAUSED, ReadStatus.FINISHED, ReadStatus.DNF)
@@ -25,11 +28,12 @@ object Shelves {
      * A tab's books. Recent is newest first by what the tab is about (when it was finished for
      * Finished, the last sync otherwise); [query] matches title or author, any word order.
      */
-    fun shown(books: Collection<Book>, tab: ReadStatus, sort: Sort = Sort.RECENT, query: String = ""): List<Book> {
-        val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    fun shown(books: Collection<Book>, tab: ReadStatus, sort: Sort = Sort.RECENT, query: String = "", homes: Map<String, String> = emptyMap()): List<Book> {
+        val words = query.lowercase().split(RX_1).filter { it.isNotEmpty() }
+        // Searched by title, author, or the shelf at home it stands on ("living room").
         val on = books.filter { b ->
             tabOf(b) == tab && words.all { w ->
-                (b.title ?: "").lowercase().contains(w) || (b.author ?: "").lowercase().contains(w)
+                (b.title ?: "").lowercase().contains(w) || (b.author ?: "").lowercase().contains(w) || (homes[b.document] ?: "").lowercase().contains(w)
             }
         }
         return when (sort) {

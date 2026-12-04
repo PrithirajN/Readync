@@ -68,6 +68,11 @@ import kotlin.math.roundToInt
 object DailyReview {
     private const val PER_DAY = 5
     private const val REST_DAYS = 60
+    /** Days until a kept non-fiction highlight comes back, by how many times you've kept it. */
+    private val STEPS = listOf(3, 7, 21, 60)
+
+    private fun nonFiction(s: Snapshot, document: String): Boolean =
+        s.facts[document]?.genres?.any { g -> g.replace("-", "").replace(" ", "").equals("nonfiction", true) || g.contains("self-help", true) || g.contains("history", true) || g.contains("science", true) && !g.contains("fiction", true) } == true
 
     private fun prefs(context: Context) = context.getSharedPreferences("review", Context.MODE_PRIVATE)
 
@@ -86,7 +91,13 @@ object DailyReview {
         val rnd = java.util.Random(todayN * 31 + all.size)
         // Kept ones come round a little more often.
         val kept = p.getStringSet("kept", emptySet()).orEmpty()
-        val picks = older.shuffled(rnd).sortedByDescending { if (it.clip.id in kept) rnd.nextInt(3) else 0 }.take(PER_DAY)
+        // Non-fiction you kept, to remember: back after 3 days, then 7, 21 and 60 (each keep moves it on).
+        val due = all.filter { it.clip.id in kept && nonFiction(s, it.clip.document) }.filter { i ->
+            val lvl = p.getInt("lvl:${i.clip.id}", 0)
+            val last = seen[i.clip.id] ?: return@filter false
+            lvl < STEPS.size && todayN - last >= STEPS[lvl]
+        }.shuffled(rnd).take(2)
+        val picks = (due + older.filter { o -> due.none { it.clip.id == o.clip.id } }.shuffled(rnd).sortedByDescending { if (it.clip.id in kept) rnd.nextInt(3) else 0 }).take(PER_DAY)
         p.edit().putString("day:$todayN", picks.joinToString("\n") { it.clip.id }).apply()
         return picks
     }
@@ -104,7 +115,7 @@ object DailyReview {
         val e = p.edit().putLong("seen:$id", todayN)
             .putStringSet("done:$todayN", p.getStringSet("done:$todayN", emptySet()).orEmpty() + id)
         when (keep) {
-            true -> e.putStringSet("kept", p.getStringSet("kept", emptySet()).orEmpty() + id)
+            true -> e.putStringSet("kept", p.getStringSet("kept", emptySet()).orEmpty() + id).putInt("lvl:$id", if (id in p.getStringSet("kept", emptySet()).orEmpty()) p.getInt("lvl:$id", 0) + 1 else 0)
             false -> e.putStringSet("gone", p.getStringSet("gone", emptySet()).orEmpty() + id)
             null -> {}
         }

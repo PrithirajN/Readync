@@ -11,6 +11,10 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("https?://[^\\s]+")
+private val RX_2 = Regex("(?<![\\w/])#([\\p{L}\\d_]{2,60})")
+
 /**
  * Posting beyond Threads: what goes up on Threads (a highlight, a reading session, a review or a
  * recap) goes up the same on Bluesky and Mastodon too, each where you've turned it on,
@@ -199,11 +203,11 @@ object BlueskyClient {
     internal fun facets(text: String): JSONArray {
         val out = JSONArray()
         fun bytes(upTo: Int) = text.substring(0, upTo).toByteArray(Charsets.UTF_8).size
-        Regex("https?://[^\\s]+").findAll(text).forEach { m ->
+        RX_1.findAll(text).forEach { m ->
             out.put(JSONObject().put("index", JSONObject().put("byteStart", bytes(m.range.first)).put("byteEnd", bytes(m.range.last + 1)))
                 .put("features", JSONArray().put(JSONObject().put("\$type", "app.bsky.richtext.facet#link").put("uri", m.value.trimEnd('.', ',', ')')))))
         }
-        Regex("(?<![\\w/])#([\\p{L}\\d_]{2,60})").findAll(text).forEach { m ->
+        RX_2.findAll(text).forEach { m ->
             out.put(JSONObject().put("index", JSONObject().put("byteStart", bytes(m.range.first)).put("byteEnd", bytes(m.range.last + 1)))
                 .put("features", JSONArray().put(JSONObject().put("\$type", "app.bsky.richtext.facet#tag").put("tag", m.groupValues[1]))))
         }
@@ -355,6 +359,7 @@ object XQueue {
  */
 class XDailyWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
     override suspend fun doWork(): androidx.work.ListenableWorker.Result {
+        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
         val ctx = applicationContext
         val waiting = XQueue.count(ctx)
         if (waiting == 0) return androidx.work.ListenableWorker.Result.success()

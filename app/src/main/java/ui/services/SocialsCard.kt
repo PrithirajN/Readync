@@ -257,21 +257,22 @@ internal fun PostingDeviceCard(vm: AppViewModel, state: Snapshot) {
     val context = androidx.compose.ui.platform.LocalContext.current
     if (io.github.prithirajn.readync.sync.PostingDevice.isThis(context, state)) return
     var asking by remember { mutableStateOf(false) }
-    val other = io.github.prithirajn.readync.sync.PostingDevice.name(state) ?: "your other phone"
-    CpCard {
+    val other = io.github.prithirajn.readync.sync.PostingDevice.senderName(context, state) ?: "your other phone"
+    // One line, not a card on every Sync page: who sends, and a way to take over (the why opens with it).
+    if (!asking) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("$other sends; this phone reads", style = CpType.small, color = c.textMid, modifier = Modifier.weight(1f), maxLines = 2)
+            PillButton("Send from here", { asking = true })
+        }
+    } else CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text("$other sends", style = CpType.bodyStrong, color = c.text)
-            VSpace(4)
-            Quiet("Readync is on more than one phone, so only $other sends your progress, highlights and posts; nothing goes out twice. This phone reads and shows everything.", color = c.textMid)
-            VSpace(10)
-            if (!asking) PillButton("Send from this phone instead", { asking = true })
-            else {
-                Quiet("Then remove your accounts on $other (or stop using Readync there): phones don't see each other's choice.", color = c.faint)
-                VSpace(8)
-                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                    PillButton("Send from this phone", { asking = false; vm.updateSnapshot { s -> io.github.prithirajn.readync.sync.PostingDevice.takeOver(context, s) } }, outlined = false)
-                    PillButton("Cancel", { asking = false })
-                }
+            Quiet("Readync is on more than one phone, so only $other sends your progress, highlights and posts; nothing goes out twice.", color = c.textMid)
+            VSpace(8)
+            Quiet(if (state.account != null) "$other is told through your crosspoint-sync account and stops sending at its next check." else "Then remove your accounts on $other (or stop using Readync there): without a crosspoint-sync account, phones don't see each other's choice.", color = c.faint)
+            VSpace(8)
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                PillButton("Send from this phone", { asking = false; vm.takeOverSending() }, outlined = false)
+                PillButton("Cancel", { asking = false })
             }
         }
     }

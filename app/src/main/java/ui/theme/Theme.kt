@@ -254,7 +254,8 @@ object CpType {
     val pageTitle = TextStyle(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.4).sp)
     val section = TextStyle(fontFamily = DisplaySmall, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.1).sp)
     /** A small-caps label above a block, in the section's ink. */
-    val eyebrow = TextStyle(fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.9.sp, fontFeatureSettings = SmallCaps)
+    // Sentence case, not small capitals: a capitals label over every block read as a template (UI review, 4 Dec).
+    val eyebrow = TextStyle(fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.1.sp, fontFeatureSettings = "'lnum'")
     val body = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 21.sp)
     val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
     val small = TextStyle(fontFamily = Body, fontSize = 12.sp, lineHeight = 17.sp)

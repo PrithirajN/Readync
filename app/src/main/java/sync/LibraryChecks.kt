@@ -4,6 +4,10 @@ import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)#\\s*\\d+\\b|\\bvol(?:ume)?\\.?\\s*\\d+\\b|\\bissue\\s*\\d+\\b")
+private val RX_2 = Regex("(?i)comic|manga|manhwa|manhua|graphic novel")
+
 /**
  * Books whose details would make your numbers wrong: finished with no finish date (so they count in
  * no year), dates the wrong way round or in the future, finished books with no page count (no pages
@@ -30,8 +34,8 @@ object LibraryChecks {
      */
     fun comicOrManga(s: Snapshot, b: Book): Boolean {
         if (b.isMangaOrComic) return true
-        if (Regex("(?i)#\\s*\\d+\\b|\\bvol(?:ume)?\\.?\\s*\\d+\\b|\\bissue\\s*\\d+\\b").containsMatchIn(b.displayTitle)) return true
-        return s.facts[b.document]?.genres.orEmpty().any { g -> Regex("(?i)comic|manga|manhwa|manhua|graphic novel").containsMatchIn(g) }
+        if (RX_1.containsMatchIn(b.displayTitle)) return true
+        return s.facts[b.document]?.genres.orEmpty().any { g -> RX_2.containsMatchIn(g) }
     }
 
     fun run(s: Snapshot, now: Long = System.currentTimeMillis() / 1000): List<Issue> {

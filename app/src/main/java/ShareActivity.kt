@@ -41,6 +41,11 @@ class ShareActivity : Activity() {
                 io.github.prithirajn.readync.sync.ShareJobs.trackPrice(applicationContext, link)
                 said("Tracking that book's price… you'll get a notification")
             }
+            // A quote shared as words (no link): which book it's from, in the background like a post.
+            link == null && text != null && io.github.prithirajn.readync.source.QuoteFinder.looksLikeQuote(text) -> {
+                io.github.prithirajn.readync.sync.ShareJobs.findPost(applicationContext, "quote:" + text.trim().take(600))
+                said("Finding which book that quote is from… you'll get a notification")
+            }
             else -> open(intent)
         }
     }

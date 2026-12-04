@@ -5,6 +5,10 @@ import android.graphics.BitmapFactory
 import java.text.Normalizer
 import kotlin.math.abs
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("https?://\\S+")
+private val RX_2 = Regex("(?<![\\w/])[#@][\\p{L}\\d_.]+")
+
 /**
  * Never the same post twice. Each phone keeps its own record of what it has posted, so a second
  * phone (a test phone, a restored backup) can't know what the first one put up. Before anything
@@ -30,8 +34,8 @@ object DupGuard {
     fun key(s: String?): String {
         if (s.isNullOrBlank()) return ""
         val plain = Normalizer.normalize(s, Normalizer.Form.NFKD)
-            .replace(Regex("https?://\\S+"), " ")
-            .replace(Regex("(?<![\\w/])[#@][\\p{L}\\d_.]+"), " ")
+            .replace(RX_1, " ")
+            .replace(RX_2, " ")
         val sb = StringBuilder(plain.length)
         var space = false
         for (ch in plain) {

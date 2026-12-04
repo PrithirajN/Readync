@@ -15,6 +15,10 @@ import org.json.JSONTokener
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("https://t\\.co/\\S+")
+private val RX_2 = Regex("\\s+")
+
 /**
  * Speculative-fiction social pulse across X (Twitter), Instagram, Bluesky (#BookSky),
  * Mastodon (wandering.shop SFF server & mastodon.social), Threads, YouTube (BookTube & SFF
@@ -145,7 +149,7 @@ object SffSocials {
             val tw = e.obj("content")?.obj("tweet") ?: continue
             val id = tw.str("id_str") ?: tw.opt("id")?.toString() ?: continue
             val fullText = (tw.str("full_text") ?: tw.str("text") ?: continue)
-                .let { Html.text(it).replace(Regex("https://t\\.co/\\S+"), "").trim() }
+                .let { Html.text(it).replace(RX_1, "").trim() }
             if (fullText.length < 12) continue
             val likes = tw.optInt("favorite_count", 0)
             val rts = tw.optInt("retweet_count", 0)
@@ -237,7 +241,7 @@ object SffSocials {
             val n = edge.obj("node") ?: continue
             val shortcode = n.str("shortcode") ?: continue
             val caption = n.obj("edge_media_to_caption")?.arr("edges")?.optJSONObject(0)?.obj("node")?.str("text")
-                ?.replace(Regex("\\s+"), " ")?.trim()
+                ?.replace(RX_2, " ")?.trim()
                 ?: "New post from $display on Instagram"
             val likes = n.obj("edge_liked_by")?.optInt("count", 0) ?: n.obj("edge_media_preview_like")?.optInt("count", 0) ?: 0
             val thumb = n.str("thumbnail_src") ?: n.str("display_url")
@@ -370,7 +374,7 @@ object SffSocials {
         return arr.mapNotNull { st ->
             val id = st.str("id") ?: return@mapNotNull null
             val contentHtml = st.str("content") ?: return@mapNotNull null
-            val text = Html.text(contentHtml).replace(Regex("\\s+"), " ").trim().takeIf { it.length >= 16 } ?: return@mapNotNull null
+            val text = Html.text(contentHtml).replace(RX_2, " ").trim().takeIf { it.length >= 16 } ?: return@mapNotNull null
             val acct = st.obj("account")
             val username = acct?.str("display_name")?.takeIf { it.isNotBlank() } ?: acct?.str("username") ?: instance
             val handle = acct?.str("acct") ?: ""
@@ -419,7 +423,7 @@ object SffSocials {
             val videoId = Regex("<yt:videoId>([^<]+)</yt:videoId>").find(chunk)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
             val title = Regex("<title>([^<]+)</title>").find(chunk)?.groupValues?.get(1)?.let { Html.text(it).trim() } ?: return@mapNotNull null
             val desc = Regex("<media:description>(.*?)</media:description>", RegexOption.DOT_MATCHES_ALL).find(chunk)?.groupValues?.get(1)
-                ?.let { Html.text(it).replace(Regex("\\s+"), " ").trim() }?.take(280)
+                ?.let { Html.text(it).replace(RX_2, " ").trim() }?.take(280)
             val views = Regex("views=[\"'](\\d+)[\"']").find(chunk)?.groupValues?.get(1)?.toIntOrNull()
             val pub = Regex("<published>([^<]+)</published>").find(chunk)?.groupValues?.get(1)?.take(19)
                 ?.let { runCatching { isoFmt.parse(it)?.time?.div(1000) }.getOrNull() } ?: now

@@ -9,6 +9,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[0-9a-f]{32}")
+
 /**
  * Putting highlights on their exact words between KOReader and CrossPoint, using the book's EPUB
  * from KOReader's books folder on this device. Only the very same file counts (its KOReader
@@ -83,7 +86,7 @@ object KoPlacement {
         found.mapNotNull { (path, stamp) ->
             val prev = old[path]
             if (prev != null && prev.substringBeforeLast('|') == stamp) path to prev
-            else id(path)?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }?.let { path to "$stamp|$it" }
+            else id(path)?.takeIf { it.matches(RX_1) }?.let { path to "$stamp|$it" }
         }.toMap()
 
     /**

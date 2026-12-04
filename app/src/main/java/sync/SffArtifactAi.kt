@@ -11,6 +11,17 @@ import io.github.prithirajn.readync.data.Store
 import kotlin.math.exp
 import kotlin.math.ln
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)\\b(cover reveal|first look|excerpt)\\b")
+private val RX_2 = Regex("(?i)\\b(hugo|nebula|locus award|world fantasy|award|finalist|winner|shortlist)\\b")
+private val RX_3 = Regex("(?i)\\b(sequel|book \\d+|release date|announces new|upcoming novel|book deal|acquires)\\b")
+private val RX_4 = Regex("(?i)\\b(adaptation|tv series|movie|season \\d+|trailer|apple tv|netflix|hbo|prime video)\\b")
+private val RX_5 = Regex("[\"\u201C\u2018']([A-Za-z0-9][A-Za-z0-9 :,'\\-]{4,42})[\"\u201D\u2019']")
+private val RX_6 = Regex("^\\d+[.)]\\s*")
+private val RX_7 = Regex("(?m)^#+\\s+.*$")
+private val RX_8 = Regex("\\*\\*|\\*|\\|\\|")
+private val RX_9 = Regex("\\d{4}|Book \\d+")
+
 /**
  * Artifact-inspired SFF Feed Intelligence Engine:
  *
@@ -88,10 +99,10 @@ object SffArtifactAi {
             sourceCount >= 3 -> "Trending Across $sourceCount Sources"
             item.category == "SERIES_HORIZON" && text.contains("upcoming") -> "Sequel Countdown"
             item.category == "SERIES_HORIZON" -> "Series Horizon"
-            Regex("(?i)\\b(cover reveal|first look|excerpt)\\b").containsMatchIn(text) -> "Cover & Excerpt Reveal"
-            Regex("(?i)\\b(hugo|nebula|locus award|world fantasy|award|finalist|winner|shortlist)\\b").containsMatchIn(text) -> "Award Watch"
-            Regex("(?i)\\b(sequel|book \\d+|release date|announces new|upcoming novel|book deal|acquires)\\b").containsMatchIn(text) -> "Release & Deal Alert"
-            Regex("(?i)\\b(adaptation|tv series|movie|season \\d+|trailer|apple tv|netflix|hbo|prime video)\\b").containsMatchIn(text) -> "SFF Adaptation"
+            RX_1.containsMatchIn(text) -> "Cover & Excerpt Reveal"
+            RX_2.containsMatchIn(text) -> "Award Watch"
+            RX_3.containsMatchIn(text) -> "Release & Deal Alert"
+            RX_4.containsMatchIn(text) -> "SFF Adaptation"
             item.source.contains("Royal Road") || item.source == "AniList" || item.source == "MangaDex" -> "Serial & Manga Pulse"
             item.category == "SOCIALS" -> "Author & Social Dispatch"
             item.category == "COMMUNITY" -> "Community Discussion"
@@ -148,7 +159,7 @@ object SffArtifactAi {
         item.series?.trim()?.lowercase()?.takeIf { it.length >= 4 }?.let { entities += "series:$it" }
         item.author?.substringBefore(",")?.trim()?.lowercase()?.takeIf { it.length >= 5 && !it.startsWith("@") }?.let { entities += "author:$it" }
         // Quoted book/series titles in headlines ("Wind and Truth", “Murderbot”)
-        for (m in Regex("[\"\u201C\u2018']([A-Za-z0-9][A-Za-z0-9 :,'\\-]{4,42})[\"\u201D\u2019']").findAll(item.title)) {
+        for (m in RX_5.findAll(item.title)) {
             val q = m.groupValues[1].trim().lowercase()
             if (q !in STOP_WORDS && q.split(" ").size in 1..6) entities += "quote:$q"
         }
@@ -465,7 +476,7 @@ object SffArtifactAi {
             val reply = runCatching { Assistant.clean(model.generate(prompt)) }.getOrNull()
             if (reply != null) {
                 val bullets = reply.lines()
-                    .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").replace(Regex("^\\d+[.)]\\s*"), "").trim() }
+                    .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").replace(RX_6, "").trim() }
                     .filter { it.length in 20..280 }
                     .take(3)
                 if (bullets.size >= 2) return bullets to true
@@ -474,8 +485,8 @@ object SffArtifactAi {
 
         // Extractive Salience Fallback (works on all phones even without a .litertlm model downloaded)
         val cleanText = bodyMarkdown
-            .replace(Regex("(?m)^#+\\s+.*$"), "")
-            .replace(Regex("\\*\\*|\\*|\\|\\|"), "")
+            .replace(RX_7, "")
+            .replace(RX_8, "")
         val sentences = Regex("[^.!?\\n]{35,240}[.!?]")
             .findAll(cleanText)
             .map { it.value.trim() }
@@ -484,7 +495,7 @@ object SffArtifactAi {
         val titleWords = Regex("[\\p{L}\\p{N}]{4,}").findAll(cluster.lead.title.lowercase()).map { it.value }.filter { it !in STOP_WORDS }.toSet()
         val ranked = sentences.sortedByDescending { s ->
             val words = Regex("[\\p{L}\\p{N}]{4,}").findAll(s.lowercase()).map { it.value }.toSet()
-            words.intersect(titleWords).size * 3 + (if (Regex("\\d{4}|Book \\d+").containsMatchIn(s)) 2 else 0)
+            words.intersect(titleWords).size * 3 + (if (RX_9.containsMatchIn(s)) 2 else 0)
         }.take(3)
         val out = buildList {
             addAll(ranked)

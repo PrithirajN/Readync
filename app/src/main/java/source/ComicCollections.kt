@@ -3,6 +3,11 @@ package io.github.prithirajn.readync.source
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("<[^>]+>")
+private val RX_2 = Regex("\\s+")
+private val RX_3 = Regex("""[,;.&]|\band\b""")
+
 /**
  * Which single issues each collected volume of a comic holds ("Saga, Vol. 1" collects #1–6), the
  * way book trackers list comics. Read from the volumes' own descriptions ("Collects SAGA #1-6"),
@@ -103,7 +108,7 @@ object ComicCollections {
      */
     fun parseCollects(text: String?, series: String? = null): List<Double> {
         if (text.isNullOrBlank()) return emptyList()
-        val flat = text.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ")
+        val flat = text.replace(RX_1, " ").replace(RX_2, " ")
         // Look from the word "collect" on, when it's there (a blurb's story text can mention issues too).
         val at = Regex("""(?i)\bcollect(?:s|ing|ed)?\b|\breprint(?:s|ing)?\b""").find(flat)?.range?.first
         val part = if (at != null) flat.substring(at, minOf(flat.length, at + 400)) else flat
@@ -123,7 +128,7 @@ object ComicCollections {
         if (found.isEmpty()) return emptyList()
         // When some ranges name this series just before them, only those count.
         val named = if (want != null) found.filter { (before, _) ->
-            val tail = before.split(Regex("""[,;.&]|\band\b""")).last()
+            val tail = before.split(RX_3).last()
             io.github.prithirajn.readync.sync.Matcher.baseTitle(tail).contains(want)
         } else emptyList()
         val use = named.ifEmpty { found }

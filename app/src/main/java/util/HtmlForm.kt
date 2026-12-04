@@ -2,6 +2,33 @@ package io.github.prithirajn.readync.util
 
 import io.github.prithirajn.readync.source.BookDetails
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("<input\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val RX_2 = Regex("<textarea\\b([^>]*)>(.*?)</textarea>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_3 = Regex("<select\\b([^>]*)>(.*?)</select>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val RX_4 = Regex("<[^>]+>")
+private val RX_5 = Regex("(?i)(^|\\[)title\\]?$")
+private val RX_6 = Regex("(?i)sort_by_title|sort_title")
+private val RX_7 = Regex("(?i)subtitle")
+private val RX_8 = Regex("(?i)author.*name|author\\]?$|authors")
+private val RX_9 = Regex("(?i)role|id\\]?$")
+private val RX_10 = Regex("(?i)isbn_?13")
+private val RX_11 = Regex("(?i)isbn(?!_?13)")
+private val RX_12 = Regex("(?i)13")
+private val RX_13 = Regex("(?i)num_pages|page_count|pages|number_of_pages")
+private val RX_14 = Regex("(?i)publisher")
+private val RX_15 = Regex("(?i)publication_date|published_on|pub_date|release_date|publish_date")
+private val RX_16 = Regex("(?i)(publication|publish|pub)_?year")
+private val RX_17 = Regex("(?i)(publication|publish|pub)_?month")
+private val RX_18 = Regex("(?i)(publication|publish|pub)_?day")
+private val RX_19 = Regex("(?i)language")
+private val RX_20 = Regex("(?i)format|binding|edition_type")
+private val RX_21 = Regex("(?i)image_url|cover_url|cover_image_url|remote_image|image_remote")
+private val RX_22 = Regex("(?i)series(_name|\\]\\[name|\\]?$)")
+private val RX_23 = Regex("(?i)position|number|index")
+private val RX_24 = Regex("(?i)series.*(position|number|index)")
+private val RX_25 = Regex("(?i)description|summary|blurb|synopsis")
+
 /**
  * A site's own HTML form, read from its page and filled in by field name, so a book can be
  * added the way you would by hand without knowing every field in advance. Hidden fields (the
@@ -41,7 +68,7 @@ class HtmlForm private constructor(
             val options = HashMap<String, List<Pair<String, String>>>()
             val boxes = HashSet<String>()
             val files = ArrayList<String>()
-            for (m in Regex("<input\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(body)) {
+            for (m in RX_1.findAll(body)) {
                 val tag = m.value
                 val name = attr(tag, "name") ?: continue
                 val type = attr(tag, "type")?.lowercase() ?: "text"
@@ -56,14 +83,14 @@ class HtmlForm private constructor(
                 }
                 if (name !in fields) fields[name] = attr(tag, "value") ?: ""
             }
-            for (m in Regex("<textarea\\b([^>]*)>(.*?)</textarea>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(body)) {
+            for (m in RX_2.findAll(body)) {
                 val name = attr(m.groupValues[1], "name") ?: continue
                 fields[name] = Html.decode(m.groupValues[2])
             }
-            for (m in Regex("<select\\b([^>]*)>(.*?)</select>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(body)) {
+            for (m in RX_3.findAll(body)) {
                 val name = attr(m.groupValues[1], "name") ?: continue
                 val opts = Regex("<option\\b([^>]*)>(.*?)</option>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).findAll(m.groupValues[2]).map { o ->
-                    val label = Html.decode(o.groupValues[2].replace(Regex("<[^>]+>"), "")).trim()
+                    val label = Html.decode(o.groupValues[2].replace(RX_4, "")).trim()
                     (attr(o.groupValues[1], "value") ?: label) to label
                 }.toList()
                 options[name] = opts
@@ -106,26 +133,26 @@ class HtmlForm private constructor(
      */
     fun fillBook(d: BookDetails) {
         if (fillBookRules(d).isEmpty()) return
-        set(Regex("(?i)(^|\\[)title\\]?$"), d.title)
-        set(Regex("(?i)sort_by_title|sort_title"), sortTitle(d.title))
-        set(Regex("(?i)subtitle"), d.subtitle)
-        set(Regex("(?i)author.*name|author\\]?$|authors"), d.authors.firstOrNull(), not = Regex("(?i)role|id\\]?$"))
-        set(Regex("(?i)isbn_?13"), d.isbn13)
-        set(Regex("(?i)isbn(?!_?13)"), d.isbn10 ?: d.isbn13, not = Regex("(?i)13"))
-        set(Regex("(?i)num_pages|page_count|pages|number_of_pages"), d.pages?.toString() ?: "1")
-        set(Regex("(?i)publisher"), d.publisher)
+        set(RX_5, d.title)
+        set(RX_6, sortTitle(d.title))
+        set(RX_7, d.subtitle)
+        set(RX_8, d.authors.firstOrNull(), not = RX_9)
+        set(RX_10, d.isbn13)
+        set(RX_11, d.isbn10 ?: d.isbn13, not = RX_12)
+        set(RX_13, d.pages?.toString() ?: "1")
+        set(RX_14, d.publisher)
         val parts = d.published?.split("-")
-        if (!set(Regex("(?i)publication_date|published_on|pub_date|release_date|publish_date"), d.published)) {
-            set(Regex("(?i)(publication|publish|pub)_?year"), parts?.getOrNull(0))
-            set(Regex("(?i)(publication|publish|pub)_?month"), parts?.getOrNull(1)?.toIntOrNull()?.toString())
-            set(Regex("(?i)(publication|publish|pub)_?day"), parts?.getOrNull(2)?.toIntOrNull()?.toString())
+        if (!set(RX_15, d.published)) {
+            set(RX_16, parts?.getOrNull(0))
+            set(RX_17, parts?.getOrNull(1)?.toIntOrNull()?.toString())
+            set(RX_18, parts?.getOrNull(2)?.toIntOrNull()?.toString())
         }
-        set(Regex("(?i)language"), d.language ?: "English")
-        set(Regex("(?i)format|binding|edition_type"), d.format ?: "Digital")
+        set(RX_19, d.language ?: "English")
+        set(RX_20, d.format ?: "Digital")
         setDescription(d.description)
-        set(Regex("(?i)image_url|cover_url|cover_image_url|remote_image|image_remote"), d.coverUrl)
-        set(Regex("(?i)series(_name|\\]\\[name|\\]?$)"), d.series, not = Regex("(?i)position|number|index"))
-        set(Regex("(?i)series.*(position|number|index)"), d.seriesIndex)
+        set(RX_21, d.coverUrl)
+        set(RX_22, d.series, not = RX_23)
+        set(RX_24, d.seriesIndex)
     }
 
     /**
@@ -134,7 +161,7 @@ class HtmlForm private constructor(
      */
     fun setDescription(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
-        val key = fields.keys.firstOrNull { Regex("(?i)description|summary|blurb|synopsis").containsMatchIn(it) } ?: return false
+        val key = fields.keys.firstOrNull { RX_25.containsMatchIn(it) } ?: return false
         fields[key] = if (key in richText) Markdown.toTrixHtml(text) else text
         return true
     }

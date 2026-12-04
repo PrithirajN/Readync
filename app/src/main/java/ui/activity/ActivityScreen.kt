@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +45,10 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
     // Everything the sections show, worked out once in the background (see ActivityData).
     var reviewRefresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val data = rememberActivityData(state, reviewRefresh)
+    // The Sunday recap notification: the recap card brought into view.
+    val pendingAction by AppActions.pending.collectAsState()
+    var recapOpen by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(pendingAction) { if (pendingAction == AppAction.Recap) { AppActions.pending.value = null; recapOpen = true } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // A tap on the frame reading (when shown) scrolls this tab down and back at a steady fling's
     // speed, so how smoothly it scrolls can be measured without a finger.
@@ -72,9 +77,11 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
                     io.github.prithirajn.readync.FrameWatch.showBadge.value = !io.github.prithirajn.readync.FrameWatch.showBadge.value
                 }
             }
-            DebugTimed("header") { TabHeader("your reading in numbers", "Stats", headerTap) }
+            DebugTimed("header") { TabHeader(null, "Stats", headerTap) }
         }
-        activityInsights(vm, state, data) { reviewRefresh++ }
+        activityInsights(vm, state, data, recapOpen, { recapOpen = false }) { reviewRefresh++ }
+        // How your reading matches a friend's.
+        // Shelf match moved to Discover › Deals, beside gift ideas (one place for a friend's shelves).
         // Library checks, your rating rubric, the top-books image and the reading-log export.
         shelfprintTools(vm, state, data)
     }

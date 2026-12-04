@@ -11,6 +11,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("kalpadb\\.com/works/(\\d+)")
+private val RX_2 = Regex("\\d{1,9}")
+private val RX_3 = Regex("\\n{3,}")
+
 /**
  * KalpaDB (kalpadb.com), the community catalogue of Indian speculative fiction: the first source
  * of details for books in Indian languages. Its site reads a public JSON API; a book is
@@ -23,7 +28,7 @@ object KalpaDB {
 
     /** The work id in a KalpaDB link ("https://kalpadb.com/works/3858") or a bare number. */
     fun idFrom(text: String): String? =
-        Regex("kalpadb\\.com/works/(\\d+)").find(text)?.groupValues?.get(1) ?: text.trim().takeIf { it.matches(Regex("\\d{1,9}")) }
+        RX_1.find(text)?.groupValues?.get(1) ?: text.trim().takeIf { it.matches(RX_2) }
 
     /** A title written in an Indian script (Bengali, Devanagari, Tamil, Telugu, Kannada, Malayalam, Gujarati, Gurmukhi, Odia). */
     fun isIndic(text: String?): Boolean = text?.any { it.code in 0x0900..0x0D7F } == true
@@ -99,7 +104,7 @@ object KalpaDB {
             published = (formats.firstNotNullOfOrNull { it.str("publication_date") } ?: book?.opt("publication_year")?.takeIf { it is Number }?.toString()
                 ?: o.str("publication_date"))?.let { BookInfo.normaliseDate(it) ?: it },
             language = lang?.let { BookInfo.languageName(it) ?: it },
-            description = o.str("description")?.lines()?.joinToString("\n") { it.trim() }?.replace(Regex("\\n{3,}"), "\n\n")?.trim(),
+            description = o.str("description")?.lines()?.joinToString("\n") { it.trim() }?.replace(RX_3, "\n\n")?.trim(),
             coverUrl = formats.firstNotNullOfOrNull { it.str("cover_image_url") } ?: o.arr("image_urls")?.optString(0)?.takeIf { it.startsWith("http") },
             format = formats.firstNotNullOfOrNull { it.str("format_type")?.let { t -> BookInfo.formatName(t) } },
             series = series,

@@ -5,6 +5,9 @@ import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Visibility
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\b(1[5-9]\\d\\d|20\\d\\d)\\b")
+
 /** A search hit on a tracker. */
 data class RemoteBook(
     val id: String,
@@ -55,7 +58,7 @@ fun JSONObject.firstYear(vararg keys: String): Int? {
     for (k in keys) {
         val v = opt(k) ?: continue
         if (v == JSONObject.NULL) continue
-        Regex("\\b(1[5-9]\\d\\d|20\\d\\d)\\b").find(v.toString())?.let { return it.groupValues[1].toInt() }
+        RX_1.find(v.toString())?.let { return it.groupValues[1].toInt() }
     }
     return null
 }

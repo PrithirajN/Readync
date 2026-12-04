@@ -46,7 +46,7 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     // Main source: when the book has more than one place its position can come from.
     val main = if (ManualBooks.isManual(book)) null else P.of(state, book.document)
     val mainLabel = main?.takeIf { P.candidates(state, book.document).size > 1 || P.ranking(state, book.document).size > 1 || book.document in state.pinnedPrimary }
-        ?.let { "Main: ${P.name(it)}" + if (book.document in state.pinnedPrimary) " (yours)" else "" }
+        ?.let { "Progress from ${P.name(it)}" + if (book.document in state.pinnedPrimary) " (your pick)" else "" }
 
     // The copy for quotes: kept, coming, or why not.
     val copies by BookCopies.copies.collectAsState()
@@ -59,9 +59,9 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     val copyLabel = when {
         book.isMangaOrComic -> null
         book.document in busy || live?.state == BookCopies.Status.LOOKING || live?.state == BookCopies.Status.DOWNLOADING -> "Getting a copy…"
-        copy != null -> "Copy kept · " + copyMb(copy.size)
-        failed != null -> "No copy found"
-        reading && BookCopies.auto(context) -> "Copy: on its way"
+        copy != null -> "Copy for quotes · " + copyMb(copy.size)
+        failed != null -> "No copy for quotes"
+        reading && BookCopies.auto(context) -> "Copy for quotes coming"
         else -> null
     }
 

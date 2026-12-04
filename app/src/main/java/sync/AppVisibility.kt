@@ -11,11 +11,20 @@ object AppVisibility {
     @Volatile private var backgroundSince = 0L
 
     /** Called once from the app's start: follows the whole app going to and from the background. */
-    fun follow() {
+    fun follow(app: android.content.Context) {
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, e ->
             when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> backgroundSince = System.currentTimeMillis()
-                androidx.lifecycle.Lifecycle.Event.ON_START -> backgroundSince = 0L
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    backgroundSince = System.currentTimeMillis()
+                    // Pages left open stop running their scripts; work still going (a list being
+                    // imported, a book looked up at the shops) is held in a background job till it ends.
+                    runCatching { io.github.prithirajn.readync.ui.Webs.onAway() }
+                    runCatching { BusyWorker.holdIfBusy(app) }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    backgroundSince = 0L
+                    runCatching { io.github.prithirajn.readync.ui.Webs.onBack() }
+                }
                 else -> {}
             }
         })
@@ -23,4 +32,28 @@ object AppVisibility {
 
     /** True when the app has been in the background longer than [ms]. */
     fun awayFor(ms: Long): Boolean = backgroundSince != 0L && System.currentTimeMillis() - backgroundSince > ms
+}
+
+/**
+ * Holds the app as a background job while work started in it is still going after you leave
+ * (ShareJobs' running work, an unseen page being read): a job may use the CPU; an app merely in
+ * the background may not ("excessive CPU", 3 Dec 18:37 and 19:17, twice each: the app and its web
+ * pages' process). Ends when the work does, or after 9 minutes.
+ */
+class BusyWorker(context: android.content.Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val end = System.currentTimeMillis() + 9 * 60_000L
+        while (System.currentTimeMillis() < end && busy() && AppVisibility.awayFor(0)) kotlinx.coroutines.delay(2_000)
+        return Result.success()
+    }
+
+    companion object {
+        fun busy() = ShareJobs.running.value.isNotEmpty() || io.github.prithirajn.readync.ui.Webs.reading()
+
+        fun holdIfBusy(context: android.content.Context) {
+            if (!busy()) return
+            val req = androidx.work.OneTimeWorkRequestBuilder<BusyWorker>().build()
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("busy-hold", androidx.work.ExistingWorkPolicy.KEEP, req)
+        }
+    }
 }

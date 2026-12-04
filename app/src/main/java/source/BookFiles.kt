@@ -2,6 +2,9 @@ package io.github.prithirajn.readync.source
 
 import java.io.File
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[A-Za-z0-9._-]{1,80}")
+
 /**
  * Book files (EPUBs) kept by Readync itself, one per book: uploaded by you, or copied from KOReader
  * on another device. With a book's file here, a highlight or bookmark can be put on its exact words,
@@ -21,7 +24,7 @@ object BookFiles {
 
     private fun file(key: String): File? {
         val d = dir ?: return null
-        val name = key.removePrefix(PREFIX).takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,80}")) } ?: return null
+        val name = key.removePrefix(PREFIX).takeIf { it.matches(RX_1) } ?: return null
         return File(File(d, "books"), name)
     }
 

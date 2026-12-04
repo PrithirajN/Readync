@@ -6,6 +6,10 @@ import io.github.prithirajn.readync.sync.MangaSources
 import io.github.prithirajn.readync.sync.Matcher
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(?i)\bissue\s+(\d+(?:\.\d+)?)""")
+private val RX_2 = Regex("""\s*\(\d{4}[^)]*\)\s*$""")
+
 /**
  * A single comic issue's cover ("Saga #1"): from Google Books, which lists single issues sold as
  * ebooks with their covers, else Hardcover when it's linked. Only a result that is that series and
@@ -20,9 +24,9 @@ object IssueCovers {
 
     /** True when [title] is issue [n] of [series] ("Saga #1", "Saga (2012) #1", "Saga Issue 1"). */
     fun isIssue(title: String, series: String, n: Double): Boolean {
-        val num = ComicIssues.issueNumber(title) ?: Regex("""(?i)\bissue\s+(\d+(?:\.\d+)?)""").find(title)?.groupValues?.get(1)?.toDoubleOrNull() ?: return false
+        val num = ComicIssues.issueNumber(title) ?: RX_1.find(title)?.groupValues?.get(1)?.toDoubleOrNull() ?: return false
         if (kotlin.math.abs(num - n) > 1e-6) return false
-        val name = MangaSources.seriesTitleOf(title).replace(Regex("""\s*\(\d{4}[^)]*\)\s*$"""), "")
+        val name = MangaSources.seriesTitleOf(title).replace(RX_2, "")
         return Matcher.baseTitle(name) == Matcher.baseTitle(series)
     }
 

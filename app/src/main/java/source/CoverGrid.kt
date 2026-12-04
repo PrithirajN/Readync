@@ -10,6 +10,11 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("^(\\p{L}\\.){1,3}\\p{L}?$")
+private val RX_2 = Regex("\\s+")
+private val RX_3 = Regex("\\._[A-Z0-9_]+_\\.")
+
 /**
  * Book posts often show several covers side by side ("my top six", a grid per genre). Reading the
  * whole picture at once runs the covers' words together and loses most of them, so here each cover
@@ -211,7 +216,7 @@ object CoverGrid {
 
     /** A line's sound words (3+ letters, no stray signs), as a search would want them. */
     private fun sound(l: String) = l.split(Regex("\\s+")).map { it.trim(',', '.', ')', '(', '|', ':', ';', '!', '"', '\'') }
-        .filter { w -> w.length >= 3 && w.all { it.isLetter() || it == '\'' } || Regex("^(\\p{L}\\.){1,3}\\p{L}?$").matches(w) }
+        .filter { w -> w.length >= 3 && w.all { it.isLetter() || it == '\'' } || RX_1.matches(w) }
 
     /**
      * Looks a cover up from its own words. Covers read patchily (styled lettering comes out as
@@ -233,7 +238,7 @@ object CoverGrid {
             name,
             big.takeIf { it.length >= 4 },
         ) + big.split(" ").filter { it.length >= 4 }.take(2).mapNotNull { w -> name?.let { "$w ${it.split(" ").last()}" } } + listOfNotNull(
-        ) + others.take(3) + pairs(clean)).map { it.replace(Regex("\\s+"), " ").trim().take(100) }.filter { it.length >= 4 }.distinct().take(12)
+        ) + others.take(3) + pairs(clean)).map { it.replace(RX_2, " ").trim().take(100) }.filter { it.length >= 4 }.distinct().take(12)
         bigNow.set(big)
         val maxH = lines.maxOf { it.bottom - it.top }
         largeNow.set(lines.indices.filter { lines[it].bottom - lines[it].top >= maxH * 0.35f }.joinToString(" ") { texts[it] })
@@ -340,7 +345,7 @@ If it isn't a book cover, or you can't read the title: {"title":null}"""
             val best = ok.minByOrNull { (t, a, _) -> lev(t.filter { it.isLetterOrDigit() }, read) * 10 - (if (a.isNotEmpty() && a.lowercase().split(' ').any { it.length >= 3 && it in cap }) 5 else 0) } ?: continue
             android.util.Log.i("CoverGrid", "AI copy \"$q\" -> ${best.first} / ${best.second}")
             val h = best.third
-            val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }?.replace(Regex("\\._[A-Z0-9_]+_\\."), ".")
+            val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }?.replace(RX_3, ".")
             return PostBooks.Found(best.first, best.second.takeIf { it.isNotEmpty() && it != "Unknown Author" }, cover, null, h.optInt("numPages").takeIf { it > 0 }, "picture")
         }
         return null
@@ -357,7 +362,7 @@ If it isn't a book cover, or you can't read the title: {"title":null}"""
         return prev[b.length]
     }
 
-    private const val DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
+    private const val DESKTOP = Http.DESKTOP_UA
 
     /** Goodreads' search-box suggestions: up to 20 books for any words, new small-press ones included. */
     private fun goodreads(q: String, words: List<String>, ok: (String, List<String>) -> Boolean = { t, a -> accept(t, a, words) }): PostBooks.Found? {
@@ -371,11 +376,11 @@ If it isn't a book cover, or you can't read the title: {"title":null}"""
         for (i in 0 until hits.length()) {
             val h = hits.optJSONObject(i) ?: continue
             val title = PostBooks.unescape(h.optString("bookTitleBare").ifBlank { h.optString("title") }).ifBlank { continue }
-            val author = PostBooks.unescape(h.optJSONObject("author")?.optString("name").orEmpty()).replace(Regex("\\s+"), " ").trim()
+            val author = PostBooks.unescape(h.optJSONObject("author")?.optString("name").orEmpty()).replace(RX_2, " ").trim()
             if (author.isBlank() || author == "Unknown Author" || title.contains(" by ", ignoreCase = true)) continue
             if (!ok(title, listOf(author))) continue
             val cover = h.optString("imageUrl").takeIf { it.startsWith("http") && !it.contains("nophoto") }
-                ?.replace(Regex("\\._[A-Z0-9_]+_\\."), ".")
+                ?.replace(RX_3, ".")
             ok += PostBooks.Found(title, author, cover, null, h.optInt("numPages").takeIf { it > 0 }, "cover")
         }
         // A cover also names the author's other books ("author of …"): the one in its big lettering wins.

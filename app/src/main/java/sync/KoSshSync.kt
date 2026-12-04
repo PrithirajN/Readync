@@ -4,6 +4,9 @@ import io.github.prithirajn.readync.source.EpubText
 import io.github.prithirajn.readync.source.KoSidecar
 import io.github.prithirajn.readync.source.KoSshClient
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\d+")
+
 /**
  * KOReader on another device over its SSH server: finding KOReader and its files there, and
  * handing it new highlights and bookmarks the way KOReader itself syncs annotations between
@@ -61,7 +64,7 @@ object KoSshSync {
                 c.exec("[ -f ${KoSshClient.q("$p/reader.lua")} ] && echo yes").first.contains("yes")
             }
             ?: throw IllegalStateException("Couldn't find KOReader on that device")
-        val running = (out.lines().lastOrNull { it.trim().matches(Regex("\\d+")) }?.trim()?.toIntOrNull() ?: 0) > 0
+        val running = (out.lines().lastOrNull { it.trim().matches(RX_1) }?.trim()?.toIntOrNull() ?: 0) > 0
         val version = c.readOrNull("$koDir/git-rev")?.toString(Charsets.UTF_8)?.trim()?.takeIf { it.isNotEmpty() }
         val settings = c.readOrNull("$koDir/settings.reader.lua")?.toString(Charsets.UTF_8)?.let { runCatching { KoSidecar.Lua.parse(it) }.getOrNull() as? Map<*, *> }
         val home = (settings?.get("home_dir") as? String)?.trimEnd('/')

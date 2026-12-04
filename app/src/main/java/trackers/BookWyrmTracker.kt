@@ -16,6 +16,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(\d+)$""")
+private val RX_2 = Regex("""id="show_comment_(\d+)"""")
+
 /**
  * BookWyrm, the federated reading site (joinbookwyrm.com, any instance: bookwyrm.social and
  * others): your shelf both ways (to read, reading, read, stopped), your place both ways (its read-
@@ -282,7 +286,7 @@ object BookWyrmTracker : Tracker {
         if (clip.spoiler) fields += "sensitive" to "true"
         clip.page?.let { fields += listOf("position" to it.toString(), "position_mode" to "PG") }
             ?: clip.percent?.let { fields += listOf("position" to Math.round(it * 100).toString(), "position_mode" to "PCT") }
-        val prev = previousId?.let { Regex("""(\d+)$""").find(it)?.groupValues?.get(1) }
+        val prev = previousId?.let { RX_1.find(it)?.groupValues?.get(1) }
         post(session, prev?.let { "/post/quotation/$it" } ?: "/post/quotation", fields)
         if (prev != null) return "bookwyrm:$prev"
         // BookWyrm's answer doesn't carry the new quote's id: it's your newest quote on the book with these words.
@@ -318,7 +322,7 @@ object BookWyrmTracker : Tracker {
     internal fun parseMine(page: String): List<Mine> {
         val out = ArrayList<Mine>()
         var from = 0
-        for (m in Regex("""id="show_comment_(\d+)"""").findAll(page)) {
+        for (m in RX_2.findAll(page)) {
             val chunk = page.substring(from, m.range.first)
             from = m.range.last
             val quote = Regex("""<blockquote[^>]*>([\s\S]*?)</blockquote>""").find(chunk)?.groupValues?.get(1)?.let { html(it) }.orEmpty()

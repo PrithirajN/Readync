@@ -6,6 +6,11 @@ import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("^<\\?xml\\s[^>]*encoding=[\"']([^\"']+)")
+private val RX_2 = Regex("<!DOCTYPE[^>\\[]*(\\[[^\\]]*\\])?\\s*>", RegexOption.IGNORE_CASE)
+private val RX_3 = Regex("&([A-Za-z][A-Za-z0-9]*);")
+
 /**
  * Places in an EPUB, as the reading apps take them: KOReader's XPath (what CrossPoint sends) turned
  * into an EPUB CFI in another copy of the book (Audiobookshelf's reader, BookFusion), and a
@@ -110,7 +115,7 @@ object EpubCfi {
         val charset = when {
             bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> Charsets.UTF_16LE
             bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> Charsets.UTF_16BE
-            else -> Regex("^<\\?xml\\s[^>]*encoding=[\"']([^\"']+)").find(String(bytes, 0, minOf(160, bytes.size), Charsets.ISO_8859_1))
+            else -> RX_1.find(String(bytes, 0, minOf(160, bytes.size), Charsets.ISO_8859_1))
                 ?.groupValues?.get(1)?.let { runCatching { charset(it) }.getOrNull() } ?: Charsets.UTF_8
         }
         return String(bytes, charset).removePrefix("\uFEFF")
@@ -120,8 +125,8 @@ object EpubCfi {
         var src = decode(bytes)
         if (src.count { it == '<' } > 50_000) invalid("XML has too many nodes")
         // No DOCTYPE (nothing is fetched for it), and HTML's named characters as numbers.
-        src = src.replace(Regex("<!DOCTYPE[^>\\[]*(\\[[^\\]]*\\])?\\s*>", RegexOption.IGNORE_CASE), "")
-        src = src.replace(Regex("&([A-Za-z][A-Za-z0-9]*);")) { m ->
+        src = src.replace(RX_2, "")
+        src = src.replace(RX_3) { m ->
             val name = m.groupValues[1]
             when {
                 name in setOf("amp", "lt", "gt", "quot", "apos") -> m.value

@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.composed
@@ -195,6 +196,9 @@ class PullToAct internal constructor(private val threshold: Float, private val v
         private set
     val progress: Float get() = offset / threshold
     internal var onAct: () -> Unit = {}
+    /** When the page was last pulled far enough and let go (ms), to tell a pulled sync from one that started by itself. */
+    var actedAt by androidx.compose.runtime.mutableLongStateOf(0L)
+        private set
     private var lastGrain = 0f
     private val settle = Animatable(0f)
 
@@ -218,7 +222,7 @@ class PullToAct internal constructor(private val threshold: Float, private val v
     private fun letGo() {
         val act = armed
         armed = false
-        if (act) { Haptics.done(view, 0.85f); onAct() }
+        if (act) { Haptics.done(view, 0.85f); actedAt = System.currentTimeMillis(); onAct() }
         val from = offset
         scope.launch {
             settle.snapTo(from)
@@ -265,9 +269,9 @@ fun rememberPullToAct(threshold: Float = 96f, onAct: () -> Unit): PullToAct {
 
 /**
  * A page you can pull down to do something (sync, look again, bring the news in): [content] gets
- * the modifier for its list (it carries the stretch), and a short ink ribbon drops from the top as
- * far as the page has come, swinging a little with the pull, with a line saying what letting go
- * will do. While [busy], the ribbon stays down and bobs.
+ * the modifier for its list (it carries the stretch), and a shelf of books fills in above it as far
+ * as the page has come ([PullShelf]), with a line saying what letting go will do. While [busy], the
+ * shelf stays and a wave runs along its books.
  */
 @Composable
 fun PullFrame(
@@ -278,145 +282,118 @@ fun PullFrame(
     working: String,
     content: @Composable (Modifier) -> Unit,
 ) {
-    // While it works, the page stays down far enough for the ribbon and its words to sit above the
+    // While it works, the page stays down far enough for the shelf and its words to sit above the
     // heading (it slid back to the top before, and the ribbon hung over "Good afternoon").
     val density = LocalDensity.current
+    // Only work you pulled for holds the page down under the ribbon. Work that started by itself
+    // (a sync on opening, the news coming in) used to hold every page 86 dp down for as long as it
+    // ran (minutes, on Discover), and the page jumped up when it ended: that shows as a thin line instead.
+    // Also a pull while the work is already going (a sync started on another tab, or by itself):
+    // that pull holds the shelf too, until the work ends. It used to spring straight back up there,
+    // since only the work starting was watched (4 Dec: "stays on Library, disappears on other tabs").
+    var fromPull by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, pull.actedAt) { fromPull = busy && System.currentTimeMillis() - pull.actedAt < 5_000 }
+    // And shown for a moment at least, so a pull whose work is over at once (nothing to do) is seen
+    // to have been taken, rather than flashing past.
+    var brief by remember { mutableStateOf(false) }
+    LaunchedEffect(pull.actedAt) {
+        if (pull.actedAt == 0L) return@LaunchedEffect
+        brief = true
+        kotlinx.coroutines.delay(1_200)
+        brief = false
+    }
+    val held = (busy && fromPull) || brief
     val hold by androidx.compose.animation.core.animateFloatAsState(
-        if (busy) with(density) { 86.dp.toPx() } else 0f, spring(dampingRatio = 0.8f, stiffness = 300f), label = "pullHold",
+        if (held) with(density) { 66.dp.toPx() } else 0f, spring(dampingRatio = 0.8f, stiffness = 300f), label = "pullHold",
     )
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().nestedScroll(pull.connection)) {
-        PullRibbon(pull, busy, idle, armed, working)
+        PullShelf(pull, held, idle, armed, working)
         content(Modifier.graphicsLayer { translationY = maxOf(pull.offset, hold) })
+        if (busy && !held) androidx.compose.material3.LinearProgressIndicator(
+            Modifier.fillMaxWidth().height(2.dp).align(androidx.compose.ui.Alignment.TopCenter).statusBarsPadding(),
+            color = io.github.prithirajn.readync.ui.theme.Cp.colors.accent,
+            trackColor = androidx.compose.ui.graphics.Color.Transparent,
+        )
     }
 }
 
+/**
+ * What a pulled page shows above itself: a shelf. A thin line grows across from the middle as far as
+ * the page has come, and small book spines, each in one of the tabs' inks, stand up on it one by one.
+ * Far enough to let go, the shelf takes the accent and the last book leans over; while it works, a
+ * wave runs along the spines, a book at a time (4 Dec: he chose it over the cloth ribbon).
+ */
 @Composable
-fun PullRibbon(pull: PullToAct, busy: Boolean, idle: String, armedText: String, working: String) {
+fun PullShelf(pull: PullToAct, busy: Boolean, idle: String, armedText: String, working: String) {
     val c = io.github.prithirajn.readync.ui.theme.Cp.colors
-    val bob = if (busy && LocalAnimationsOn.current) {
-        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pullBob")
-        val v by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "bob")
-        v
-    } else 0f
-    val shown = if (busy) 56f + 10f * bob else 0f
+    val shown = if (busy) 64f else 0f
     val drop = with(LocalDensity.current) { pull.offset.toDp() }.coerceAtLeast(shown.dp)
     if (drop <= 1.dp) return
-    val p = pull.progress.coerceIn(0f, 1.4f)
+    val q = if (busy) 1f else pull.progress.coerceIn(0f, 1f)
+    val armed = pull.armed && !busy
+    val animate = LocalAnimationsOn.current
+    val wave = if (busy && animate) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "shelfWave")
+        val v by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(1100, easing = androidx.compose.animation.core.LinearEasing)), label = "shelfT")
+        v
+    } else -1f
+    // The last book leans over as it's let go far enough, and back up as it's pushed back.
+    val lean by androidx.compose.animation.core.animateFloatAsState(if (armed) 14f else 0f, spring(dampingRatio = 0.45f, stiffness = 420f), label = "shelfLean")
+    val shelfInk = if (armed || busy) c.accent else c.text.copy(alpha = 0.45f + 0.4f * q)
+    val inks = c.inks.map { it.ink }
     androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
+        Modifier.fillMaxWidth().padding(top = 6.dp),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
     ) {
-        // The Sync button's own icon, drawn long, as a ribbon of cloth: hung from the top, its sides
-        // sway and ripple (more toward its foot), it lags behind your finger and swings on when you
-        // stop or let go, narrows a touch as it's stretched, and its corners are soft. The two arrows
-        // near its foot ride the cloth; they draw apart as it tightens and pass each other while it works.
-        val ink = if (pull.armed || busy) c.accent else c.text.copy(alpha = 0.55f + 0.45f * p.coerceAtMost(1f))
-        val shadow = c.inks[2].ink.copy(alpha = 0.5f)
-        val animate = LocalAnimationsOn.current
-        // A follower that trails the pull on a loose spring: the gap between them is the swing.
-        val follow = remember { Animatable(pull.offset) }
-        LaunchedEffect(pull.offset, animate) {
-            if (animate) follow.animateTo(pull.offset, spring(dampingRatio = 0.32f, stiffness = 170f)) else follow.snapTo(pull.offset)
-        }
-        val lag = ((pull.offset - follow.value) / 140f).coerceIn(-1f, 1f)
-        // A slow flutter, as cloth has even when still.
-        val wave = if (animate) {
-            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "cloth")
-            val v by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(if (busy) 900 else 1900, easing = androidx.compose.animation.core.LinearEasing)), label = "clothT")
-            v
-        } else 0f
-        androidx.compose.foundation.Canvas(
-            Modifier.width(48.dp).height((drop * 0.62f).coerceAtLeast(36.dp))
-                .graphicsLayer { rotationZ = if (busy) (bob - 0.5f) * 4f else (p - 0.5f) * 4f + lag * 3f; transformOrigin = TransformOrigin(0.5f, 0f) },
-        ) {
-            val bw = 26.dp.toPx()
-            val u = bw / 13f // one unit of the 24-unit icon (its ribbon is 12 wide), stroke room included
-            val cx0 = size.width / 2f
-            val w = bw - u
-            val h = size.height - u * 0.5f
-            val notch = w / 3f
-            val tension = ((h / w) / 7f - 0.5f).coerceIn(0f, 1f)
-            val phase = wave * 2f * kotlin.math.PI.toFloat()
-            // How far across the cloth sits at depth y (0 top … h foot): hung from the top, so the
-            // swing and the ripple grow toward the foot; the ripple travels down it.
-            // How much cloth there is to move: a short ribbon stays almost straight (bent, it looked broken).
-            val room = ((h / w) / 6f).coerceIn(0f, 1f)
-            fun dx(y: Float): Float {
-                val f = (y / h).coerceIn(0f, 1f)
-                val swing = lag * 0.4f * w * f * f * room
-                // Less ripple on a short ribbon: there's not enough cloth to wave.
-                val ripple = (0.9f + 0.4f * lag.let { it * it } + (if (busy) 0.3f else 0f)) * u *
-                    kotlin.math.sin(f * 6f - phase) * f * room
-                return swing + ripple
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+            val d = 1.dp.toPx()
+            val shelfY = size.height - 3f * d
+            val lineW = size.width * q
+            // The books: width, height (dp) and which ink, a mixed row as on a real shelf.
+            val total = SHELF_BOOKS.sumOf { (it.first + 2f).toDouble() }.toFloat() * d
+            var x = (size.width - total) / 2f
+            val count = SHELF_BOOKS.size
+            SHELF_BOOKS.forEachIndexed { i, (bw, bh, ink) ->
+                // Each book stands up over its own share of the pull, so they rise one after another.
+                val up = (q * count - i).coerceIn(0f, 1f)
+                val w = bw * d
+                if (up > 0f) {
+                    var h = bh * d * (0.4f + 0.6f * up)
+                    if (wave >= 0f) {
+                        val k = wave * (count + 3) - 1.5f
+                        h += (1f - kotlin.math.abs(i - k) / 1.6f).coerceAtLeast(0f) * 4f * d
+                    }
+                    // Only ever the end book leans: it's the one standing when the pull is far enough.
+                    val tilt = if (i == count - 1) lean else 0f
+                    rotate(tilt, pivot = androidx.compose.ui.geometry.Offset(x + w, shelfY)) {
+                        val col = inks[ink % inks.size].copy(alpha = 0.35f + 0.65f * up)
+                        drawRoundRect(col, androidx.compose.ui.geometry.Offset(x, shelfY - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(1.2f * d))
+                        // A band near the top of the spine, where the title would be printed.
+                        drawRect(c.page.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(x + 1f * d, shelfY - h + h * 0.18f), androidx.compose.ui.geometry.Size((w - 2f * d).coerceAtLeast(0f), 1.4f * d))
+                    }
+                }
+                x += w + 2f * d
             }
-            // Half its width at depth y: a little narrower in the middle when stretched long.
-            fun half(y: Float): Float {
-                val f = (y / h).coerceIn(0f, 1f)
-                // And a slow twist: where the cloth turns away it looks narrower.
-                return w / 2f * (1f - 0.12f * tension * kotlin.math.sin(f * kotlin.math.PI.toFloat())) *
-                    (1f - 0.08f * room * f * (0.5f + 0.5f * kotlin.math.sin(f * 6.5f - phase + 1.2f)))
-            }
-            val n = 36
-            val tipY = h
-            val ribbon = androidx.compose.ui.graphics.Path().apply {
-                // Down the left side, from just above the top (it comes from under the edge).
-                moveTo(cx0 + dx(0f) - half(0f), -u)
-                for (i in 0..n) { val y = (tipY - u * 0.8f) * i / n; lineTo(cx0 + dx(y) - half(y), y) }
-                // A soft tip, then up into the notch and down to the other tip.
-                val lx = cx0 + dx(tipY) - half(tipY); val rx = cx0 + dx(tipY) + half(tipY)
-                val nx = cx0 + dx(tipY - notch); val ny = tipY - notch
-                quadraticTo(lx, tipY + u * 0.2f, lx + u * 0.9f, tipY - u * 0.5f)
-                quadraticTo((lx + nx) / 2f, (tipY + ny) / 2f + u * 0.6f, nx, ny)
-                quadraticTo((nx + rx) / 2f, (tipY + ny) / 2f + u * 0.6f, rx - u * 0.9f, tipY - u * 0.5f)
-                quadraticTo(rx, tipY + u * 0.2f, rx, tipY - u * 0.8f)
-                for (i in n downTo 0) { val y = (tipY - u * 0.8f) * i / n; lineTo(cx0 + dx(y) + half(y), y) }
-                lineTo(cx0 + dx(0f) + half(0f), -u)
-                close()
-            }
-            val outline = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f * u, join = androidx.compose.ui.graphics.StrokeJoin.Round, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            val arrows = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-            // Off register, like the rest of the zine: a second ink peeking out behind.
-            translate(left = 1.5.dp.toPx(), top = 1.dp.toPx()) { drawPath(ribbon, shadow, style = outline) }
-            // A faint fold where the cloth turns, when it swings.
-            if (kotlin.math.abs(lag) > 0.15f && room > 0.6f) {
-                val fy = h * 0.55f
-                drawLine(ink.copy(alpha = (kotlin.math.abs(lag) * 0.35f).coerceAtMost(0.35f)),
-                    androidx.compose.ui.geometry.Offset(cx0 + dx(fy) - half(fy) * 0.6f, fy - lag * u * 3f),
-                    androidx.compose.ui.geometry.Offset(cx0 + dx(fy + 4f * u) + half(fy) * 0.5f, fy + 4f * u + lag * u * 3f), 1.2f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            drawPath(ribbon, ink, style = outline)
-            // The arrows, in the icon's units (x 6–18, its arrows' middle at y 11.5), sat above the
-            // notch, moved and turned with the cloth where they are.
-            val ay = h - notch - 4f * u
-            val ox = cx0 + dx(ay) - w / 2f - 6f * u - u * 0.5f
-            val oy = ay - 11.5f * u
-            val slide = if (busy) (bob - 0.5f) * 2.4f * u else (p.coerceAtMost(1f) - 1f) * 1.2f * u
-            fun pt(x: Float, y: Float, dx0: Float) = androidx.compose.ui.geometry.Offset(ox + x * u + dx0, oy + y * u)
-            val top = androidx.compose.ui.graphics.Path().apply {
-                moveTo(pt(8.5f, 9.5f, slide).x, pt(8.5f, 9.5f, slide).y); lineTo(pt(15f, 9.5f, slide).x, pt(15f, 9.5f, slide).y)
-                moveTo(pt(13f, 7.5f, slide).x, pt(13f, 7.5f, slide).y); lineTo(pt(15f, 9.5f, slide).x, pt(15f, 9.5f, slide).y); lineTo(pt(13f, 11.5f, slide).x, pt(13f, 11.5f, slide).y)
-            }
-            val bottom = androidx.compose.ui.graphics.Path().apply {
-                moveTo(pt(15.5f, 13.5f, -slide).x, pt(15.5f, 13.5f, -slide).y); lineTo(pt(9f, 13.5f, -slide).x, pt(9f, 13.5f, -slide).y)
-                moveTo(pt(11f, 11.5f, -slide).x, pt(11f, 11.5f, -slide).y); lineTo(pt(9f, 13.5f, -slide).x, pt(9f, 13.5f, -slide).y); lineTo(pt(11f, 15.5f, -slide).x, pt(11f, 15.5f, -slide).y)
-            }
-            clipPath(ribbon) {
-                // Upright, as on the Sync button: only carried sideways with the cloth.
-                drawPath(top, ink, style = arrows)
-                drawPath(bottom, ink, style = arrows)
-            }
+            drawRect(shelfInk, androidx.compose.ui.geometry.Offset((size.width - lineW) / 2f, shelfY), androidx.compose.ui.geometry.Size(lineW, 2f * d))
         }
         // On a backing of the page's own colour, so it reads over a heading it's pulled across.
         androidx.compose.material3.Text(
-            when { busy -> working; pull.armed -> armedText; else -> idle },
+            when { busy -> working; armed -> armedText; else -> idle },
             style = io.github.prithirajn.readync.ui.theme.CpType.small,
-            color = if (pull.armed || busy) c.accentText else c.textMid,
+            color = if (armed || busy) c.accentText else c.textMid,
             modifier = Modifier.padding(top = 4.dp)
                 .background(c.page.copy(alpha = 0.92f), androidx.compose.foundation.shape.RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 2.dp),
         )
     }
 }
+
+/** The books on [PullShelf]: width and height in dp, and which tab's ink. */
+private val SHELF_BOOKS = listOf(
+    Triple(7f, 20f, 0), Triple(5f, 15f, 1), Triple(9f, 24f, 2), Triple(6f, 18f, 3), Triple(5f, 13f, 4),
+    Triple(8f, 22f, 0), Triple(6f, 17f, 2), Triple(9f, 20f, 3), Triple(5f, 14f, 1), Triple(7f, 21f, 4),
+    Triple(6f, 18f, 0), Triple(8f, 15f, 2),
+)
 
 /**
  * Hung from its top like a tag on a string: it comes in swinging and settles, the swing dying away

@@ -7,6 +7,11 @@ import io.github.prithirajn.readync.net.Http
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("([0-9a-fA-F]{32})|([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
+private val RX_2 = Regex("""[\\/:*?"<>|#^\[\]]""")
+private val RX_3 = Regex("\\s+")
+
 /**
  * Your highlights, quotes and notes, from every source, kept in the apps you collect them in:
  *
@@ -102,7 +107,7 @@ object Exports {
 
     /** The page id in a Notion link or id ("https://www.notion.so/Reading-1a2b…" -> "1a2b…"); null when there's none. */
     fun notionPageId(link: String): String? =
-        Regex("([0-9a-fA-F]{32})|([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
+        RX_1
             .findAll(link.substringBefore('?')).lastOrNull()?.value?.replace("-", "")?.lowercase()
 
     private fun notionCall(token: String, method: String, path: String, body: JSONObject? = null): JSONObject {
@@ -224,7 +229,7 @@ object Exports {
 
     /** A safe file name for the book's note. */
     internal fun noteName(b: Book): String =
-        b.displayTitle.replace(Regex("""[\\/:*?"<>|#^\[\]]"""), " ").replace(Regex("\\s+"), " ").trim().take(120).ifEmpty { "Untitled" } + ".md"
+        b.displayTitle.replace(RX_2, " ").replace(RX_3, " ").trim().take(120).ifEmpty { "Untitled" } + ".md"
 
     private fun yaml(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 

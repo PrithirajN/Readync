@@ -12,6 +12,36 @@ import io.github.prithirajn.readync.net.ServiceException
 import io.github.prithirajn.readync.util.Html
 import io.github.prithirajn.readync.util.str
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("href=\"/profile/([^\"/?]+)\"")
+private val RX_2 = Regex("Format:\\s*[^<]*audio", RegexOption.IGNORE_CASE)
+private val RX_3 = Regex("(\\d+) pages")
+private val RX_4 = Regex("<img[^>]+src=\"(https://[^\"]+)\"")
+private val RX_5 = Regex("first pub\\s+(\\d{4})", RegexOption.IGNORE_CASE)
+private val RX_6 = Regex("format:\\s*([A-Za-z][A-Za-z ]*?)\\s*(?:[•·|]|first pub|\\d|$)", RegexOption.IGNORE_CASE)
+private val RX_7 = Regex("(\\d\\.\\d{1,2})\\s*(?:average|avg)", RegexOption.IGNORE_CASE)
+private val RX_8 = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b")
+private val RX_9 = Regex("average-star-rating[^>]*>\\s*([0-9](?:\\.[0-9]+)?)")
+private val RX_10 = Regex("edit-progress[^>]*>\\s*<div[^>]*style=\"width:\\s*(\\d+)%\"")
+private val RX_11 = Regex("name=\"review\\[explanation\\]\"[^>]*value=\"([^\"]*)\"")
+private val RX_12 = Regex("href=\"(/read_instances/[^\"/?]+/edit[^\"]*)\"")
+private val RX_13 = Regex("href=\"(/read_instances/new[^\"]*)\"")
+private val RX_14 = Regex("(^|[\\[_])day\\b|day\\]")
+private val RX_15 = Regex("""(?i)name\s*=\s*["'][^"']*(day|month|year)""")
+private val RX_16 = Regex("""(?is)<input\b((?:[^"'>]|"[^"]*"|'[^']*')*)>""")
+private val RX_17 = Regex("""(?i)\bchecked\b""")
+private val RX_18 = Regex("""(?is)<select\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</select>""")
+private val RX_19 = Regex("""(?i)\bselected\b""")
+private val RX_20 = Regex("""(?is)<textarea\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</textarea>""")
+private val RX_21 = Regex("(?i)title")
+private val RX_22 = Regex("/books/([0-9a-fA-F-]{36})")
+private val RX_23 = Regex("[\\p{L}\\p{N}]+")
+private val RX_24 = Regex("""<img[^>]*src="([^"]+)"[^>]*>""")
+private val RX_25 = Regex("(?i)description|summary|title|cover|image")
+private val RX_26 = Regex("(?i)image_url|cover_url|cover_image_url|remote_image")
+private val RX_27 = Regex("(?s)<script.*?</script>|<style.*?</style>")
+private val RX_28 = Regex("<[^>]+>")
+
 /**
  * The StoryGraph (app.thestorygraph.com), driven like its website: the session cookie from
  * an in-app sign-in, a CSRF token from each book page, then form posts. Endpoints and HTML
@@ -187,7 +217,7 @@ object StoryGraphTracker : Tracker {
         if (words.isEmpty()) return emptyList()
         val user = session.data.str("username")?.takeIf { it.isNotBlank() } ?: run {
             val home = request(session, "GET", "/")
-            Regex("href=\"/profile/([^\"/?]+)\"").find(home.body)?.groupValues?.get(1)?.also { session.put("username", it) }
+            RX_1.find(home.body)?.groupValues?.get(1)?.also { session.put("username", it) }
         } ?: return emptyList()
         val out = ArrayList<RemoteBook>()
         for (shelf in listOf("currently-reading", "to-read", "books-read")) {
@@ -210,7 +240,7 @@ object StoryGraphTracker : Tracker {
             val bookId = t.groupValues[1]
             if (!seen.add(bookId)) continue
             val a = Regex("<a[^>]*href=\"/authors/[^\"]+\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(chunk)
-            if (Regex("Format:\\s*[^<]*audio", RegexOption.IGNORE_CASE).containsMatchIn(chunk)) continue
+            if (RX_2.containsMatchIn(chunk)) continue
             val text = Html.text(chunk)
             // The cover sits just before the title block.
             val before = html.substring(maxOf(0, start - 2500), start)
@@ -219,13 +249,13 @@ object StoryGraphTracker : Tracker {
                     id = bookId,
                     title = Html.text(t.groupValues[2]).ifEmpty { "Untitled" },
                     author = a?.let { Html.text(it.groupValues[1]) },
-                    pages = Regex("(\\d+) pages").find(chunk)?.groupValues?.get(1)?.toIntOrNull(),
-                    coverUrl = Regex("<img[^>]+src=\"(https://[^\"]+)\"").findAll(before).lastOrNull()?.groupValues?.get(1)?.let { Html.decode(it) },
-                    year = Regex("first pub\\s+(\\d{4})", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull(),
-                    format = Regex("format:\\s*([A-Za-z][A-Za-z ]*?)\\s*(?:[•·|]|first pub|\\d|$)", RegexOption.IGNORE_CASE)
+                    pages = RX_3.find(chunk)?.groupValues?.get(1)?.toIntOrNull(),
+                    coverUrl = RX_4.findAll(before).lastOrNull()?.groupValues?.get(1)?.let { Html.decode(it) },
+                    year = RX_5.find(text)?.groupValues?.get(1)?.toIntOrNull(),
+                    format = RX_6
                         .find(text)?.groupValues?.get(1)?.trim()?.replaceFirstChar { it.uppercase() }?.takeIf { it.isNotEmpty() },
-                    rating = Regex("(\\d\\.\\d{1,2})\\s*(?:average|avg)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it <= 5.0 },
-                    reviewsCount = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b").find(text)?.let { parseCount(it.groupValues[1]) },
+                    rating = RX_7.find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it <= 5.0 },
+                    reviewsCount = RX_8.find(text)?.let { parseCount(it.groupValues[1]) },
                 )
             )
         }
@@ -295,7 +325,7 @@ object StoryGraphTracker : Tracker {
 
     /** "4.12" from a book's community reviews page. */
     fun parseAverage(html: String): Double? =
-        Regex("average-star-rating[^>]*>\\s*([0-9](?:\\.[0-9]+)?)").find(html)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 0.1..5.0 }
+        RX_9.find(html)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 0.1..5.0 }
 
     /**
      * Reader-submitted content warnings: "Graphic" / "Moderate" / "Minor" headings, each warning
@@ -364,7 +394,7 @@ object StoryGraphTracker : Tracker {
     }
 
     private fun percentFrom(html: String): Int {
-        Regex("edit-progress[^>]*>\\s*<div[^>]*style=\"width:\\s*(\\d+)%\"").find(html)
+        RX_10.find(html)
             ?.let { return it.groupValues[1].toInt() }
         return field(html, "read_status[last_reached_percent]")?.toDoubleOrNull()?.toInt() ?: 0
     }
@@ -413,7 +443,7 @@ object StoryGraphTracker : Tracker {
         val form = request(session, "GET", formUrl)
         val token = Html.csrf(form.body) ?: throw ServiceException("StoryGraph's review form didn't open (HTTP ${form.code})")
         val keepText = Html.decode(
-            Regex("name=\"review\\[explanation\\]\"[^>]*value=\"([^\"]*)\"").find(form.body)?.groupValues?.get(1) ?: ""
+            RX_11.find(form.body)?.groupValues?.get(1) ?: ""
         )
         val total = Math.round((rating?.takeIf { it > 0 }?.let { stepRating(it) } ?: 0.0) * 100).toInt()
         val fields = linkedMapOf(
@@ -489,12 +519,12 @@ object StoryGraphTracker : Tracker {
 
     /** Where the newest read's dates are edited, from the book page; null when it has none to edit. */
     internal fun editReadPath(page: String): String? =
-        Regex("href=\"(/read_instances/[^\"/?]+/edit[^\"]*)\"").find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
+        RX_12.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
 
     /** Where the newest read's dates are edited (or a read is added), from the book page. */
     internal fun readDatesFormPath(page: String, bookId: String): String =
-        Regex("href=\"(/read_instances/[^\"/?]+/edit[^\"]*)\"").find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
-            ?: Regex("href=\"(/read_instances/new[^\"]*)\"").find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
+        RX_12.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
+            ?: RX_13.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
             ?: "/read_instances/new?book_id=$bookId"
 
     /** A read-dates form as the site shows it: where it goes, and its fields with their values (and a menu's choices). */
@@ -511,7 +541,7 @@ object StoryGraphTracker : Tracker {
                 val n = name.lowercase()
                 val part = when {
                     name in dateInputs -> "date"
-                    Regex("(^|[\\[_])day\\b|day\\]").containsMatchIn(n) -> "day"
+                    RX_14.containsMatchIn(n) -> "day"
                     "month" in n -> "month"
                     "year" in n -> "year"
                     else -> null
@@ -556,7 +586,7 @@ object StoryGraphTracker : Tracker {
             fun parse(html: String): DateForm? {
                 // Allow attribute values inside quotes to contain '>' characters (such as data-action="turbo:submit-end->window#...")
                 val forms = Regex("""(?is)<form\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</form>""").findAll(html).toList()
-                val m = forms.firstOrNull { "read_instance" in it.value } ?: forms.firstOrNull { f -> Regex("""(?i)name\s*=\s*["'][^"']*(day|month|year)""").containsMatchIn(f.value) } ?: return null
+                val m = forms.firstOrNull { "read_instance" in it.value } ?: forms.firstOrNull { f -> RX_15.containsMatchIn(f.value) } ?: return null
                 val formTag = m.groupValues[1]
                 val rawAction = attr(formTag, "action").orEmpty().trim()
                 // Action must be a real address (starts with '/' or 'http'). If malformed or junk (like "submit-end->window"), leave empty to fallback to the page's own URL.
@@ -564,28 +594,28 @@ object StoryGraphTracker : Tracker {
                 val body = m.groupValues[2]
                 val values = LinkedHashMap<String, String>()
                 val dateInputs = HashSet<String>()
-                for (t in Regex("""(?is)<input\b((?:[^"'>]|"[^"]*"|'[^']*')*)>""").findAll(body)) {
+                for (t in RX_16.findAll(body)) {
                     val attrs = t.groupValues[1]
                     val name = attr(attrs, "name") ?: continue
                     val type = (attr(attrs, "type") ?: "text").lowercase()
                     if (type in setOf("submit", "button", "image", "file")) continue
-                    if ((type == "checkbox" || type == "radio") && !Regex("""(?i)\bchecked\b""").containsMatchIn(attrs)) continue
+                    if ((type == "checkbox" || type == "radio") && !RX_17.containsMatchIn(attrs)) continue
                     if (type == "date") dateInputs += name
                     values[name] = attr(attrs, "value") ?: ""
                 }
                 val options = HashMap<String, List<Pair<String, String>>>()
-                for (sel in Regex("""(?is)<select\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</select>""").findAll(body)) {
+                for (sel in RX_18.findAll(body)) {
                     val attrs = sel.groupValues[1]
                     val name = attr(attrs, "name") ?: continue
                     val opts = Regex("""(?is)<option\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</option>""").findAll(sel.groupValues[2]).map { o ->
                         val optAttrs = o.groupValues[1]
                         val text = Html.text(o.groupValues[2])
-                        Triple(attr(optAttrs, "value") ?: text, text, Regex("""(?i)\bselected\b""").containsMatchIn(optAttrs))
+                        Triple(attr(optAttrs, "value") ?: text, text, RX_19.containsMatchIn(optAttrs))
                     }.toList()
                     options[name] = opts.map { it.first to it.second }
                     values[name] = opts.firstOrNull { it.third }?.first ?: ""
                 }
-                for (ta in Regex("""(?is)<textarea\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</textarea>""").findAll(body)) {
+                for (ta in RX_20.findAll(body)) {
                     val attrs = ta.groupValues[1]
                     val name = attr(attrs, "name") ?: continue
                     values[name] = Html.decode(ta.groupValues[2])
@@ -658,7 +688,7 @@ object StoryGraphTracker : Tracker {
     override fun addBook(session: Session, document: String, details: io.github.prithirajn.readync.source.BookDetails): RemoteBook {
         val page = request(session, "GET", "/books/new")
         if (!page.ok) throw ServiceException("StoryGraph didn't open its add-a-book form (HTTP ${page.code})")
-        val form = io.github.prithirajn.readync.util.HtmlForm.find(page.body, Regex("(?i)title"))
+        val form = io.github.prithirajn.readync.util.HtmlForm.find(page.body, RX_21)
             ?: throw ServiceException("Couldn't find StoryGraph's add-a-book form")
         form.fillBook(details)
         val action = form.action?.let { if (it.startsWith("http")) it else BASE + it } ?: "$BASE/books"
@@ -670,7 +700,7 @@ object StoryGraphTracker : Tracker {
         ), raw = upload?.first)
         val where = r.header("location") ?: r.url
         val id = Regex("/books/([0-9a-fA-F-]{8,})").find(where)?.groupValues?.get(1)
-            ?: Regex("/books/([0-9a-fA-F-]{36})").find(r.body)?.groupValues?.get(1)
+            ?: RX_22.find(r.body)?.groupValues?.get(1)
             ?: throw ServiceException(
                 if (r.code in 400..499)
                     "StoryGraph requires verification. Tap below to review and save."
@@ -690,12 +720,12 @@ object StoryGraphTracker : Tracker {
 
     /** Whether the book's page shows [details]' description (its first words) and a cover of its own. */
     private fun shows(html: String, details: io.github.prithirajn.readync.source.BookDetails): Pair<Boolean, Boolean> {
-        val words = details.description?.let { d -> Regex("[\\p{L}\\p{N}]+").findAll(d).take(6).map { it.value.lowercase() }.toList() }.orEmpty()
+        val words = details.description?.let { d -> RX_23.findAll(d).take(6).map { it.value.lowercase() }.toList() }.orEmpty()
         // Compared word by word, so punctuation and line breaks don't matter.
         val text = Regex("[\\p{L}\\p{N}]+").findAll(Html.text(html)).joinToString(" ") { it.value.lowercase() }
         val hasDesc = words.isEmpty() || words.joinToString(" ").let { text.contains(it) }
         // A cover image of its own (StoryGraph's covers are stored uploads), not its placeholder.
-        val hasCover = details.coverUrl == null || Regex("""<img[^>]*src="([^"]+)"[^>]*>""").findAll(html).any { m ->
+        val hasCover = details.coverUrl == null || RX_24.findAll(html).any { m ->
             val src = m.groupValues[1].lowercase()
             (src.contains("cover") || src.contains("amazonaws") || src.contains("cloudfront") || src.contains("/uploads/")) &&
                 !src.contains("placeholder") && !src.contains("default") && !src.contains("missing") && !src.contains("no-cover")
@@ -713,11 +743,11 @@ object StoryGraphTracker : Tracker {
         var (hasDesc, hasCover) = shows(page.body, details)
         if (hasDesc && hasCover) return emptyList()
         val edit = request(session, "GET", "/books/$id/edit")
-        val form = if (edit.ok) io.github.prithirajn.readync.util.HtmlForm.find(edit.body, Regex("(?i)description|summary|title|cover|image")) else null
+        val form = if (edit.ok) io.github.prithirajn.readync.util.HtmlForm.find(edit.body, RX_25) else null
         if (form != null) {
             if (!hasDesc) form.setDescription(details.description)
             val image = if (!hasCover) form.coverField?.let { f -> details.coverUrl?.let { Http.bytes(it) }?.let { f to it } } else null
-            if (!hasCover && image == null) form.set(Regex("(?i)image_url|cover_url|cover_image_url|remote_image"), details.coverUrl)
+            if (!hasCover && image == null) form.set(RX_26, details.coverUrl)
             val upload = image?.let { (f, bytes) -> form.multipart(f, bytes) }
             val action = form.action?.let { if (it.startsWith("http")) it else BASE + it } ?: "$BASE/books/$id"
             request(session, form.method, action, if (upload == null) form.encoded() else null, mapOf(
@@ -757,10 +787,10 @@ object StoryGraphTracker : Tracker {
         val page = bookPage(session, link)
         val href = Regex("href=\"(/[^\"]*journal[^\"]*)\"", RegexOption.IGNORE_CASE).findAll(page)
             .map { Html.decode(it.groupValues[1]) }
-            .firstOrNull { link.externalId == null || it.contains(link.externalId!!) || "journal" in it.lowercase() } ?: return null
+            .firstOrNull { link.externalId == null || it.contains(link.externalId) || "journal" in it.lowercase() } ?: return null
         val r = request(session, "GET", href)
         if (!r.ok) return null
-        return Html.decode(r.body.replace(Regex("(?s)<script.*?</script>|<style.*?</style>"), " ").replace(Regex("<[^>]+>"), " "))
+        return Html.decode(r.body.replace(RX_27, " ").replace(RX_28, " "))
     }
 
     private fun journalEntry(session: Session, link: Link, progress: Int?, note: String, clip: io.github.prithirajn.readync.source.Clipping? = null) {

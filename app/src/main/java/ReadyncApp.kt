@@ -71,7 +71,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         // would write the same files.
         if (isSimProcess()) return
         // Which work started in the app should hand over to a background job when you leave it.
-        runCatching { io.github.prithirajn.readync.sync.AppVisibility.follow() }
+        runCatching { io.github.prithirajn.readync.sync.AppVisibility.follow(this) }
         // Started first thing (not earlier, in attachBaseContext: the keystore that opens your sign-ins
         // must be ready, or they'd read as missing).
         storeLoad = java.util.concurrent.FutureTask {
@@ -184,6 +184,8 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             }
             // News and releases, on their own every three hours.
             runCatching { io.github.prithirajn.readync.sync.FeedsWorker.schedule(this) }
+            // The Sunday reading recap (on unless turned off on Stats).
+            runCatching { io.github.prithirajn.readync.sync.WeeklyRecap.schedule(this) }
             watchForWidget()
         }, "app-start").start()
         Startup.note("app", android.os.SystemClock.elapsedRealtime() - appStart)

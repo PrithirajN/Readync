@@ -8,6 +8,14 @@ import java.net.URI
 import java.net.URLDecoder
 import java.util.Base64
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\n#\n")
+private val RX_2 = Regex("\\s*\\((\\d{1,4}|z-?lib[^)]*|anna[^)]*|libgen[^)]*|epub|retail|v\\d[^)]*)\\)\\s*$", RegexOption.IGNORE_CASE)
+private val RX_3 = Regex("\\s*\\[[0-9a-f]{6,}\\]", RegexOption.IGNORE_CASE)
+private val RX_4 = Regex("\\s+(copy|- copy)$", RegexOption.IGNORE_CASE)
+private val RX_5 = Regex("\\s+")
+private val RX_6 = Regex("\\s+[-–—]\\s+")
+
 /** Where Moon+ Reader last was in one book, from its sync file ("Book.epub.po"). */
 data class MoonPosition(
     /** The sync file's path on the server, which names the book. */
@@ -167,7 +175,7 @@ class MoonReaderClient(private val account: Account) {
             val anRel = an?.let { relative(it.path) }
             val poChanged = f.modified == null || known[rel] != f.modified
             val anChanged = an != null && (an.modified == null || known[anRel] != an.modified)
-            if (!poChanged && !anChanged) { f.modified?.let { seen[rel] = it }; an?.modified?.let { seen[anRel!!] = it }; continue }
+            if (!poChanged && !anChanged) { f.modified.let { seen[rel] = it }; an?.modified?.let { seen[anRel!!] = it }; continue }
             val po = fetch(rel)?.let { parsePo(String(it, Charsets.UTF_8)) } ?: continue
             f.modified?.let { seen[rel] = it }
             val notes = if (anChanged) anRel?.let { fetch(it) }?.let { parseAn(it) } else null
@@ -262,7 +270,7 @@ class MoonReaderClient(private val account: Account) {
                 // Some versions may save it uncompressed.
                 ?: String(bytes, Charsets.UTF_8).takeIf { it.contains("\n#\n") }
                 ?: return null
-            val blocks = text.replace("\r\n", "\n").split(Regex("\n#\n"))
+            val blocks = text.replace("\r\n", "\n").split(RX_1)
             if (blocks.size < 2) return null to emptyList()
             var title: String? = null
             val out = ArrayList<MoonHighlight>()
@@ -301,11 +309,11 @@ class MoonReaderClient(private val account: Account) {
         fun guesses(fileName: String): List<Pair<String, String?>> {
             val bare = fileName.substringAfterLast('/').replace(bookExt, "").replace('_', ' ')
                 // Copies' and downloads' marks: "(1)", "(123)", "[b0c4f2]", "(z-lib.org)", "(Anna's Archive)", "copy".
-                .replace(Regex("\\s*\\((\\d{1,4}|z-?lib[^)]*|anna[^)]*|libgen[^)]*|epub|retail|v\\d[^)]*)\\)\\s*$", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("\\s*\\[[0-9a-f]{6,}\\]", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("\\s+(copy|- copy)$", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("\\s+"), " ").trim()
-            val parts = bare.split(Regex("\\s+[-–—]\\s+"))
+                .replace(RX_2, "")
+                .replace(RX_3, "")
+                .replace(RX_4, "")
+                .replace(RX_5, " ").trim()
+            val parts = bare.split(RX_6)
             if (parts.size < 2 || parts.any { it.isBlank() }) return listOf(bare to null)
             val first = parts.first().trim()
             val last = parts.last().trim()

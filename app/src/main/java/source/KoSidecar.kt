@@ -1,5 +1,9 @@
 package io.github.prithirajn.readync.source
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[0-9a-f]{32}")
+private val RX_2 = Regex("[0-9a-fA-F]{32}")
+
 /**
  * KOReader's sidecar files: "metadata.<ext>.lua" in each book's ".sdr" folder (next to the book,
  * or in koreader/docsettings or koreader/hashdocsettings), the book's settings as a Lua table
@@ -54,12 +58,12 @@ object KoSidecar {
     /** A sidecar's highlights, as the same per-book file the sync plugins give. Null when it isn't one. */
     fun parse(path: String, lua: String): KoFile? {
         val root = runCatching { Lua.parse(lua) }.getOrNull() as? Map<*, *> ?: return null
-        val docId = (root["partial_md5_checksum"] as? String)?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
+        val docId = (root["partial_md5_checksum"] as? String)?.lowercase()?.takeIf { it.matches(RX_1) }
         val props = root["doc_props"] as? Map<*, *>
         val title = (props?.get("title") as? String)?.trim()?.takeIf { it.isNotEmpty() }
         val authors = (props?.get("authors") as? String)?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.joinToString(", ")?.takeIf { it.isNotEmpty() }
         // The ".sdr" folder's name is the book file's name without its extension.
-        val fromFolder = path.substringBeforeLast('/').substringAfterLast('/').removeSuffix(".sdr").takeIf { it.isNotBlank() && !it.matches(Regex("[0-9a-fA-F]{32}")) }
+        val fromFolder = path.substringBeforeLast('/').substringAfterLast('/').removeSuffix(".sdr").takeIf { it.isNotBlank() && !it.matches(RX_2) }
         val name = title?.let { t -> authors?.let { "$t - $it" } ?: t } ?: fromFolder
 
         val entries = ArrayList<Map<*, *>>()

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package io.github.prithirajn.readync.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +15,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -156,14 +159,21 @@ internal fun SffShelves(
             PillButton("Sort", { sorting = name to books.filter { !it.skipped } })
         }
         VSpace(6)
-        SplitLedges(books, pulled, readAuthors, isNew) { r ->
+        // The book taken off this shelf, turned to its cover, with everything about it: right under
+        // the ledge it came from (a book's under the books, not after the comics and manga, where it
+        // opened out of sight, 4 Dec), and scrolled up into view if it opens below the screen.
+        SplitLedges(books, pulled, readAuthors, isNew, detail = { list ->
+            val off = list.firstOrNull { it.key == pulled }
+            val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            LaunchedEffect(off?.key) { if (off != null) { kotlinx.coroutines.delay(280); bring.bringIntoView() } }
+            AnimatedVisibility(off != null, enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Box(Modifier.bringIntoViewRequester(bring)) {
+                    off?.let { PulledOut(vm, state, it, now, hasServers, it.author?.let { a -> Matcher.baseTitle(a) in readAuthors } == true) }
+                }
+            }
+        }) { r ->
             pulled = if (pulled == r.key) null else r.key
             if (!r.seen) vm.releaseSeen(r.key)
-        }
-        // The book taken off this shelf, turned to its cover, with everything about it.
-        val off = books.firstOrNull { it.key == pulled }
-        AnimatedVisibility(off != null, enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            off?.let { PulledOut(vm, state, it, now, hasServers, it.author?.let { a -> Matcher.baseTitle(a) in readAuthors } == true) }
         }
     }
     if (shelves.size > weeks + 1) {
@@ -485,7 +495,7 @@ private fun PulledOut(vm: AppViewModel, state: Snapshot, r: Release, now: Long, 
                             Text("%.2f".format(f.rating) + (f.ratings?.let { " · ${"%,d".format(it)} rating${if (it == 1) "" else "s"}" } ?: ""), style = CpType.small, color = c.textMid)
                         }
                         Quiet("on Goodreads", color = c.faint)
-                    } else if (asked && f?.missing != true) Quiet("No Goodreads ratings yet", color = c.faint)
+                    } else if (asked && f.missing != true) Quiet("No Goodreads ratings yet", color = c.faint)
                     else if (f?.missing == true) Quiet("Not on Goodreads yet", color = c.faint)
                 }
             }
@@ -550,15 +560,23 @@ internal fun isComicOrManga(r: Release): Boolean =
  * and manga on a ledge of their own with a small label, so the two never mix on one board.
  */
 @Composable
-internal fun SplitLedges(list: List<Release>, pulled: String?, readAuthors: Set<String>, isNew: (Release) -> Boolean, scale: Float = 1f, onPick: (Release) -> Unit) {
+internal fun SplitLedges(
+    list: List<Release>, pulled: String?, readAuthors: Set<String>, isNew: (Release) -> Boolean, scale: Float = 1f,
+    detail: (@Composable (List<Release>) -> Unit)? = null, onPick: (Release) -> Unit,
+) {
     val c = Cp.colors
     val (cm, bk) = remember(list) { list.partition(::isComicOrManga) }
-    if (bk.isNotEmpty()) Ledge(bk, pulled, readAuthors, isNew, scale, onPick)
+    if (bk.isNotEmpty()) {
+        Ledge(bk, pulled, readAuthors, isNew, scale, onPick)
+        // [detail] under each ledge, given that ledge's books: what was taken down opens under its own.
+        detail?.invoke(bk)
+    }
     if (cm.isNotEmpty()) {
         if (bk.isNotEmpty()) {
             VSpace(10)
             Text("COMICS & MANGA", style = CpType.chip, color = c.textMid, modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
         }
         Ledge(cm, pulled, readAuthors, isNew, scale, onPick)
+        detail?.invoke(cm)
     }
 }

@@ -12,6 +12,8 @@
     <string name="tile_sync">Readync</string>
     <string name="shortcut_add">Add a book</string>
     <string name="shortcut_add_long">Add a physical book</string>
+    <string name="shortcut_check">Check a book</string>
+    <string name="shortcut_check_long">In a shop: do I have it?</string>
     <string name="shortcut_snap">Snap page</string>
     <string name="shortcut_snap_long">Snap the page you\'re on</string>
     <string name="shortcut_sync">Sync now</string>

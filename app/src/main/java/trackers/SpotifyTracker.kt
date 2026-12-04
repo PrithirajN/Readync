@@ -16,6 +16,9 @@ import io.github.prithirajn.readync.util.objects
 import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("^[0-9a-fA-F]{32}$")
+
 /**
  * Spotify audiobooks, read only: when you listen further than you've read, the book moves ahead
  * here (through the main-source check, like any other source). Nothing is ever sent to Spotify.
@@ -54,7 +57,7 @@ object SpotifyTracker : Tracker {
 
     override fun oauthStart(clientId: String): OAuthStart {
         val id = clientId.trim()
-        if (!Regex("^[0-9a-fA-F]{32}$").matches(id)) throw ServiceException("A Spotify Client ID is 32 letters and digits; copy it again from your app's Settings")
+        if (!RX_1.matches(id)) throw ServiceException("A Spotify Client ID is 32 letters and digits; copy it again from your app's Settings")
         val verifier = randomUrlSafe(64)
         val state = randomUrlSafe(16)
         val url = AUTHORIZE + "?client_id=" + Http.enc(id) + "&response_type=code&redirect_uri=" + Http.enc(REDIRECT) +

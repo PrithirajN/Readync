@@ -5,6 +5,10 @@ import io.github.prithirajn.readync.data.BookFacts
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.sync.Matcher
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[’'`]")
+private val RX_2 = Regex("[^\\p{L}\\p{N}]+")
+
 /**
  * The words to go with a picture that already shows the passage (a quote card, a book photo): the
  * passage isn't said again. Your note when there is one, the book in short ("The Gate of the Feral
@@ -15,7 +19,7 @@ object SocialCaption {
 
     /** "Dungeon Crawler Carl" -> "#DungeonCrawlerCarl"; null when nothing's left of it. */
     fun tag(words: String): String? {
-        val parts = words.replace(Regex("[’'`]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val parts = words.replace(RX_1, "").split(RX_2).filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val t = parts.joinToString("") { it.replaceFirstChar { c -> c.uppercaseChar() } }
         return if (t.length in 3..40 && !t.all { it.isDigit() }) "#$t" else null

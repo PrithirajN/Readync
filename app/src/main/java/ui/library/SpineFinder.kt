@@ -17,6 +17,9 @@ import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[^\\p{L}\\p{N}]+")
+
 /**
  * Finds the spines on a photo of a shelf and which of your books each one is, all on the phone:
  * the photo is straightened (from the slant of the spines' lettering), cut into spines where strong
@@ -198,7 +201,7 @@ object SpineFinder {
     private val STOP = setOf("the", "and", "of", "a", "an", "to", "in", "for", "on", "with", "book", "volume", "vol", "novel", "edition", "de", "la", "le")
 
     private fun words(s: String?): List<String> =
-        (s ?: "").lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().split(' ').filter { it.isNotEmpty() }
+        (s ?: "").lowercase().replace(RX_1, " ").trim().split(' ').filter { it.isNotEmpty() }
 
     private class Candidate(val book: Book) {
         val title: List<String> = words(book.displayTitle.substringBefore(':')).let { all -> all.filter { it.length >= 3 && it !in STOP }.ifEmpty { all } }

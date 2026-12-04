@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import io.github.prithirajn.readync.sync.Isbn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpShapes
 import io.github.prithirajn.readync.ui.theme.CpType
 import java.io.File
+
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[\\s-]")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +93,7 @@ class AddMode(
 )
 
 @Composable
-fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Unit, onAdded: (String) -> Unit, onLogManga: (() -> Unit)? = null, mode: AddMode? = null) {
+fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolean = false, onClose: () -> Unit, onAdded: (String) -> Unit, onLogManga: (() -> Unit)? = null, mode: AddMode? = null) {
     var format by remember { mutableStateOf(mode?.choices?.firstOrNull() ?: "") }
     val c = Cp.colors
     val context = LocalContext.current
@@ -104,6 +108,8 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
     var picked by remember { mutableStateOf<AppViewModel.AddCandidate?>(null) }
     var typing by remember { mutableStateOf(sources.isEmpty()) }
     var busy by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf<AppViewModel.AddCandidate?>(null) }
+    val state by vm.state.collectAsState()
     LaunchedEffect(searched, scanned) {
         val isbn = scanned
         results = null; error = null
@@ -125,7 +131,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
         }
     }
     val tick = rememberTick()
-    var readingLive by remember { mutableStateOf(false) }
+    var readingLive by remember { mutableStateOf(scanAtOnce) }
     // The price printed by the barcode, read as it was scanned (only when this sheet asks for a price).
     var printed by remember { mutableStateOf<Double?>(null) }
     /** The old way, kept for phones where the live scanner can't run: a photo of the barcode. */
@@ -157,7 +163,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
         onFound = { isbn -> readingLive = false; tick(); scanned = isbn; query = isbn },
         onClose = { readingLive = false },
         onNoCamera = { readingLive = false; googleScan() },
-        onPrinted = if (mode?.askPrice == true) ({ p -> printed = p }) else null,
+        onPrinted = { p -> printed = p },
     )
 
     Sheet(mode?.title ?: "Add a book", onClose) {
@@ -259,6 +265,13 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
             return@Sheet
         }
 
+        // At a library or bookshop counter: your cards, ready to scan.
+        var cardsOpen by remember { mutableStateOf(false) }
+        if (mode == null) {
+            VSpace(8)
+            PillButton("Your library & shop cards", { cardsOpen = true })
+        }
+        if (cardsOpen) CardsSheet { cardsOpen = false }
         // The quickest way: the barcode on the back cover finds the exact edition.
         VSpace(8)
         BigButton(if (scanning) "Reading the barcode…" else "Scan the ISBN", { error = null; printed = null; readingLive = true }, busy = scanning)
@@ -267,6 +280,29 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
 
         }
         scanned?.let { Quiet("ISBN $it", Modifier.padding(top = 6.dp), color = c.faint) }
+        // A scanned book, checked at once: yours already (or lent out), and the cheapest price online
+        // against the cover's. Handy in a shop; Details has its ratings, warnings and series.
+        val first = results?.firstOrNull()
+        val isbnNow = scanned
+        if (isbnNow != null && first != null && mode == null) {
+            VSpace(12)
+            BookCheckCard(vm, state, first.book.title, first.book.author, isbnNow, printed)
+            VSpace(8)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Details", { checking = first }, Modifier.weight(1f))
+                PillButton("Want to read", {
+                    vm.addPostBooks(listOf(io.github.prithirajn.readync.source.PostBooks.Found(first.book.title, first.book.author, first.book.coverUrl, isbnNow, first.book.pages, "scan"))) { vm.notify(it, null) }
+                }, Modifier.weight(1f))
+            }
+        }
+        checking?.let { cand ->
+            val f = io.github.prithirajn.readync.source.PostBooks.Found(cand.book.title, cand.book.author, cand.book.coverUrl, scanned, cand.book.pages, "scan")
+            PostBookDetailsSheet(vm, f, state = state, printed = printed,
+                onWant = { vm.addPostBooks(listOf(f)) { vm.notify(it, null) } },
+                onTrack = { vm.trackPostBooks(listOf(f)) { vm.notify(it, null) } },
+                onBought = { picked = cand },
+                onClose = { checking = null })
+        }
         VSpace(14)
         if (sources.isNotEmpty() || scanned != null) {
             if (sources.isNotEmpty()) {
@@ -277,7 +313,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", onClose: () -> Uni
                     HSpace(8)
                     PillButton("Search", {
                         // An ISBN typed in finds that exact edition, as a scanned one does.
-                        val typed = Isbn.fromBarcode(query.trim().replace(Regex("[\\s-]"), ""))
+                        val typed = Isbn.fromBarcode(query.trim().replace(RX_1, ""))
                         if (typed != null) scanned = typed else { scanned = null; searched = query.trim() }
                     })
                 }
@@ -805,13 +841,14 @@ fun AddOnSiteScreen(vm: AppViewModel, book: Book, tracker: io.github.prithirajn.
             }
             if (loading) Box(Modifier.fillMaxWidth().height(2.dp).background(c.accent))
             androidx.compose.ui.viewinterop.AndroidView(
+                onRelease = { Webs.release(it) },
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
                     val cm = android.webkit.CookieManager.getInstance()
                     cm.setAcceptCookie(true)
                     for ((url, cookie) in cookies) cm.setCookie(url, cookie)
                     cm.flush()
-                    android.webkit.WebView(ctx).apply {
+                    Webs.make(ctx).apply {
                         web = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true

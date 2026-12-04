@@ -1,0 +1,22 @@
+# Readync detekt settings, on top of detekt's defaults. Kept short: only what Compose code needs.
+naming:
+  InvalidPackageDeclaration:
+    active: false   # folders are short on purpose (sync/, ui/...), the packages are full names
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][_A-Z0-9]*'
+style:
+  MaxLineLength:
+    maxLineLength: 200   # the house style runs wide; past this is too far
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreAnnotated: ['Composable', 'Preview']
+  UnusedPrivateFunction:
+    ignoreAnnotated: ['Preview']
+complexity:
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    ignoreAnnotated: ['Composable']

@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -92,7 +94,7 @@ fun RowDivider() = HorizontalDivider(thickness = 1.dp, color = Cp.colors.divider
 /** A small-caps label above a block, printed in the section's ink. */
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = CpType.eyebrow, color = Cp.colors.accentText, modifier = modifier)
+    Text(text.replaceFirstChar { it.uppercaseChar() }, style = CpType.eyebrow, color = Cp.colors.accentText, modifier = modifier)
 }
 
 /**
@@ -158,7 +160,7 @@ fun FigureText(text: String, style: androidx.compose.ui.text.TextStyle, color: C
  * keys pop up one after another.
  */
 @Composable
-fun TabHeader(eyebrow: String, title: String, modifier: Modifier = Modifier, actions: (@Composable RowScope.() -> Unit)? = null) {
+fun TabHeader(eyebrow: String?, title: String, modifier: Modifier = Modifier, actions: (@Composable RowScope.() -> Unit)? = null) {
     val c = Cp.colors
     val visible = LocalTabVisible.current
     val on = LocalAnimationsOn.current
@@ -170,7 +172,8 @@ fun TabHeader(eyebrow: String, title: String, modifier: Modifier = Modifier, act
     }
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            Text(eyebrow, style = CpType.eyebrow, color = c.accentText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            // A line over the title only where it says something (a count, a date), not a tagline on every tab.
+            if (eyebrow != null) Text(eyebrow.replaceFirstChar { it.uppercaseChar() }, style = CpType.eyebrow, color = c.accentText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer { translationX = (1f - slide.value) * -24.dp.toPx(); alpha = slide.value.coerceIn(0f, 1f) })
             RegisteredText(title, CpType.pageTitle, Modifier.padding(top = 2.dp), replay = visible)
         }
@@ -319,7 +322,15 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 /** A small round key with an icon (sync now, settings, matches): sinks with a click. */
 @Composable
 fun IconCircleButton(res: Int, label: String, onClick: () -> Unit, busy: Boolean = false, tint: Color = Cp.colors.textMid) {
-    Key(onClick, Modifier.size(width = 38.dp, height = 40.dp), shape = CircleShape, ledge = 2.dp, enabled = !busy, label = label) {
+    // An icon alone says nothing to a screen reader, and little to someone new: its name is read out,
+    // and a long press shows it.
+    val toasts = LocalToasts.current
+    Key(
+        onClick,
+        Modifier.size(width = 38.dp, height = 40.dp).semantics { contentDescription = label },
+        shape = CircleShape, ledge = 2.dp, enabled = !busy, label = label,
+        onLongClick = toasts?.let { vm -> { vm.notify(label) } },
+    ) {
         // The sync ribbon moves its arrows while busy; any other icon turns.
         if (res == io.github.prithirajn.readync.R.drawable.ic_ribbon_sync) SyncRibbon(18.dp, if (busy) Cp.colors.accent else tint, moving = busy)
         else if (busy) SpinningIcon(res, 16.dp, Cp.colors.accent)
@@ -512,7 +523,8 @@ fun ServiceTile(name: String, size: Dp = 36.dp, muted: Boolean = false) {
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(matrix),
             alpha = 1f - 0.5f * fade,
-            modifier = Modifier.size(size).clip(serviceTileShape(size)),
+            // On the dark page a dark logo faded to grey all but vanished (Hardcover, Fable): a pale card behind it there.
+            modifier = Modifier.size(size).clip(serviceTileShape(size)).then(if (c.isDark) Modifier.background(Color(0xFFD9D2C7).copy(alpha = 0.55f * fade)) else Modifier),
         )
         return
     }
@@ -580,7 +592,8 @@ fun serviceLogo(name: String): Int? {
             else -> n.filter { it.isLetterOrDigit() }
         }
     }
-    return LOGOS[key]
+    // A pro edition's own network (Instagram): its mark comes with it, not from the shared code.
+    return LOGOS[key] ?: ProPosts.networks.firstOrNull { it.id == key }?.logo
 }
 
 // Each service's own app icon (from its app store listing or project), in res/drawable-nodpi.
@@ -588,6 +601,7 @@ private val LOGOS = mapOf(
     "anilist" to io.github.prithirajn.readync.R.drawable.svc_anilist,
     "audible" to io.github.prithirajn.readync.R.drawable.svc_audible,
     "audiobookshelf" to io.github.prithirajn.readync.R.drawable.svc_audiobookshelf,
+    "bluesky" to io.github.prithirajn.readync.R.drawable.svc_bluesky,
     "bookfusion" to io.github.prithirajn.readync.R.drawable.svc_bookfusion,
     "bookorbit" to io.github.prithirajn.readync.R.drawable.svc_bookorbit,
     "bookwyrm" to io.github.prithirajn.readync.R.drawable.svc_bookwyrm,
@@ -608,14 +622,20 @@ private val LOGOS = mapOf(
     "literal" to io.github.prithirajn.readync.R.drawable.svc_literal,
     "mangaupdates" to io.github.prithirajn.readync.R.drawable.svc_mangaupdates,
     "microblog" to io.github.prithirajn.readync.R.drawable.svc_microblog,
+    "mastodon" to io.github.prithirajn.readync.R.drawable.svc_mastodon,
     "mihon" to io.github.prithirajn.readync.R.drawable.svc_mihon,
     "moonreader" to io.github.prithirajn.readync.R.drawable.svc_moonreader,
     "myanimelist" to io.github.prithirajn.readync.R.drawable.svc_myanimelist,
+    "notion" to io.github.prithirajn.readync.R.drawable.svc_notion,
+    "obsidian" to io.github.prithirajn.readync.R.drawable.svc_obsidian,
     "openlibrary" to io.github.prithirajn.readync.R.drawable.svc_openlibrary,
     "pagebound" to io.github.prithirajn.readync.R.drawable.svc_pagebound,
     "readest" to io.github.prithirajn.readync.R.drawable.svc_readest,
     "readwise" to io.github.prithirajn.readync.R.drawable.svc_readwise,
     "seekquel" to io.github.prithirajn.readync.R.drawable.svc_seekquel,
     "spotify" to io.github.prithirajn.readync.R.drawable.svc_spotify,
-    "storygraph" to io.github.prithirajn.readync.R.drawable.svc_storygraph
+    "storygraph" to io.github.prithirajn.readync.R.drawable.svc_storygraph,
+    // The posting and highlight places on Sync › Sharing: their marks (Simple Icons, CC0) on their colours.
+    "threads" to io.github.prithirajn.readync.R.drawable.svc_threads,
+    "x" to io.github.prithirajn.readync.R.drawable.svc_x,
 )

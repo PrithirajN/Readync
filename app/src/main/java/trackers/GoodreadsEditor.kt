@@ -6,6 +6,12 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.LocalDate
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\"bookId\":\"(kca://book/[^\"]*)\"")
+private val RX_2 = Regex("\"id\":\"(kca://book/[^\"]*)\"")
+private val RX_3 = Regex("<script[^>]*\\ssrc=\"([^\"]+)\"")
+private val RX_4 = Regex("createServerReference[^(]*\\(\\s*[\"']([0-9a-fA-F]+)[\"']")
+
 /**
  * Goodreads' review editor (/review/edit/{id}) is a Next.js page. Review text and read dates
  * are saved through its "submitReviewFormAction" Server Action, whose id is compiled into the
@@ -89,8 +95,8 @@ internal object GoodreadsEditor {
         val f = flight(html) ?: return null
         val sessions = property<JSONArray>(f, "readingSessions") ?: JSONArray()
         val bookId = sessions.optJSONObject(0)?.str("bookId")
-            ?: Regex("\"bookId\":\"(kca://book/[^\"]*)\"").find(f)?.groupValues?.get(1)
-            ?: Regex("\"id\":\"(kca://book/[^\"]*)\"").find(f)?.groupValues?.get(1)
+            ?: RX_1.find(f)?.groupValues?.get(1)
+            ?: RX_2.find(f)?.groupValues?.get(1)
             ?: return null
         return State(
             bookId = bookId,
@@ -107,7 +113,7 @@ internal object GoodreadsEditor {
     /** Script chunk paths on the page that might hold the action, last first (the page chunk loads last). */
     fun chunkPaths(html: String): List<String> {
         val out = LinkedHashSet<String>()
-        for (m in Regex("<script[^>]*\\ssrc=\"([^\"]+)\"").findAll(html)) {
+        for (m in RX_3.findAll(html)) {
             val src = m.groupValues[1].replace("&amp;", "&")
             val path = src.removePrefix("https://www.goodreads.com").substringBefore('?').substringBefore('#')
             if (!path.startsWith("/_next/static/chunks/") || !path.endsWith(".js") || path.contains("..")) continue
@@ -129,7 +135,7 @@ internal object GoodreadsEditor {
             val marker = prefix.lastIndexOf("createServerReference")
             if (marker >= 0) {
                 val call = prefix.substring(marker)
-                Regex("createServerReference[^(]*\\(\\s*[\"']([0-9a-fA-F]+)[\"']").find(call)?.groupValues?.get(1)
+                RX_4.find(call)?.groupValues?.get(1)
                     ?.takeIf { it.length >= 32 }?.let { return it }
             }
             from = at + label.length

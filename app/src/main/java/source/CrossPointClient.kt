@@ -19,6 +19,9 @@ import io.github.prithirajn.readync.util.strings
 import org.json.JSONObject
 import java.security.MessageDigest
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s*(?:,|&|\\band\\b)\\s*")
+
 /** One entry of GET /api/v1/progress/changes. */
 data class Change(
     val document: String,
@@ -296,7 +299,7 @@ class CrossPointClient(private val account: Account) {
         val title = o.str("title") ?: return null
         return BookDetails(
             title = title,
-            authors = o.str("author")?.split(Regex("\\s*(?:,|&|\\band\\b)\\s*"))?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+            authors = o.str("author")?.split(RX_1)?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
             pages = o.optInt("page_count").takeIf { it > 0 },
             published = o.optInt("release_year").takeIf { it > 0 }?.toString(),
             language = o.str("language")?.let { BookInfo.languageName(it) ?: it },
@@ -481,6 +484,11 @@ class CrossPointClient(private val account: Account) {
         spine?.takeIf { it in 0..65535 }?.let { item.put("si", it) }
         send("PUT", "/api/v1/bookmarks/${doc(document)}", JSONObject().put("items", org.json.JSONArray().put(item)))
         return id
+    }
+
+    /** Writes bookmarks as given (id, xpath, percentage, summary, name), up to 50 a call. Readync's phone link. */
+    fun putBookmarks(document: String, items: List<JSONObject>) {
+        for (part in items.chunked(50)) send("PUT", "/api/v1/bookmarks/${doc(document)}", JSONObject().put("items", org.json.JSONArray(part)))
     }
 
     /** Deletes bookmark [id] of [document] (a tombstone, so every device drops it). */

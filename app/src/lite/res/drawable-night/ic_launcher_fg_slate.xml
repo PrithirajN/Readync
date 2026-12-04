@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared edition: as the full edition's, with a longer ribbon. The icon in slate (following your book), dark mode: the R with its ribbon stem, misprinted. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.64" android:scaleY="0.64" android:translateX="-0.800" android:translateY="-0.064">
+        <group android:translateX="1.8" android:translateY="1.8">
+            <path android:fillColor="#801A1216" android:pathData="M44,26 C62.5,25.4 73,32.4 73,42 C73,50.6 63.6,56.4 46.4,57.8 C55.6,53.4 59,48.4 59,42 C59,35 54.4,28.6 44,26 Z" />
+            <path android:fillColor="#801A1216" android:pathData="M46.4,57.8 C54.6,58 59,62 62,67.2 C65.2,72.8 70,78.4 81,81 C75.4,82.8 67.6,82.8 63.8,81.4 C59.4,79.6 56.4,74.4 54.4,68.8 C52.8,64.4 50.4,60.4 46.4,57.8 Z" />
+            <path android:fillColor="#66F2E7D8" android:pathData="M32,26 H42 V95 L37,89.2 L32,95 Z" />
+        </group>
+        <path android:fillColor="#FFF2E7D8" android:pathData="M44,26 C62.5,25.4 73,32.4 73,42 C73,50.6 63.6,56.4 46.4,57.8 C55.6,53.4 59,48.4 59,42 C59,35 54.4,28.6 44,26 Z" />
+        <path android:fillColor="#FFF2E7D8" android:pathData="M46.4,57.8 C54.6,58 59,62 62,67.2 C65.2,72.8 70,78.4 81,81 C75.4,82.8 67.6,82.8 63.8,81.4 C59.4,79.6 56.4,74.4 54.4,68.8 C52.8,64.4 50.4,60.4 46.4,57.8 Z" />
+        <path android:fillColor="#FF1A1216" android:pathData="M32,26 H42 V95 L37,89.2 L32,95 Z" />
+    </group>
+</vector>

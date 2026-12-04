@@ -59,8 +59,9 @@ import java.time.ZoneId
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.shelfprintTools(vm: AppViewModel, state: Snapshot, data: ActivityData?) {
     if (data == null) return
+    // Last on Stats: the library's own tools (the gut-vs-rubric chart moved up, under You).
+    item(key = "s-library", contentType = "section") { StatsSection("Your library", "Checks, your rubric and your collection") }
     item(key = "shelfprint-tools", contentType = "shelfprint-tools") { DebugTimed("library") { ToolsCard(vm, state, data.issues, data.collectionLine) } }
-    if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
 }
 
 @Composable
@@ -70,8 +71,6 @@ private fun ToolsCard(vm: AppViewModel, state: Snapshot, issues: List<LibraryChe
     var rubric by remember { mutableStateOf(false) }
     var collection by remember { mutableStateOf(false) }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
-        Text("Your library", style = CpType.bodyStrong, color = c.text)
-        VSpace(8)
         CpCard {
             Column {
                 if (CollectionHooks.available) {
@@ -206,7 +205,7 @@ fun RubricCard(vm: AppViewModel, state: Snapshot, book: Book) {
 
 /** Your stars against your rubric average, a dot per book, with the books where they disagree most. */
 @Composable
-private fun GutVsRubricCard(pts: List<Triple<Book, Double, Double>>) {
+internal fun GutVsRubricCard(pts: List<Triple<Book, Double, Double>>) {
     val c = Cp.colors
     if (pts.size < 2) return
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {

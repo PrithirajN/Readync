@@ -74,7 +74,7 @@ fun DiscoverScreen(vm: AppViewModel, state: Snapshot, active: Boolean = true) {
             DiscoverSection.NEWS -> SffScreen(vm, state, active = active, header = header)
             DiscoverSection.RELEASES -> ReleasesPage(vm, state, header)
             DiscoverSection.DEALS -> CatalogsScreen(vm, state, header = header, modes = listOf("Deals"))
-            DiscoverSection.CATALOGS -> CatalogsScreen(vm, state, header = header, modes = listOf("Search", "Posts"))
+            DiscoverSection.CATALOGS -> CatalogsScreen(vm, state, header = header, modes = listOf("Search", "Posts", "Nearby"))
         }
     }
 }
@@ -85,7 +85,7 @@ private fun DiscoverHeader(section: DiscoverSection, onPick: (DiscoverSection) -
     val c = Cp.colors
     val view = LocalView.current
     Column {
-        TabHeader("books beyond your shelves", "Discover")
+        TabHeader(null, "Discover")
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

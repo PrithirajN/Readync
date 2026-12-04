@@ -71,6 +71,10 @@ import io.github.prithirajn.readync.ui.theme.CpShapes
 import io.github.prithirajn.readync.ui.theme.CpType
 import java.io.File
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[*_~`>#|\\[]|^\\s*[-+]\\s|^\\s*\\d+[.)]\\s", RegexOption.MULTILINE)
+private val RX_2 = Regex("(\\w)- (\\w)")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FlowSheet(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
@@ -281,7 +285,7 @@ fun RateSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit
         }
         VSpace(6)
         Quiet("Markdown works: **bold**, *italic*, ~~strike~~, - lists, > quotes, [links](https://…), ||spoilers||", color = c.faint)
-        if (review.isNotBlank() && review.contains(Regex("[*_~`>#|\\[]|^\\s*[-+]\\s|^\\s*\\d+[.)]\\s", RegexOption.MULTILINE))) {
+        if (review.isNotBlank() && review.contains(RX_1)) {
             VSpace(10)
             Text("Preview", style = CpType.small, color = c.quiet)
             VSpace(4)
@@ -465,6 +469,9 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
         val uri = pending ?: return@LaunchedEffect
         reading = true; error = null; said = null
         val r = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PageScanner.scan(context, uri) } }
+        // A copy for the on-device model, to read pen marks and handwriting in the margins.
+        val penCopy = java.io.File(context.cacheDir, "pen-page.jpg")
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { i -> penCopy.outputStream().use { i.copyTo(it) } } } }
         reading = false; pending = null
         photo?.first?.let { runCatching { it.delete() } }; photo = null
         r.onFailure { error = it.message ?: "Couldn't read that picture." }
@@ -479,6 +486,25 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
                 text = io.github.prithirajn.readync.sync.PageContext.textOf(sc.words, m)
                 picked.addAll(m.map { sc.words[it].line }.distinct())
             } else text = ""
+            // Nothing marked the way the text reader sees: the model looks for pen underlines, brackets
+            // and notes written in the margin. The passage must be on the page as it was read.
+            if (m == null && penCopy.exists()) {
+                said = "Looking for your pen marks and margin notes…"
+                vm.aiPenMarks(penCopy.path, sc.text) { passage, margin ->
+                    penCopy.delete()
+                    if (passage != null && text.isBlank()) {
+                        text = passage
+                        lines.forEachIndexed { i, l -> if (l.length >= 6 && passage.contains(l.trim())) picked.add(i) }
+                    }
+                    if (!margin.isNullOrBlank() && note.isBlank()) note = margin
+                    said = when {
+                        passage != null && !margin.isNullOrBlank() -> "Found your underlined passage and your note in the margin."
+                        passage != null -> "Found your underlined passage."
+                        !margin.isNullOrBlank() -> "Found your note in the margin; pick the passage it goes with."
+                        else -> null
+                    }
+                }
+            } else penCopy.delete()
         }
     }
 
@@ -533,7 +559,7 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
                             .bouncyClickable(RectangleShape, pressedScale = 0.99f) {
                                 if (on) picked.remove(i) else picked.add(i)
                                 text = picked.sorted().joinToString(" ") { lines[it] }
-                                    .replace(Regex("(\\w)- (\\w)"), "$1$2") // words split across lines
+                                    .replace(RX_2, "$1$2") // words split across lines
                             }
                             .background(if (on) c.accentTint else c.surface.copy(alpha = 0f))
                             .padding(horizontal = 14.dp, vertical = 8.dp),

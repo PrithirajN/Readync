@@ -51,6 +51,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import android.graphics.Canvas as BitmapCanvas
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("\\s+")
+
 /**
  * "Year in books": a set of 4:5 pictures for one year, in the paper or ink look: your numbers, top
  * reads, month by month, genre shelves, what you read (genres, moods, tropes), gut vs rubric, and
@@ -414,7 +417,7 @@ private fun coverCard(context: Context, s: Snapshot, b: Book, ink: Boolean, size
     if (withReview && review.isNotEmpty()) {
         p.typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC); p.textSize = 34f; p.color = l.fg
         val room = ((h - 130f - y) / 46f).toInt().coerceAtLeast(1)
-        val lines = wrap(review.replace(Regex("\\s+"), " "), p, w - 180f)
+        val lines = wrap(review.replace(RX_1, " "), p, w - 180f)
         lines.take(room).forEachIndexed { i, ln ->
             cv.drawText(if (i == room - 1 && lines.size > room) ellipsize("$ln …", p, w - 180f) else ln, w / 2f, y, p); y += 46f
         }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.prithirajn.readync.R
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.BookFacts
@@ -97,10 +99,20 @@ private fun moodEmoji(mood: String): String = when (mood.lowercase().trim()) {
 fun FeelCard(f: BookFacts?) {
     if (f == null || (f.moods.isEmpty() && f.genres.isEmpty() && f.warnings.isEmpty() && f.tropes.isEmpty() && f.pace == null)) return
     val c = Cp.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { io.github.prithirajn.readync.data.HardNos.load(context) }
+    val nos by io.github.prithirajn.readync.data.HardNos.current.collectAsState()
+    val hits = remember(f, nos) { io.github.prithirajn.readync.data.HardNos.hits(nos, f.warnings) }
     var showWarnings by remember(f) { mutableStateOf(false) }
+    var showEnding by remember(f) { mutableStateOf(false) }
     VSpace(16)
     CpCard {
         Column(Modifier.padding(16.dp)) {
+            // Your hard no's, first and plain: this book has something you never want to walk into.
+            if (hits.isNotEmpty()) {
+                Text("Has your hard no's: " + hits.joinToString(", "), style = CpType.bodyStrong, color = c.warn)
+                VSpace(12)
+            }
             if (f.moods.isNotEmpty() || f.pace != null) {
                 Text("Readers find it", style = CpType.small, color = c.quiet)
                 VSpace(8)
@@ -143,6 +155,15 @@ fun FeelCard(f: BookFacts?) {
                 VSpace(4)
                 Text(f.tropes.joinToString(" · "), style = CpType.body, color = c.text)
             }
+            // Spice and the ending, from what readers tagged; the ending only when you ask (it's a spoiler of sorts).
+            val spice = io.github.prithirajn.readync.data.ContentHints.spice(f)
+            val ending = io.github.prithirajn.readync.data.ContentHints.ending(f)
+            if (spice != null) { VSpace(12); Text("Spice: $spice", style = CpType.small, color = c.textMid) }
+            if (ending != null) {
+                VSpace(8)
+                Text(if (showEnding) ending else "How it ends: tap to see (no plot given away)", style = CpType.small, color = c.textMid,
+                    modifier = Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.97f, role = Role.Button) { showEnding = !showEnding })
+            }
             if (f.warnings.isNotEmpty()) {
                 VSpace(12)
                 Row(
@@ -163,10 +184,18 @@ fun FeelCard(f: BookFacts?) {
                         VSpace(6)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (w in f.warnings) {
-                                if (w in f.graphic) Chip("Graphic: $w", color = c.warn, background = c.warn.copy(alpha = 0.14f))
-                                else Chip(w, color = c.textMid, background = c.divider)
+                                // Tap one to make it a hard no (or not): flagged on every book from then on.
+                                androidx.compose.foundation.layout.Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.95f, role = Role.Button) { io.github.prithirajn.readync.data.HardNos.toggle(context, w) }) {
+                                    when {
+                                        io.github.prithirajn.readync.data.HardNos.isNo(nos, w) -> Chip("\u2715 $w", color = c.warn, background = c.warn.copy(alpha = 0.22f))
+                                        w in f.graphic -> Chip("Graphic: $w", color = c.warn, background = c.warn.copy(alpha = 0.14f))
+                                        else -> Chip(w, color = c.textMid, background = c.divider)
+                                    }
+                                }
                             }
                         }
+                        VSpace(6)
+                        Quiet("Tap one to make it a hard no: books with it are flagged everywhere.", color = c.faint)
                     }
                 }
             }
@@ -216,7 +245,8 @@ fun ReadingStatsCard(book: Book) {
                     for ((label, value) in row) {
                         Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
                             Text(label, style = CpType.small, color = c.quiet)
-                            Text(value, style = CpType.section, color = c.text)
+                            // Numbers in the Literata figures (Bodoni's 4 read as 1: "49 of 224" came out "19 of 22 1").
+                            Text(value, style = CpType.section.copy(fontFamily = io.github.prithirajn.readync.ui.theme.Figures, fontSize = 19.sp, fontFeatureSettings = "'lnum'"), color = c.text)
                         }
                     }
                     if (row.size == 1) Box(Modifier.weight(1f))
@@ -321,6 +351,40 @@ fun DayByDayCard(days: Map<String, io.github.prithirajn.readync.data.ReadDay>?) 
                     modifier = Modifier.clip(CpShapes.pill).bouncyClickable(CpShapes.pill, pressedScale = 0.92f, onClickLabel = if (all) "Hide the list" else "Show every day") { all = !all }.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * What fits in the time you have: 15 minutes, half an hour, an hour — how many pages that is at
+ * your own speed in this book (from the days you timed), the page you'd reach, and the time left
+ * to the end. For a commute, a lunch break, bedtime.
+ */
+@Composable
+fun FitsYourGap(book: Book, days: Map<String, io.github.prithirajn.readync.data.ReadDay>?) {
+    val total = book.pageCount ?: return
+    if (book.status == ReadStatus.FINISHED || book.percent >= 99) return
+    val at = book.currentPage ?: Math.round(book.percentage * total).toInt()
+    val left = (total - at).takeIf { it > 0 } ?: return
+    val c = Cp.colors
+    // Your speed here: pages over minutes on the days both were counted; else about 75 seconds a page.
+    val timed = days?.values.orEmpty().filter { (it.pages ?: 0) > 0 && (it.minutes ?: 0) > 0 }
+    val perMin = timed.takeIf { it.sumOf { d -> d.minutes ?: 0 } >= 20 }?.let { t -> t.sumOf { it.pages ?: 0 }.toDouble() / t.sumOf { it.minutes ?: 0 } } ?: 0.8
+    fun hours(m: Int) = if (m < 60) "$m min" else "${m / 60} h" + (if (m % 60 > 0) " ${m % 60} min" else "")
+    VSpace(16)
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            Text("Got a few minutes?", style = CpType.small, color = c.quiet)
+            VSpace(8)
+            for (m in listOf(15, 30, 60)) {
+                val p = Math.round(m * perMin).toInt().coerceAtLeast(1)
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text(hours(m), style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(0.35f))
+                    Text(if (p >= left) "the rest of the book" else "about $p pages, to page ${at + p}", style = CpType.body, color = c.textMid, modifier = Modifier.weight(1f))
+                }
+            }
+            VSpace(6)
+            Quiet("To the end: about ${hours(Math.round(left / perMin).toInt())}" + if (timed.isEmpty()) " (at a usual pace; time a session for yours)" else " at your speed in this book.", color = c.faint)
         }
     }
 }

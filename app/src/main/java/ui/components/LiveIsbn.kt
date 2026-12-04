@@ -58,6 +58,9 @@ import io.github.prithirajn.readync.ui.theme.CpType
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)isbn|97[89]")
+
 /**
  * The camera, reading an ISBN as soon as it's in view: the barcode, or the number printed as text
  * (the copyright page, the back cover, a sticker), whichever comes first. No photo is taken or kept;
@@ -87,7 +90,7 @@ fun LiveIsbnReader(onFound: (String) -> Unit, onClose: () -> Unit, onNoCamera: (
     val view = LocalView.current
     LaunchedEffect(choices.size >= 2) { if (choices.size >= 2) Haptics.rise(view) }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onClose, properties = FullScreen) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (allowed) IsbnCamera(onFound = onFound, onSeen = { seen = it }, onChoices = { choices = it }, onCamera = { camera = it; torch = false }, onPrinted = onPrinted)
             // The box to hold it in.
@@ -97,7 +100,7 @@ fun LiveIsbnReader(onFound: (String) -> Unit, onClose: () -> Unit, onNoCamera: (
                 val tl = Offset((size.width - w) / 2, (size.height - h) / 2)
                 drawRoundRect(Color.White.copy(alpha = 0.9f), tl, Size(w, h), CornerRadius(14.dp.toPx()), style = Stroke(2.5.dp.toPx()))
             }
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.fillMaxSize().fullScreenSafe().padding(20.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Point at the ISBN", style = CpType.bodyStrong, color = Color.White, modifier = Modifier.weight(1f))
@@ -216,7 +219,7 @@ private fun IsbnCamera(onFound: (String) -> Unit, onSeen: (String) -> Unit, onCh
                                         val list = pool.values.sortedByDescending { it.score }
                                         main.execute { onChoices(list) }
                                     } else if (pool.size == 1 && System.currentTimeMillis() - firstAt.get() >= 1200L) found(pool.values.first().isbn)
-                                    else if (all.isEmpty()) t.text.lines().firstOrNull { Regex("(?i)isbn|97[89]").containsMatchIn(it) }?.let { l -> main.execute { onSeen(l.take(40)) } }
+                                    else if (all.isEmpty()) t.text.lines().firstOrNull { RX_1.containsMatchIn(it) }?.let { l -> main.execute { onSeen(l.take(40)) } }
                                 }
                                 .addOnCompleteListener { finish() }
                         }

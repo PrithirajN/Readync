@@ -59,7 +59,12 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
         if (ids.isEmpty()) emptyList() else Highlights.all(state).associateBy { it.clip.id }.let { m -> ids.mapNotNull { m[it] } }
     }
     val books = remember(all) { highlightBooks(all) }
-    val shown = remember(all, bookFilter, query) { Highlights.search(state, all.filter { bookFilter == null || it.clip.document == bookFilter }, query) }
+    // Each book's passages together (books in the order of their newest passage, passages newest first
+    // within): by date alone the same book card came up three or four times between other books.
+    val shown = remember(all, bookFilter, query) {
+        Highlights.search(state, all.filter { bookFilter == null || it.clip.document == bookFilter }, query)
+            .groupBy { it.clip.document }.values.flatten()
+    }
     val reviewLeft = remember(state, reviewRound) { runCatching { DailyReview.left(context.applicationContext, state) }.getOrDefault(0) }
     // What your networks post next (worked out off the main thread).
     var nextPosts by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }

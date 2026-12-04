@@ -18,6 +18,9 @@ import io.github.prithirajn.readync.util.str
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("""(?:p\.?|page)\s*(\d+)""", RegexOption.IGNORE_CASE)
+
 /**
  * Literal (literal.club), through its public GraphQL API (literal.club/developers): your shelf
  * (want to read, reading, finished, dropped) both ways, your place both ways (percent), your stars
@@ -229,7 +232,7 @@ object LiteralTracker : Tracker {
                     id = "literal:$id", document = link.document, text = text,
                     note = m.str("note")?.trim()?.takeIf { it.isNotEmpty() }, chapter = null,
                     createdAt = isoSeconds(m.opt("createdAt")).takeIf { it > 0 } ?: System.currentTimeMillis() / 1000,
-                    page = m.str("where")?.let { Regex("""(?:p\.?|page)\s*(\d+)""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1)?.toIntOrNull() },
+                    page = m.str("where")?.let { RX_1.find(it)?.groupValues?.get(1)?.toIntOrNull() },
                 )
             }
             if (items.size < 50) break

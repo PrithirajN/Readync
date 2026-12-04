@@ -72,14 +72,14 @@ internal fun ServicesMasthead(
                 }
                 Column(Modifier.padding(start = 14.dp, bottom = 12.dp)) {
                     Text(label, fontFamily = Display, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 28.sp, color = c.text)
-                    Text(if (running) "syncing now" else lastLine.lowercase(), style = CpType.mono, color = if (running) c.accentText else c.quiet)
+                    Text(if (running) "Syncing now" else lastLine, style = CpType.small, color = if (running) c.accentText else c.quiet)
                 }
             }
             if (needYou > 0) NeedStamp(needYou, Modifier.align(Alignment.TopEnd).padding(top = 6.dp))
         }
         RunningBand(running)
         if (next.isNotEmpty()) {
-            Text("next up", style = CpType.eyebrow, color = c.accentText, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
+            Text("Next up", style = CpType.eyebrow, color = c.accentText, modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
             val now = System.currentTimeMillis() / 1000
             next.forEachIndexed { k, u ->
                 // Each a slip you can open: the passage itself, a look at it, and what you can change.
@@ -91,7 +91,7 @@ internal fun ServicesMasthead(
                 ) {
                     Column(Modifier.width(124.dp).padding(end = 8.dp)) {
                         Text(UpcomingPosts.whenText(u, now), fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 18.sp, color = c.text, maxLines = 2)
-                        Text(u.where, style = CpType.mono, color = c.accentText, maxLines = 2)
+                        Text(u.where, style = CpType.small, color = c.accentText, maxLines = 2)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(u.what, style = CpType.small, color = c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)

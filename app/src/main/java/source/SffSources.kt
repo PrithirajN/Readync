@@ -15,6 +15,18 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)<(item|entry)\\b")
+private val RX_2 = Regex("href=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_3 = Regex("\\brel=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_4 = Regex("<img[^>]+src=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_5 = Regex("<media:(?:content|thumbnail)[^>]+url=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val RX_6 = Regex("\\s+")
+private val RX_7 = Regex("\\s*The post .{1,240}? appeared first on [^.]{1,80}\\.?\\s*$")
+private val RX_8 = Regex("[^a-z0-9]+")
+private val RX_9 = Regex("<[a-zA-Z/!]")
+private val RX_10 = Regex("(?i)\\bspoiler\\b")
+
 /**
  * Public and tracker-backed speculative fiction feeds: SFF magazines and award news (Reactor,
  * Locus, Transfer Orbit, File 770, Clarkesworld), web serial syndication (Royal Road Rising Stars
@@ -223,7 +235,7 @@ object SffSources {
             for (url in listOf(feed.url) + feed.alt.take(1)) {
                 val page = runCatching { b(url) }.getOrNull() ?: continue
                 // The feed as the browser shows it: its own XML, or that XML shown as text in a page.
-                val xml = if (Regex("(?i)<(item|entry)\\b").containsMatchIn(page)) page else Html.decode(page)
+                val xml = if (RX_1.containsMatchIn(page)) page else Html.decode(page)
                 val got = parseRss(xml, feed, limit, now)
                 if (got.isNotEmpty()) return got
             }
@@ -271,17 +283,17 @@ object SffSources {
             val title = Html.text(rawTitle).trim().takeIf { it.isNotEmpty() } ?: continue
             // Atom: the article's own link (rel="alternate", or no rel), not its comments or edit links (Blogger lists those first).
             val linkTags = Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(chunk).map { it.value }.toList()
-            fun hrefOf(tag: String) = Regex("href=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)
-            fun relOf(tag: String) = Regex("\\brel=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)?.lowercase()
+            fun hrefOf(tag: String) = RX_2.find(tag)?.groupValues?.get(1)
+            fun relOf(tag: String) = RX_3.find(tag)?.groupValues?.get(1)?.lowercase()
             val link = (linkTags.firstOrNull { relOf(it) == "alternate" } ?: linkTags.firstOrNull { relOf(it) == null && hrefOf(it) != null })?.let { hrefOf(it) }
                 ?: linkTags.firstNotNullOfOrNull { t -> hrefOf(t)?.takeIf { relOf(t) !in setOf("replies", "edit", "self", "enclosure") } }
                 ?: tagValue(chunk, "link")?.trim()
                 ?: tagValue(chunk, "guid")?.takeIf { it.startsWith("http") }
             val fullRaw = (tagValue(chunk, "content:encoded") ?: tagValue(chunk, "content") ?: tagValue(chunk, "description") ?: tagValue(chunk, "summary"))?.let { unescaped(it) }
             val descRaw = (tagValue(chunk, "description") ?: tagValue(chunk, "summary"))?.let { unescaped(it) } ?: fullRaw
-            val cover = (fullRaw ?: descRaw)?.let { Regex("<img[^>]+src=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
-                ?: Regex("<media:(?:content|thumbnail)[^>]+url=[\"'](https?://[^\"']+)[\"']", RegexOption.IGNORE_CASE).find(chunk)?.groupValues?.get(1)
-            val summary = descRaw?.let { Html.text(it).replace(Regex("\\s+"), " ").replace(Regex("\\s*The post .{1,240}? appeared first on [^.]{1,80}\\.?\\s*$"), "").trim() }?.takeIf { it.length > 12 }?.take(320)
+            val cover = (fullRaw ?: descRaw)?.let { RX_4.find(it)?.groupValues?.get(1) }
+                ?: RX_5.find(chunk)?.groupValues?.get(1)
+            val summary = descRaw?.let { Html.text(it).replace(RX_6, " ").replace(RX_7, "").trim() }?.takeIf { it.length > 12 }?.take(320)
             val fullMarkdown = fullRaw?.let { SffArticleReader.htmlToMarkdown(it, summary) }?.takeIf { it.length > 120 }
             val author = (tagValue(chunk, "dc:creator") ?: tagValue(chunk, "author") ?: tagValue(chunk, "name"))
                 ?.let { Html.text(it).trim() }?.takeIf { it.isNotEmpty() && it.length < 60 }
@@ -291,7 +303,7 @@ object SffSources {
             val idKey = (link ?: title).hashCode().toUInt().toString(16)
             out.add(
                 SffFeedItem(
-                    id = "rss-${feed.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$idKey",
+                    id = "rss-${feed.name.lowercase().replace(RX_8, "-")}-$idKey",
                     category = feed.category,
                     source = feed.name,
                     title = title,
@@ -311,7 +323,7 @@ object SffSources {
 
     /** HTML a feed sent escaped ("&lt;p&gt;", as Reddit's does), as HTML again. */
     internal fun unescaped(raw: String): String =
-        if (raw.contains("&lt;") && !Regex("<[a-zA-Z/!]").containsMatchIn(raw)) Html.decode(raw) else raw
+        if (raw.contains("&lt;") && !RX_9.containsMatchIn(raw)) Html.decode(raw) else raw
 
     private fun tagValue(xml: String, tag: String): String? {
         val m = Regex("<$tag(?:\\s[^>]*)?>(.*?)</$tag>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(xml) ?: return null
@@ -367,11 +379,11 @@ object SffSources {
             val score = d.optInt("score", 0)
             val comments = d.optInt("num_comments", 0)
             val rawSelftext = d.str("selftext")?.trim()?.takeIf { it.length > 15 }
-            val selftext = rawSelftext?.let { Html.text(it).replace(Regex("\\s+"), " ").trim() }?.take(320)
+            val selftext = rawSelftext?.let { Html.text(it).replace(RX_6, " ").trim() }?.take(320)
             val permalink = d.str("permalink")?.let { "https://www.reddit.com$it" } ?: "https://www.reddit.com/r/$sub"
             val thumb = d.str("thumbnail")?.takeIf { it.startsWith("http") }
             val created = d.long("created_utc") ?: now
-            val spoiler = d.optBoolean("spoiler", false) || Regex("(?i)\\bspoiler\\b").containsMatchIn(title) || (flair != null && flair.contains("spoiler", true))
+            val spoiler = d.optBoolean("spoiler", false) || RX_10.containsMatchIn(title) || (flair != null && flair.contains("spoiler", true))
             out.add(
                 SffFeedItem(
                     id = "reddit-$sub-$id",
@@ -446,7 +458,7 @@ object SffSources {
             val score = m.int("averageScore")?.takeIf { it > 0 }?.let { it / 20.0 } // 0..100 -> 0..5 stars
             val author = m.obj("staff")?.arr("edges")?.optJSONObject(0)?.obj("node")?.obj("name")?.str("full")
             val genres = m.arr("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } } }.orEmpty()
-            val desc = m.str("description")?.let { Html.text(it).replace(Regex("\\s+"), " ").trim() }?.take(300)
+            val desc = m.str("description")?.let { Html.text(it).replace(RX_6, " ").trim() }?.take(300)
             SffFeedItem(
                 id = "anilist-sff-$id",
                 category = "SERIALS_MANGA",

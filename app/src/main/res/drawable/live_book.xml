@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Live Updates: an open book, riding a sync's bar from source to tracker. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,6.5C10,4.8 6.8,4.2 3,4.5v14c3.8,-0.3 7,0.3 9,2c2,-1.7 5.2,-2.3 9,-2v-14c-3.8,-0.3 -7,0.3 -9,2z"
+        android:fillColor="#FF19C2B2" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.3" android:strokeLineJoin="round"/>
+    <path android:pathData="M12,6.5v14" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.3"/>
+</vector>

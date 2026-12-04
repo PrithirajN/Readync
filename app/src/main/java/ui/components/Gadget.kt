@@ -348,7 +348,8 @@ fun Screen(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
 /** A tiny printed label, like the writing above a knob. */
 @Composable
 fun DeviceLabel(text: String, modifier: Modifier = Modifier, color: Color = Cp.colors.quiet) {
-    Text(text.uppercase(), style = CpType.mono, color = color, modifier = modifier, maxLines = 1)
+    // In sentence case (it was set in capitals): see CpType.eyebrow.
+    Text(text.replaceFirstChar { it.uppercaseChar() }, style = CpType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 13.sp), color = color, modifier = modifier, maxLines = 1)
 }
 
 /**

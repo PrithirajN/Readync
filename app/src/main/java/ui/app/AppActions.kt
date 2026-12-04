@@ -10,6 +10,8 @@ sealed interface AppAction {
     data class Rate(val document: String) : AppAction
     data object Services : AppAction
     data object AddBook : AppAction
+    /** In a shop: the add sheet with the barcode scanner open, to check a book. */
+    data object CheckBook : AppAction
     data class AddFromShare(val query: String) : AppAction
     data object Snap : AppAction
     data object Sync : AppAction
@@ -29,6 +31,10 @@ sealed interface AppAction {
     data object Highlights : AppAction
     /** Real spines from a photo of a shelf; [fromRoom]: closing it goes back to the reading room. */
     data class ScanShelf(val fromRoom: Boolean = false) : AppAction
+    /** Stats, with the week's recap open (from the Sunday notification); Stats clears it. */
+    data object Recap : AppAction
+    /** The Stats tab (from Getting started and the tips). */
+    data object StatsTab : AppAction
 }
 
 /** Which of the Catalogs tab's views to show (Search, Posts, Deals), when something outside it asks. */

@@ -438,9 +438,7 @@ object BookRecap {
         return out
     }
 
-    private fun ordinal(n: Int): String = n.toString() + when {
-        n % 100 in 11..13 -> "th"; n % 10 == 1 -> "st"; n % 10 == 2 -> "nd"; n % 10 == 3 -> "rd"; else -> "th"
-    }
+    private fun ordinal(n: Int): String = io.github.prithirajn.readync.util.Format.ordinal(n)
 
     private fun dayNameFull(day: LocalDate) = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
 

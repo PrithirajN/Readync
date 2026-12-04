@@ -1,6 +1,7 @@
 package io.github.prithirajn.readync.ui
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,8 +9,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -19,24 +23,58 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Android 16's Live Updates: a notification pinned at the top of the shade, with a chip by the
- * clock, for something under way that you started: a reading session (its timer on the chip), a
- * book downloading from your catalogs (how far), a sync you started (which step). Each is ongoing
- * while it runs and goes when it ends. On older Android versions the same notification shows as
- * an ordinary one with its progress bar.
+ * clock, for something under way that you started: a reading session, a book downloading, a post
+ * being read for its books, a sync. On Android 16 each has a colourful progress bar in the app's
+ * riso inks, with a little rider on it (a bookmark at your page, a magnifier over the covers, a
+ * book carried from your sources to your trackers), a dot for each milestone (a book found, where
+ * this session began) and a star at the end. Older Android versions get the same as an ordinary
+ * notification with a plain bar.
  */
 object LiveUpdates {
 
     private const val CHANNEL = "live-updates"
     const val TIMER_ID = 4100
     const val SYNC_ID = 4101
+    const val POST_ID = 4102
     private const val DOWNLOAD_BASE = 4200
 
-    // Android 16's keys, set as extras so they work with this AndroidX version.
+    // The app's riso inks: red, yellow, teal, pink.
+    private const val RED = 0xFFFF4152.toInt()
+    private const val YELLOW = 0xFFFFB511.toInt()
+    private const val TEAL = 0xFF19C2B2.toInt()
+    private const val PINK = 0xFFFF6FB5.toInt()
+    private val INKS = intArrayOf(RED, YELLOW, TEAL, PINK)
+
+    // Android 16's keys, also set as extras for builders that lack the calls.
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     private const val EXTRA_SHORT_CRITICAL_TEXT = "android.shortCriticalText"
 
     /** What the notification's buttons do, by action name (set while the thing is running). */
     internal val handlers = ConcurrentHashMap<String, () -> Unit>()
+
+    /** A progress bar: coloured segments (lengths), dots on it, where it's at, and its rider. */
+    private class Bar(
+        val segments: List<Pair<Int, Int>>,
+        val value: Int,
+        @DrawableRes val rider: Int,
+        val points: List<Pair<Int, Int>> = emptyList(),
+        @DrawableRes val end: Int? = null,
+        val indeterminate: Boolean = false,
+    ) {
+        val max: Int get() = segments.sumOf { it.first }.coerceAtLeast(1)
+    }
+
+    /** One live notification, built the Android 16 way where there is one. */
+    private class Live(
+        val title: String,
+        val text: String,
+        val chip: String?,
+        val open: PendingIntent,
+        val bar: Bar?,
+        val actions: List<Pair<String, PendingIntent>> = emptyList(),
+        val chronoFrom: Long? = null,
+        val bigText: String? = null,
+    )
 
     private fun allowed(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
@@ -65,59 +103,129 @@ object LiveUpdates {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    private fun base(context: Context, title: String, text: String, chip: String?): NotificationCompat.Builder {
+    private fun post(context: Context, id: Int, live: Live) {
+        if (!allowed(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(id, build(context, live)) }
+    }
+
+    private fun build(context: Context, live: Live): Notification {
         channel(context)
-        return NotificationCompat.Builder(context, CHANNEL)
+        return if (Build.VERSION.SDK_INT >= 36) modern(context, live) else compat(context, live)
+    }
+
+    /**
+     * The post-reading notification as it starts, for the job to run as a foreground job under it:
+     * reading a post (pictures, text recognition, the on-device model) is heavy, and Android ends a
+     * background app that works that hard without one showing.
+     */
+    fun postStarting(context: Context, key: String): Notification = build(context, Live(
+        title = "Finding the books in a post",
+        text = "Reading the post",
+        chip = "Reading",
+        open = open(context, 48),
+        bar = Bar(listOf(100 to YELLOW), 0, R.drawable.live_magnifier, indeterminate = true),
+        actions = listOf("Stop" to button(context, "post.stop:$key", 49)),
+    ))
+
+    /** Android 16: the promoted Live Update with its ProgressStyle bar. */
+    @RequiresApi(36)
+    private fun modern(context: Context, l: Live): Notification {
+        val b = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_sync)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(l.title)
+            .setContentText(l.text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentIntent(l.open)
+        // Asked to be promoted to a Live Update (the flag, as Android 16.0's builder has no call for it).
+        b.addExtras(android.os.Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        l.chip?.let { b.setShortCriticalText(it) }
+        if (l.chronoFrom != null) b.setUsesChronometer(true).setShowWhen(true).setWhen(l.chronoFrom) else b.setShowWhen(false)
+        for ((label, pi) in l.actions) b.addAction(Notification.Action.Builder(null as Icon?, label, pi).build())
+        val bar = l.bar
+        if (bar != null) {
+            val ps = Notification.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgressSegments(bar.segments.filter { it.first > 0 }.map { (len, ink) -> Notification.ProgressStyle.Segment(len).setColor(ink) })
+                .setProgressPoints(bar.points.filter { it.first in 1 until bar.max }.distinctBy { it.first }.take(32).map { (at, ink) -> Notification.ProgressStyle.Point(at).setColor(ink) })
+                .setProgress(bar.value.coerceIn(0, bar.max))
+                .setProgressTrackerIcon(Icon.createWithResource(context, bar.rider))
+                .setProgressIndeterminate(bar.indeterminate)
+            bar.end?.let { ps.setProgressEndIcon(Icon.createWithResource(context, it)) }
+            b.setStyle(ps)
+        } else if (l.bigText != null) b.setStyle(Notification.BigTextStyle().bigText(l.bigText))
+        return b.build()
+    }
+
+    /** Before Android 16: the same as an ordinary notification with a plain bar. */
+    private fun compat(context: Context, l: Live): Notification {
+        val b = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setContentTitle(l.title)
+            .setContentText(l.text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(l.open)
             .addExtras(android.os.Bundle().apply {
                 putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
-                chip?.let { putString(EXTRA_SHORT_CRITICAL_TEXT, it) }
+                l.chip?.let { putString(EXTRA_SHORT_CRITICAL_TEXT, it) }
             })
-    }
-
-    private fun post(context: Context, id: Int, b: NotificationCompat.Builder) {
-        if (!allowed(context)) return
-        runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }
+        if (l.chronoFrom != null) b.setUsesChronometer(true).setShowWhen(true).setWhen(l.chronoFrom) else b.setShowWhen(false)
+        for ((label, pi) in l.actions) b.addAction(0, label, pi)
+        l.bar?.let { bar -> b.setProgress(bar.max, bar.value.coerceIn(0, bar.max), bar.indeterminate) }
+        l.bigText?.let { b.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
+        return b.build()
     }
 
     fun cancel(context: Context, id: Int) {
+        if (id == POST_ID) foundAt.clear()
         runCatching { NotificationManagerCompat.from(context).cancel(id) }
     }
 
     // ---- 1. Reading session ----
 
     /**
-     * The reading timer: the clock running on the chip (or "Paused"), the book, pages this session
-     * and how far through the book, with Pause or Resume and End.
+     * The reading timer: the clock running on the chip (or "Paused"). The bar is the book: the pages
+     * read before this session in teal, the rest in red, a yellow dot where this session began, and
+     * a bookmark at your page riding toward the star at the end.
      */
     fun timer(
         context: Context, document: String, title: String, elapsedMs: Long, running: Boolean,
         page: Int, pagesThisSession: Int, pageCount: Int?,
     ) {
+        val pages = "$pagesThisSession page${if (pagesThisSession == 1) "" else "s"} this session"
         val text = listOfNotNull(
             if (pageCount != null && pageCount > 0) "Page $page of $pageCount" else "Page $page",
-            "$pagesThisSession page${if (pagesThisSession == 1) "" else "s"} this session",
+            pages,
             if (!running) "paused" else null,
         ).joinToString(" · ")
-        val b = base(context, title, text, if (running) null else "Paused")
-            .setContentIntent(open(context, 41, MainActivity.ACTION_OPEN_BOOK, document))
-            .addAction(0, if (running) "Pause" else "Resume", button(context, if (running) "timer.pause" else "timer.resume", 42))
-            .addAction(0, "End", button(context, "timer.end", 43))
-        if (running) {
-            // The chip counts up from when the session (less its pauses) began.
-            b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsedMs)
-        } else {
-            b.setUsesChronometer(false).setShowWhen(false)
+        val bar = pageCount?.takeIf { it > 0 }?.let { total ->
+            val began = (page - pagesThisSession).coerceIn(0, total)
+            Bar(
+                segments = listOf(began to TEAL, (total - began) to RED),
+                value = page.coerceIn(0, total),
+                rider = R.drawable.live_bookmark,
+                points = if (pagesThisSession > 0) listOf(began to YELLOW) else emptyList(),
+                end = R.drawable.live_star,
+            )
         }
-        if (pageCount != null && pageCount > 0) b.setProgress(pageCount, page.coerceIn(0, pageCount), false)
-        post(context, TIMER_ID, b)
+        post(context, TIMER_ID, Live(
+            title = title,
+            text = text,
+            chip = if (running) null else "Paused",
+            open = open(context, 41, MainActivity.ACTION_OPEN_BOOK, document),
+            bar = bar,
+            actions = listOf(
+                (if (running) "Pause" else "Resume") to button(context, if (running) "timer.pause" else "timer.resume", 42),
+                "End" to button(context, "timer.end", 43),
+            ),
+            // The chip counts up from when the session (less its pauses) began.
+            chronoFrom = if (running) System.currentTimeMillis() - elapsedMs else null,
+        ))
     }
 
     // ---- 2. Downloads from your catalogs ----
@@ -133,12 +241,15 @@ object LiveUpdates {
             if (bytesPerSec > 1) "${mb(bytesPerSec.toLong())}/s" else null,
             left?.let { if (it >= 60) "${it / 60} min left" else "${it}s left" },
         ).joinToString(" · ")
-        val b = base(context, name, "$text\nFrom $server", pct?.let { "$it%" } ?: "…")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\nFrom $server"))
-            .setContentIntent(open(context, 44))
-            .addAction(0, "Cancel", button(context, "download.cancel:$key", 45 + (key.hashCode() and 0xFF)))
-            .setProgress(100, pct ?: 0, pct == null)
-        post(context, downloadId(key), b)
+        post(context, downloadId(key), Live(
+            title = name,
+            text = "$text · from $server",
+            chip = pct?.let { "$it%" } ?: "…",
+            open = open(context, 44),
+            bar = Bar(listOf(100 to PINK), pct ?: 0, R.drawable.live_arrow, end = R.drawable.live_book, indeterminate = pct == null),
+            actions = listOf("Cancel" to button(context, "download.cancel:$key", 45 + (key.hashCode() and 0xFF))),
+            bigText = "$text\nFrom $server",
+        ))
     }
 
     /** The download done: an ordinary notification to open the book (the live one goes). */
@@ -162,18 +273,39 @@ object LiveUpdates {
 
     // ---- 3. A post being read for its books ----
 
-    const val POST_ID = 4102
+    /** Where on the bar each book was found (a teal dot each), for the post being read. */
+    private val foundAt = java.util.Collections.synchronizedList(ArrayList<Int>())
+    private val FOUND = Regex("""(\d+) found""")
 
     /**
-     * A shared post being read: the step ("Reading cover 7 of 18", "Looking up cover 3 of 18") with
-     * its count on the chip and a bar, and Stop. [total] 0 = a step with no count yet.
+     * A shared post being read: the step ("Looking up cover 3 of 18 · 2 found") with its count on
+     * the chip, a bar of the covers in turns of the four inks with a magnifier sweeping along it and
+     * a dot dropped for every book found, and Stop. [total] 0 = a step with no count yet.
      */
     fun postReading(context: Context, key: String, step: String, done: Int, total: Int) {
-        val b = base(context, "Finding the books in a post", step, if (total > 0) "$done/$total" else "Reading")
-            .setContentIntent(open(context, 48))
-            .addAction(0, "Stop", button(context, "post.stop:$key", 49))
-            .setProgress(total.coerceAtLeast(0), done.coerceIn(0, total.coerceAtLeast(0)), total <= 0)
-        post(context, POST_ID, b)
+        if (step == "Reading the post") foundAt.clear()
+        val found = FOUND.find(step)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        if (total > 0) synchronized(foundAt) { while (foundAt.size < found) foundAt.add(done.coerceIn(1, total)) }
+        val bar = if (total > 0) Bar(
+            segments = (0 until total).map { 1 to INKS[it % INKS.size] },
+            value = done.coerceIn(0, total),
+            rider = R.drawable.live_magnifier,
+            points = synchronized(foundAt) { foundAt.map { it to TEAL } },
+            end = R.drawable.live_book,
+        ) else Bar(listOf(100 to YELLOW), 0, R.drawable.live_magnifier, indeterminate = true)
+        val title = when {
+            found == 1 -> "Found a book in the post"
+            found > 1 -> "Found $found books so far"
+            else -> "Finding the books in a post"
+        }
+        post(context, POST_ID, Live(
+            title = title,
+            text = step.replace(FOUND, "").trimEnd(' ', '·'),
+            chip = if (total > 0) "$done/$total" else "Reading",
+            open = open(context, 48),
+            bar = bar,
+            actions = listOf("Stop" to button(context, "post.stop:$key", 49)),
+        ))
     }
 
     /** The post's reading done (or stopped): the live alert goes (the result has its own notification). */
@@ -181,13 +313,40 @@ object LiveUpdates {
 
     // ---- 4. A sync you started ----
 
-    /** A sync you started: which step it's on (on the chip, "Syncing"), the time it's taken. */
+    /** The four legs of a sync, in the order they run, with a few warm words for each. */
+    private val LEGS = listOf("Waking up CrossPoint", "Gathering pages from your sources", "Peeking at your tracker shelves", "Sending your progress out")
+
+    private fun leg(step: String?): Int = when {
+        step == null -> 0
+        step.startsWith("Sending") -> 3
+        step.startsWith("Tracker shelves") -> 2
+        step.startsWith("Reading your sources") || step.startsWith("Checking") -> 1
+        else -> 0
+    }
+
+    /**
+     * A sync you started: a book riding a bar of the four legs (CrossPoint, your sources, your
+     * trackers' shelves, sending out) in the four inks, a dot between legs, the leg on the chip and
+     * the time it's taken under the title.
+     */
     fun sync(context: Context, step: String?, startedAt: Long) {
-        val b = base(context, "Syncing your reading", step ?: "Starting…", "Syncing")
-            .setContentIntent(open(context, 47))
-            .setUsesChronometer(true).setShowWhen(true).setWhen(startedAt)
-            .setProgress(0, 0, true)
-        post(context, SYNC_ID, b)
+        val i = leg(step)
+        val detail = step?.takeIf { it.startsWith("Sending ") && it.endsWith(" to trackers") && it != "Sending to trackers" }
+            ?.removePrefix("Sending ")?.removeSuffix(" to trackers")?.let { "Sending $it out" }
+        post(context, SYNC_ID, Live(
+            title = "Syncing your reading",
+            text = detail ?: LEGS[i],
+            chip = "${i + 1}/4",
+            open = open(context, 47),
+            bar = Bar(
+                segments = INKS.map { 25 to it },
+                value = i * 25 + 12,
+                rider = R.drawable.live_book,
+                points = listOf(25 to YELLOW, 50 to YELLOW, 75 to YELLOW),
+                end = R.drawable.live_star,
+            ),
+            chronoFrom = startedAt,
+        ))
     }
 }
 

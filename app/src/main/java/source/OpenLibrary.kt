@@ -7,6 +7,12 @@ import io.github.prithirajn.readync.util.objects
 import io.github.prithirajn.readync.util.str
 import org.json.JSONObject
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(1[5-9]\\d\\d|20\\d\\d)")
+private val RX_2 = Regex("\\[([^\\]]+)]\\([^)]*\\)")
+private val RX_3 = Regex("\\n{3,}")
+private val RX_4 = Regex("^[A-Z0-9]{10}$")
+
 /**
  * Open Library's public API (no key): the fallback for a book description when
  * crosspoint-sync has none, and for a cover when the server can't find one.
@@ -53,7 +59,7 @@ object OpenLibrary {
         val title = e.str("title") ?: return null
         val author = e.arr("authors")?.objects()?.firstOrNull()?.str("key")?.let { json("$base$it.json")?.str("name") }
         val cover = e.arr("covers")?.optLong(0)?.takeIf { it > 0 }?.let { "https://covers.openlibrary.org/b/id/$it-L.jpg" }
-        val year = e.str("publish_date")?.let { Regex("(1[5-9]\\d\\d|20\\d\\d)").find(it)?.value?.toInt() }
+        val year = e.str("publish_date")?.let { RX_1.find(it)?.value?.toInt() }
         return io.github.prithirajn.readync.trackers.RemoteBook(
             id = isbn, title = title, author = author, coverUrl = cover,
             pages = e.opt("number_of_pages").let { (it as? Number)?.toInt() }, year = year,
@@ -77,8 +83,8 @@ object OpenLibrary {
         var t = raw.replace("\r\n", "\n")
         val cut = Regex("\\n\\s*-{5,}").find(t)
         if (cut != null) t = t.substring(0, cut.range.first)
-        t = Regex("\\[([^\\]]+)]\\([^)]*\\)").replace(t) { it.groupValues[1] }
-        t = Regex("\\n{3,}").replace(t, "\n\n").trim()
+        t = RX_2.replace(t) { it.groupValues[1] }
+        t = RX_3.replace(t, "\n\n").trim()
         return t.takeIf { it.isNotEmpty() }
     }
 
@@ -87,7 +93,7 @@ object OpenLibrary {
      * (its id_amazon field), only when that record is the same book by title (and author).
      */
     fun isbnForAsin(asin: String, title: String?, author: String?): String? {
-        if (!Regex("^[A-Z0-9]{10}$").matches(asin) || title.isNullOrBlank()) return null
+        if (!RX_4.matches(asin) || title.isNullOrBlank()) return null
         val q = "$base/search.json?q=" + Http.enc("id_amazon:$asin") + "&limit=3&fields=isbn,title,author_name"
         val docs = json(q)?.arr("docs")?.objects() ?: return null
         val doc = docs.firstOrNull { d ->

@@ -27,6 +27,18 @@ import androidx.core.content.res.ResourcesCompat
 import io.github.prithirajn.readync.R
 import java.io.File
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)[\\s,:–—-]*(book|vol\\.?|volume|part|#)\\s*#?(\\d+(\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[ivx]+)\\s*$")
+private val RX_2 = Regex("""\|\|[\s\S]*?\|\|""")
+private val RX_3 = Regex("""\[([^\]]+)]\([^)]*\)""")
+private val RX_4 = Regex("""(?m)^\s{0,3}(#{1,6}|>)\s*""")
+private val RX_5 = Regex("""(?m)^\s*[-+*]\s+""")
+private val RX_6 = Regex("""(\*\*|__|~~|`)""")
+private val RX_7 = Regex("""(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\w)""")
+private val RX_8 = Regex("""\n{3,}""")
+private val RX_9 = Regex("\n\\s*\n")
+private val RX_10 = Regex("\\s+")
+
 /**
  * A highlight drawn as a picture to share, in one of three layouts that are Tracker Sync's own:
  *
@@ -184,7 +196,7 @@ object QuoteCard {
      */
     internal fun shortTitle(t: String): String {
         val s = t.substringBefore(": ").substringBefore(" (").substringBefore(" [")
-            .replace(Regex("(?i)[\\s,:–—-]*(book|vol\\.?|volume|part|#)\\s*#?(\\d+(\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[ivx]+)\\s*$"), "")
+            .replace(RX_1, "")
             .trim().trimEnd(',', '-', '–', '—', ':').trim()
         return if (s.length >= 3) s else t
     }
@@ -708,13 +720,13 @@ object QuoteCard {
      * as their words, and ||spoilers|| hidden.
      */
     internal fun cleanReview(md: String): String = md
-        .replace(Regex("""\|\|[\s\S]*?\|\|"""), "(spoiler hidden)")
-        .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1")
-        .replace(Regex("""(?m)^\s{0,3}(#{1,6}|>)\s*"""), "")
-        .replace(Regex("""(?m)^\s*[-+*]\s+"""), "\u2022 ")
-        .replace(Regex("""(\*\*|__|~~|`)"""), "")
-        .replace(Regex("""(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\w)"""), "$1")
-        .replace(Regex("""\n{3,}"""), "\n\n")
+        .replace(RX_2, "(spoiler hidden)")
+        .replace(RX_3, "$1")
+        .replace(RX_4, "")
+        .replace(RX_5, "\u2022 ")
+        .replace(RX_6, "")
+        .replace(RX_7, "$1")
+        .replace(RX_8, "\n\n")
         .trim()
 
     /**
@@ -724,7 +736,7 @@ object QuoteCard {
     internal fun reviewChunks(text: String, paint: TextPaint, width: Int, maxH: Int, spacing: Float): List<String> {
         fun fits(t: String) = layout(t, paint, width, spacing).height <= maxH
         val pieces = ArrayList<String>()
-        for ((pi, para) in text.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotEmpty() }.withIndex()) {
+        for ((pi, para) in text.split(RX_9).map { it.trim() }.filter { it.isNotEmpty() }.withIndex()) {
             val sentences = Regex("""[^.!?…]+[.!?…]+["”’)\]]*\s*|[^.!?…]+$""").findAll(para).map { it.value }.toList().ifEmpty { listOf(para) }
             sentences.forEachIndexed { si, sent -> pieces += (if (pi > 0 && si == 0) "\n\n" else "") + sent }
         }
@@ -1453,7 +1465,7 @@ object QuoteCard {
         val glow = lighten(seed, 0.55f)
         // One ray per word, as long as the word. A short passage (under 24 words) has too few for a
         // shape, so it goes by letter instead, each as long as its place in the alphabet.
-        val byWord = c.text.trim().split(Regex("\\s+")).map { w -> w.count { it.isLetterOrDigit() } }.filter { it > 0 }
+        val byWord = c.text.trim().split(RX_10).map { w -> w.count { it.isLetterOrDigit() } }.filter { it > 0 }
         val words = if (byWord.size >= 24) byWord.take(160)
             else c.text.filter { it.isLetterOrDigit() }.take(120).map { ch -> if (ch.isDigit()) (ch - '0') + 8 else (ch.lowercaseChar() - 'a').coerceIn(0, 25) + 1 }
         // The ring: bigger on a story, smaller on a square.

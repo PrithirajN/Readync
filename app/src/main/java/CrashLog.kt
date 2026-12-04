@@ -6,6 +6,10 @@ import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("[\\x20-\\x7E]{6,}")
+private val RX_2 = Regex("\\(([^)]+)\\)")
+
 /**
  * When the app closes on its own (an uncaught error), what went wrong is written to a file in its
  * own storage before Android closes it. Next time the app opens it offers the report, to share
@@ -65,11 +69,14 @@ object CrashLog {
         for (e in exits) {
             // The reading sim's process (pro) is Godot's: it ends its own process on purpose.
             if (e.processName?.endsWith(":sim") == true) continue
+            val background = e.importance > android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            // Android clearing memory of an app in the background is how Android works, not a fault.
+            if (e.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY && background) continue
             val why = when (e.reason) {
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "a crash in native code"
                 android.app.ApplicationExitInfo.REASON_ANR -> "it stopped responding (ANR)"
                 android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
-                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android said it used too much battery or CPU"
+                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android stopped it for working too hard in the background"
                 android.app.ApplicationExitInfo.REASON_SIGNALED -> "it was killed (signal ${e.status})"
                 android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "it failed to start"
                 // A Java crash is already reported by the handler above; the rest are normal ends.
@@ -87,7 +94,7 @@ object CrashLog {
                 }.orEmpty()
                 // An ANR's trace is text; a native crash's (a tombstone) is mostly binary, so its readable lines only.
                 val readable = if (e.reason == android.app.ApplicationExitInfo.REASON_ANR) trace.take(14_000)
-                    else Regex("[\\x20-\\x7E]{6,}").findAll(trace).map { it.value }.filter { "/" in it || "(" in it || "#" in it }.take(160).joinToString("\n")
+                    else RX_1.findAll(trace).map { it.value }.filter { "/" in it || "(" in it || "#" in it }.take(160).joinToString("\n")
                 val text = buildString {
                     appendLine("Readync closed: $why ($whenText, $where)")
                     appendLine("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
@@ -112,7 +119,7 @@ object CrashLog {
         if (lines.firstOrNull()?.startsWith("Readync closed:") == true) return lines.first().removePrefix("Readync closed: ")
         val error = lines.firstOrNull { it.contains("Exception") || it.contains("Error") }?.trim()?.take(160) ?: "an error"
         val where = lines.firstOrNull { it.trim().startsWith("at io.github.prithirajn") }?.trim()?.removePrefix("at ")
-            ?.let { Regex("\\(([^)]+)\\)").find(it)?.groupValues?.get(1) }
+            ?.let { RX_2.find(it)?.groupValues?.get(1) }
         return error + (where?.let { " ($it)" } ?: "")
     }
 

@@ -24,6 +24,17 @@
             android:targetClass="io.github.prithirajn.readync.MainActivity" />
     </shortcut>
     <shortcut
+        android:shortcutId="check"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_check"
+        android:shortcutLongLabel="@string/shortcut_check_long">
+        <intent
+            android:action="io.github.prithirajn.trackersync.CHECK_BOOK"
+            android:targetPackage="io.github.prithirajn.trackersync"
+            android:targetClass="io.github.prithirajn.readync.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="sync"
         android:enabled="true"
         android:icon="@drawable/shortcut_sync"

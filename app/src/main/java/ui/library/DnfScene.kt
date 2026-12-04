@@ -35,6 +35,13 @@ import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.ui.theme.Lora
 import kotlinx.coroutines.flow.MutableStateFlow
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("fantasy|litrpg|cultivation|myth|fairy|dragon|progression")
+private val RX_2 = Regex("science fiction|sci-fi|scifi|space|dystop|cyberpunk|alien")
+private val RX_3 = Regex("romance|romantic|love|romcom")
+private val RX_4 = Regex("horror|thriller|crime|mystery|suspense|noir|gothic|detective")
+private val RX_5 = Regex("non-fiction|nonfiction|memoir|biography|history|self-help|science|essay|business|philosophy|religio|spiritual")
+
 /**
  * What happens when a book is set aside (Did not finish), as you choose on the DNF sheet: a short
  * scene in the book's genre, the book taken off your bookcases, and whether it counts toward this
@@ -79,11 +86,11 @@ object DnfScenes {
     fun styleFor(s: Snapshot, b: Book): Style {
         val words = (s.facts[b.document]?.genres.orEmpty() + b.titleTags).joinToString(" ").lowercase()
         return when {
-            Regex("fantasy|litrpg|cultivation|myth|fairy|dragon|progression").containsMatchIn(words) -> Style.EMBERS
-            Regex("science fiction|sci-fi|scifi|space|dystop|cyberpunk|alien").containsMatchIn(words) -> Style.STARS
-            Regex("romance|romantic|love|romcom").containsMatchIn(words) -> Style.PETALS
-            Regex("horror|thriller|crime|mystery|suspense|noir|gothic|detective").containsMatchIn(words) -> Style.RAIN
-            Regex("non-fiction|nonfiction|memoir|biography|history|self-help|science|essay|business|philosophy|religio|spiritual").containsMatchIn(words) -> Style.PAGES
+            RX_1.containsMatchIn(words) -> Style.EMBERS
+            RX_2.containsMatchIn(words) -> Style.STARS
+            RX_3.containsMatchIn(words) -> Style.PETALS
+            RX_4.containsMatchIn(words) -> Style.RAIN
+            RX_5.containsMatchIn(words) -> Style.PAGES
             else -> Style.LEAVES
         }
     }

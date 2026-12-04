@@ -1,5 +1,10 @@
 package io.github.prithirajn.readync.util
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("<meta\\s+[^>]*name=[\"']csrf-token[\"']\\s+[^>]*content=[\"']([^\"']+)[\"']")
+private val RX_2 = Regex("<meta\\s+[^>]*content=[\"']([^\"']+)[\"']\\s+[^>]*name=[\"']csrf-token[\"']")
+private val RX_3 = Regex("<input\\s+[^>]*name=[\"']authenticity_token[\"']\\s+[^>]*value=[\"']([^\"']+)[\"']")
+
 object Html {
     private val named = mapOf(
         "amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'",
@@ -37,9 +42,9 @@ object Html {
     /** The Rails CSRF token from a page's meta tag or hidden form field. */
     fun csrf(html: String): String? {
         val patterns = listOf(
-            Regex("<meta\\s+[^>]*name=[\"']csrf-token[\"']\\s+[^>]*content=[\"']([^\"']+)[\"']"),
-            Regex("<meta\\s+[^>]*content=[\"']([^\"']+)[\"']\\s+[^>]*name=[\"']csrf-token[\"']"),
-            Regex("<input\\s+[^>]*name=[\"']authenticity_token[\"']\\s+[^>]*value=[\"']([^\"']+)[\"']"),
+            RX_1,
+            RX_2,
+            RX_3,
         )
         for (p in patterns) {
             p.find(html)?.let { return decode(it.groupValues[1]) }

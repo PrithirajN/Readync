@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,12 +49,20 @@ import io.github.prithirajn.readync.ui.theme.CpShapes
 import io.github.prithirajn.readync.ui.theme.CpType
 import io.github.prithirajn.readync.ui.theme.Lora
 
+// Patterns used inside functions, built once (not on every call).
+private val RX_1 = Regex("(?i)hard")
+private val RX_2 = Regex("(?i)paper")
+
+/** The cheapest price now in a line: "₹299 at Amazon", or that no shop has it in stock. */
+internal fun quoteLine(q: io.github.prithirajn.readync.source.BookPrices.Quote?): String =
+    q?.now?.let { "₹${fmtPrice(it)}" + (q.nowAt?.let { s -> " at $s" } ?: "") } ?: "not in stock online"
+
 /** [rupees], for other parts of the app (the reading room's bookshop). */
 fun rupeesText(v: Double): String = rupees(v)
 
 /** "₹1,299" (Indian grouping, no paise unless there are some). */
 internal fun rupees(v: Double): String {
-    val nf = java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).apply { maximumFractionDigits = if (v % 1.0 == 0.0) 0 else 2 }
+    val nf = java.text.NumberFormat.getNumberInstance(io.github.prithirajn.readync.util.Format.INDIA).apply { maximumFractionDigits = if (v % 1.0 == 0.0) 0 else 2 }
     return "₹" + nf.format(v)
 }
 
@@ -177,7 +186,7 @@ private fun StoreActions(vm: AppViewModel, key: String, w: PriceWatch, store: St
         PillButton(if (pasting) "Cancel" else if (found) "Paste a different page" else "Paste its page", { pasting = !pasting; choosing = false; err = null })
     }
     if (choosing) {
-        for (o in options.sortedWith(compareBy<PriceListing>({ l -> if (l.inStock == false) 1 else 0 }, { l -> if (Regex("(?i)hard").containsMatchIn(l.format ?: "")) 0 else if (Regex("(?i)paper").containsMatchIn(l.format ?: "")) 1 else 2 }, { l -> l.price ?: Double.MAX_VALUE }))) {
+        for (o in options.sortedWith(compareBy<PriceListing>({ l -> if (l.inStock == false) 1 else 0 }, { l -> if (RX_1.containsMatchIn(l.format ?: "")) 0 else if (RX_2.containsMatchIn(l.format ?: "")) 1 else 2 }, { l -> l.price ?: Double.MAX_VALUE }))) {
             val on = o.url == current
             Row(
                 Modifier.fillMaxWidth().padding(start = 40.dp, bottom = 6.dp).clip(CpShapes.control)
@@ -319,7 +328,7 @@ internal fun Sparkline(values: List<Double>, modifier: Modifier) {
 }
 
 /**
- * Deals: add a book from a store link (or a whole Amazon wish list), then every tracked book, the
+ * Deals: add a book from a store link (or a whole list: a shop wishlist or a CSV file), then every tracked book, the
  * ones under your price first, then the biggest drops, each with its best price and where; tap one
  * for its stores, your price and the rest.
  */
@@ -329,15 +338,32 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
     var open by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    val rows = remember(state.priceWatch, state.books) {
-        state.priceWatch.values.mapNotNull { w -> w.book(state)?.let { it to w } }
-            .sortedWith(compareByDescending<Pair<Book, PriceWatch>> { (_, w) -> w.target?.let { t -> (w.best?.price ?: Double.MAX_VALUE) <= t } == true }
-                .thenByDescending { (_, w) -> w.drop ?: -1.0 }.thenByDescending { (_, w) -> w.since })
+    // A long list (a wishlist import brings hundreds): sorted three ways, narrowed to one shop or a few words.
+    var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("drop") }
+    var shopFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var find by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val allRows = remember(state.priceWatch, state.books) { state.priceWatch.values.mapNotNull { w -> w.book(state)?.let { it to w } } }
+    val rows = remember(allRows, sort, shopFilter, find) {
+        val words = find.lowercase().split(' ').filter { it.isNotBlank() }
+        allRows
+            .filter { (b, w) -> shopFilter == null || w.best?.store == shopFilter }
+            .filter { (b, _) -> words.all { wd -> b.displayTitle.lowercase().contains(wd) || (b.author ?: "").lowercase().contains(wd) } }
+            .sortedWith(
+                // Under the price you set always first.
+                compareByDescending<Pair<Book, PriceWatch>> { (_, w) -> w.target?.let { t -> (w.best?.price ?: Double.MAX_VALUE) <= t } == true }.then(
+                    when (sort) {
+                        "price" -> compareBy { (_, w) -> w.best?.price ?: Double.MAX_VALUE }
+                        "new" -> compareByDescending { (_, w) -> w.since }
+                        else -> compareByDescending<Pair<Book, PriceWatch>> { (_, w) -> w.drop ?: -1.0 }.thenByDescending { (_, w) -> w.since }
+                    },
+                ),
+            )
     }
+    val shopsInRows = remember(allRows) { allRows.mapNotNull { it.second.best?.store }.distinct().mapNotNull { id -> BookPrices.shop(id)?.let { id to it.name } } }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton("+ Add from a link", { adding = true }, Modifier.weight(1f))
-            BigButton("Amazon wish list", { importing = true }, Modifier.weight(1f), filled = false)
+            BigButton("Import a list", { importing = true }, Modifier.weight(1f), filled = false)
         }
         // Shop pages shared to the app: read in the background, said here while they are and when done.
         val running by io.github.prithirajn.readync.sync.ShareJobs.running.collectAsState()
@@ -356,13 +382,30 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
             Text(r.message, style = CpType.small, color = if (r.ok) c.good else c.errorText)
         }
         VSpace(14)
-        if (rows.isEmpty()) {
+        // A friend's shelves: gift ideas with prices (birthdays, Diwali) and how your reading matches.
+        FriendsCard(vm, state)
+        VSpace(14)
+        if (allRows.isEmpty()) {
             CpCard {
                 Column(Modifier.padding(18.dp)) {
                     Text("No prices tracked yet", style = CpType.bodyStrong, color = c.text)
-                    Quiet("Share or paste a book's page from any bookshop (Amazon.in, Flipkart, Bookswagon, Atlantic Books, Crossword…), import an Amazon wish list, or use Track its price in a book's ⋯ menu. Each is looked for at Amazon.in, Bookswagon and Atlantic Books too, checked twice a day, and you get a notification when one drops.")
+                    Quiet("Share or paste a book's page from any bookshop (Amazon.in, Flipkart, Bookswagon, Atlantic Books, Crossword…), import a wish list (Amazon, Bookswagon, Atlantic Books) or a CSV file, or use Track its price in a book's ⋯ menu. Each is looked for at Amazon.in, Bookswagon and Atlantic Books too, checked twice a day, and you get a notification when one drops.")
                 }
             }
+        }
+        if (allRows.size > 8) {
+            CpTextField(find, { find = it }, "Find a tracked book", placeholder = "Title or author")
+            VSpace(10)
+            Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, label) in listOf("drop" to "Biggest drop", "price" to "Lowest price", "new" to "Newest")) {
+                    DealChip(label, sort == id) { sort = id }
+                }
+                HSpace(6)
+                DealChip("Any shop", shopFilter == null) { shopFilter = null }
+                for ((id, name) in shopsInRows) DealChip(name, shopFilter == id) { shopFilter = if (shopFilter == id) null else id }
+            }
+            VSpace(8)
+            if (rows.isEmpty()) Quiet("None match.", color = c.faint)
         }
         for ((idx, pair) in rows.withIndex()) {
             val (book, w) = pair
@@ -387,7 +430,8 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
                         HSpace(6)
                         Text("looking at the other shops…", style = CpType.small, color = c.accentText)
                     }
-                    else if (w.document !in state.books) Text("Not in your library", style = CpType.small, color = c.faint)
+                    // Said only when it's true (most tracked books aren't yours yet: 200 rows of "Not in your library" after a wishlist import).
+                    else if (w.document in state.books) Text("In your library", style = CpType.small, color = c.faint)
                 }
                 HSpace(8)
                 // The price hangs like a tag on a string, and comes in swinging.
@@ -402,7 +446,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
     }
     open?.let { k -> DealSheet(vm, state, k) { open = null } }
     if (adding) AddDealSheet(vm) { adding = false }
-    if (importing) WishListSheet(vm) { importing = false }
+    if (importing) ImportListSheet(vm) { importing = false }
 }
 
 /** A book from a store page: paste the link, optionally your price, and it's tracked at all three. */
@@ -433,7 +477,7 @@ private fun AddDealSheet(vm: AppViewModel, onClose: () -> Unit) {
 
 /** An Amazon.in wish list's books, all tracked at once. */
 @Composable
-private fun WishListSheet(vm: AppViewModel, onClose: () -> Unit) {
+internal fun WishListSheet(vm: AppViewModel, onClose: () -> Unit) {
     val c = Cp.colors
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -451,4 +495,16 @@ private fun WishListSheet(vm: AppViewModel, onClose: () -> Unit) {
             vm.importWishList(url) { m, ok -> busy = false; if (ok) { vm.notify(m); onClose() } else said = m to ok }
         }, enabled = url.isNotBlank() && BookPrices.shopOf(url) == "amazon")
     }
+}
+
+/** One of Deals' sort or shop chips. */
+@Composable
+private fun DealChip(label: String, on: Boolean, onClick: () -> Unit) {
+    val c = Cp.colors
+    Text(
+        label, style = CpType.label, color = if (on) c.onAccent else c.textMid, maxLines = 1,
+        modifier = Modifier.clip(CpShapes.pill).background(if (on) c.accent else c.divider)
+            .bouncyClickable(CpShapes.pill, pressedScale = 0.94f, onClickLabel = label, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    )
 }

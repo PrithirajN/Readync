@@ -49,7 +49,7 @@ object SffFeed {
         Topic("serials", "Serials & manga", setOf("Serial & Manga Pulse"), setOf("manga", "web serial"), setOf("SERIALS_MANGA")),
     )
 
-    private val SCREEN_TITLE = Regex(
+    internal val SCREEN_TITLE = Regex(
         "(?i)\\b(trailer|teaser|season \\d+|episode|showrunner|casting|cast as|box office|netflix|hbo|max original|prime video|" +
             "apple tv|disney\\+|peacock|paramount\\+|starz|film|movie|tv series|tv show|miniseries|limited series|premiere|renewed|cancell?ed|" +
             "director|anime adaptation|live-action|on screen|streaming)\\b"

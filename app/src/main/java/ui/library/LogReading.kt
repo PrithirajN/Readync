@@ -65,8 +65,8 @@ internal fun LogReadingSheet(
     // The number you tapped wins over where the log is; the page only carries over for that same one.
     var number by remember { mutableStateOf(prefillNumber ?: l?.let { ComicIssues.label(it.at) } ?: "") }
     val samePlace = l != null && (prefillNumber == null || prefillNumber.toDoubleOrNull() == l.at)
-    var finished by remember { mutableStateOf(if (samePlace) l!!.finished else true) }
-    var page by remember { mutableStateOf(if (samePlace) l!!.page.takeIf { it > 0 }?.toString() ?: "" else "") }
+    var finished by remember { mutableStateOf(if (samePlace) l.finished else true) }
+    var page by remember { mutableStateOf(if (samePlace) l.page.takeIf { it > 0 }?.toString() ?: "" else "") }
     var fromStart by remember { mutableStateOf(l?.fromStart ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
     val titleFixed = l != null || prefillTitle != null
@@ -214,7 +214,7 @@ internal fun LogReadingSheet(
                 if (earlier.size > 1 && (first?.first != null || first?.second != null)) {
                     VSpace(10)
                     PillButton("Use ${lab(earlier.first())}'s days for the rest", {
-                        for (e in earlier.drop(1)) if (days[e] == null) days[e] = first!!
+                        for (e in earlier.drop(1)) if (days[e] == null) days[e] = first
                     })
                 }
             }
