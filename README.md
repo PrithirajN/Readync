@@ -48,7 +48,7 @@ Highlights and notes from your e-reader, a photo of a paper page or a screenshot
 <td width="33%" valign="top">
 
 ### ✨ Enjoy your reading
-Stats that tell you something, an animated **Wrapped** you can save as a video or GIFs, release alerts for your series, and a 3D reading room.
+Stats that tell you something, an animated **Wrapped** you can save as a video or GIFs, release alerts for your series, and your audiobook kept in step with the book, to the sentence.
 
 </td>
 </tr>
@@ -78,7 +78,7 @@ Everything runs on your phone: Readync talks to each service directly with your 
 ## At a glance
 
 <p align="center">
-  <img src="assets/features.png" alt="Six things Readync does: one sync to every tracker; highlights everywhere; your reading in numbers; an animated Wrapped; release alerts for your series; a 3D reading room" width="100%">
+  <img src="assets/features.png" alt="Six things Readync does: one sync to every tracker; highlights everywhere; your reading in numbers; an animated Wrapped; release alerts for your series; ebook and audiobook in step, to the sentence" width="100%">
 </p>
 
 It's printed like a risograph zine: bold spot inks on grained paper (dark plum by night, warm white by day), set in Bodoni Moda and Literata. Each tab has its own ink. One small colour comes from the cover of the book you're reading: its ribbon, progress bar and spine. Titles slide into register, highlights sweep across, buttons stamp under your finger, and every motion rests when the phone's animations are off.
@@ -91,7 +91,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 <p align="center"><sub>Screens from the built-in sample library of public-domain classics.</sub></p>
 
 ### Try it first
-- **A short welcome** on first open says what Readync does, in three pages.
+- **A short welcome** on first open says what Readync does, in three pages (Things you can do shows it again any time).
 - **Look around with a sample library** before connecting anything: twenty public-domain classics with covers, reading days, highlights, a series and a year to unwrap. Every tab works on it, nothing is saved and nothing is sent, and Leave takes you back.
 - **Getting started**: a card on Library walks you through connecting where you read, linking a tracker, the first sync and this year's goal, then gets out of the way.
 - **Did you know?** One tip a day on Library, with Try it to go straight there and All of them for the full list of things you can do. Close it for today or turn tips off.
@@ -133,7 +133,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Paper books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours.
 - **Web novels and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad…) with new-chapter alerts.
 - **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, BookFusion, BookOrbit, Kavita, Komga, Readest, Readwise Reader, Spotify and Micro.blog.
-- **More trackers**: Literal, BookWyrm (any instance), Open Library's Reading Log and Google Books' shelves (with your Google Play Books highlights brought in), and MyAnimeList for manga.
+- **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList for manga. Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
 
 <details>
 <summary>More on sources</summary>
@@ -141,7 +141,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - KOReader highlights and bookmarks can be put on a CrossPoint device (highlights **on their exact words**), and CrossPoint highlights and bookmarks go back to KOReader: over Wi-Fi with no plugin (KOReader takes them in when you next open the book, KOReader 2025.04 or later), or through HighlightSync / AnnotationSync. A book known only by KOReader's ID can be named from its highlights' own words.
 - **Bookmarks**: your CrossPoint bookmarks on each book, with their page from the book's EPUB; turn one into a highlight by tapping its first and last word, the whole page, a photo of the screen, or typed words. Handy on readers without touch. Add a book's EPUB yourself, or copy it from KOReader.
 - Web novels are linked from the link inside your EPUB (FanFicFare, WebToEpub) or found by title. The book page shows your chapter and how many are out past your copy.
-- Audiobooks keep pace with the ebook **chapter by chapter**: the audiobook's chapters are matched to the book's by their titles (from the server's ebook or a copy kept on the phone; the audio is never downloaded), so intros and credits don't throw the place off. **Match chapters** sets them by hand, **Resume in Spotify** starts from your place, and **Not the right spot?** fixes the match. A service also linked on your crosspoint-sync server is never sent the same thing twice.
+- Audiobooks keep pace with the ebook **chapter by chapter**: the audiobook's chapters are matched to the book's by their titles (from the server's ebook or a copy kept on the phone), so intros and credits don't throw the place off. On Audiobookshelf the place is then made **exact to the sentence**: a minute and a half of the audio around it is fetched and the narrator's pauses (breaths between sentences, longer waits at paragraph ends and breaks) are lined up with where the book's sentences and paragraphs end. When the pauses aren't sure and you have Gemma 4 as the on-device AI, a few seconds are played to it and the words it hears are found in the book. All on the phone; nothing is kept, and each place found makes the next one more exact. **Match chapters** sets them by hand, **Resume in Spotify** starts from your place, and **Not the right spot?** fixes the match. A service also linked on your crosspoint-sync server is never sent the same thing twice.
 </details>
 
 ### 🎁 Made from your reading
@@ -208,15 +208,6 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Discover › News**: SFF news set like a magazine, with a Screen view for films and series, and a clean reader.
 - **Price tracker**: share a bookshop's page to Readync (or paste it, or import a whole list: an Amazon wish list, your Bookswagon or Atlantic Books wishlist, or a CSV file, a Goodreads or StoryGraph export included) and it's tracked in the background, with a notification saying the price now (a pasted page closes as soon as it's read; the other shops are looked up while you carry on, shown on Deals); you're told when a price is under yours, or 10% under the lowest seen. Checked twice a day.
 
-### 🏛️ The reading room
-- **Walk into your library in 3D** (the library icon at the top of Library): an octagonal room of walnut bookcases lit by the hour outside its window, your books on the shelves at their real thickness with their spines painted from their covers, what you're reading open on the table at your page. Runs on the phone, offline.
-
-<details>
-<summary>Everything in the reading room</summary>
-
-- **The reading room**: walk into your library in 3D (the library icon at the top of Library). An octagonal room of walnut bookcases lit by the hour outside its window (sun shafts and dust by day, lamps, moon and stars at night), your books on the shelves by section, with the room's own old leather sets filling the rest (Want to read, Read in each year, Manga & comics, Set aside lying flat), each at its real thickness from its page count, its spine painted from its cover, your stars stamped at its foot and a sticky flag for each highlight. What you're reading lies open on the table at your page, with a ribbon. Drag to look, walk with the joystick that appears under your left thumb (or tap the floor to go there), tap a book to take it down, turn it in your hand and open it to a riso-printed bookplate (your dates, stars and a passage you marked); Photograph a shelf and your own copies' real spines go on its shelves (Readync finds each spine and which book it is, on the phone; you check them), or one book's spine from Edit book. Find walks you to any book, Tour shows you round, and Book page opens it in Readync. Sit in the armchair for the reading nook (a timer, the pages you read logged like any session, rain, fire or your own music); read a book's text at the desk when the phone has a copy, and save your place; the commonplace book on the lectern holds every passage you've marked (by book or year, to share); today's passage hangs framed by the door; the next-up table shows what to read next (your Want to read, new releases, price drops); this year's shelf counts towards your goal, and a candle burns on the windowsill for each day of your streak; a book you've photographed shows where it stands at home, and you can mark a book lent (it wears a tag). Through the door: the archive (your finished years, a bay for each month with a plaque), the bookshop (your wishlist, deals, new & coming) and, up the ladder, the manga loft (each series together, a pale space for each volume you haven't got). Photo mode saves a shot of the room. The furniture (armchair, table, lamp, lectern, globes, gramophone, ladder) is modelled in Blender with baked shading. Things answer when you touch them: the lamp and chandelier switch, the window changes the light, cupboard doors open (what you've set aside is kept inside), globes spin, plants rustle, the clock tells the time, the gramophone by the armchair plays rain, a fire or your own music, and you can climb the ladder to the top shelves and slide it along the rail. Runs on the phone, offline.
-</details>
-
 ### 🪄 Everyday touches
 - **Reading log** under Sync › Your data: every book as an Excel or CSV file.
 - **Import your history** from Goodreads, StoryGraph, Hardcover, Seekquel or KOReader.
@@ -239,6 +230,12 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **SFF news**: For you, Latest, Screen, Genres and Saved; articles in Lora with a drop cap and an AI menu to sum up or check for spoilers.
 - **Import** keeps what's already in Readync, sends nothing to your trackers, and brings day-by-day reading where the source has it.
 </details>
+
+## Coming next
+
+Being built, not ready yet:
+
+- **The reading room**: your library as a room you can walk into, in 3D on the phone: your books on its shelves at their real thickness, what you're reading open on the table at your page, an armchair to read in.
 
 ## Install
 
@@ -280,7 +277,6 @@ Either way, you stay signed in to all your trackers.
 | Literal | both ways | both ways (moments) | ✅ (half stars) | — |
 | BookWyrm | both ways | both ways (quotes) | ✅ | ✅ |
 | Open Library | — (it has none) | your private note | stars | ✅ (Stopped Reading for books you didn't finish) |
-| Google Books | both ways (your Play Books place, as a page) | yours from Play Books come here, with their page | — (not in Google's API) | — |
 
 ### Where your reading comes from
 
@@ -299,7 +295,8 @@ Either way, you stay signed in to all your trackers.
 
 | Service | Your place | Highlights | Other |
 | --- | :---: | :---: | --- |
-| Audiobookshelf | both ways | — | Ebook and audiobook kept in line |
+| Google Play Books | both ways (as a page) | yours come here, with their page | Your Google Books shelves kept both ways |
+| Audiobookshelf | both ways | — | Ebook and audiobook kept in line, exact to the sentence |
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
 | BookFusion | both ways | — | Opens at your exact place |
 | BookOrbit | both ways | ✅ | Highlights at their exact spot; sign in with an API key (3.8+) |
@@ -310,7 +307,7 @@ Either way, you stay signed in to all your trackers.
 | Spotify audiobooks | read only | — | Listening ahead moves the book; Resume in Spotify |
 | Micro.blog | ✅ | ✅ | Currently reading and Finished reading shelves |
 
-**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Books and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Trackers. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest and Google Books bring those books' highlights and notes too.
+**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Books and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Sources. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest and Google Books bring those books' highlights and notes too.
 
 ### Highlight exports
 
