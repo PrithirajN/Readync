@@ -183,8 +183,8 @@ internal fun BookmarkSheet(vm: AppViewModel, state: Snapshot, book: Book, b: Cro
     var photo by remember { mutableStateOf<Pair<File, Uri>?>(null) }
     var pending by remember { mutableStateOf<Uri?>(null) }
     val done = "${book.document}|${b.id}" in state.bookmarkDone
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val p = photo ?: return@rememberLauncherForActivityResult
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
+        val p = photo ?: return@rememberPhotoTaker
         if (ok) pending = p.second else p.first.delete()
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

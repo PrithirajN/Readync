@@ -1596,6 +1596,8 @@ data class PriceWatch(
     val cover: String? = null,
     /** Each store's listings of it found when it was looked for (editions to choose between). */
     val choices: Map<String, List<PriceListing>> = emptyMap(),
+    /** The lowest price anywhere once every shop was first read (see [start]), kept once settled. */
+    val base: Double? = null,
 ) {
     /** The book to look for: from the library when it's there, else as the tracker knows it. */
     fun book(s: Snapshot): Book? = s.books[document]
@@ -1613,10 +1615,16 @@ data class PriceWatch(
     val best: PricePoint? get() = latest.filter { it.price != null && it.inStock }.minByOrNull { it.price!! }
     /** The lowest in-stock price ever seen. */
     val lowest: Double? get() = history.filter { it.inStock }.mapNotNull { it.price }.minOrNull()
-    /** The first best price seen, to say how far it's come down. */
-    val first: Double? get() = history.filter { it.inStock && it.price != null }.groupBy { it.at }.minByOrNull { it.key }?.value?.minOf { it.price!! }
-    /** How far the best price now is under the first one seen (0.25 = 25% less); null without both. */
-    val drop: Double? get() { val f = first ?: return null; val b = best?.price ?: return null; return if (f > 0) (f - b) / f else null }
+    /**
+     * The price it started at: the lowest at any shop once all of them were first read (the page you
+     * shared is read first and the other shops a moment later, so the first few hours count, not only
+     * the first shop's price). Drops are measured from it.
+     */
+    val start: Double? get() = base ?: startFrom(history)
+    /** The first best price seen (now [start]). */
+    val first: Double? get() = start
+    /** How far the best price now is under [start] (0.25 = 25% less); null unless it's below it. */
+    val drop: Double? get() { val f = start ?: return null; val b = best?.price ?: return null; return if (f > 0 && b < f) (f - b) / f else null }
 
     fun toJson(): org.json.JSONObject = org.json.JSONObject().put("d", document).put("target", target ?: org.json.JSONObject.NULL)
         .put("links", org.json.JSONObject(links)).put("history", org.json.JSONArray().also { a -> history.forEach { a.put(it.toJson()) } })
@@ -1625,6 +1633,7 @@ data class PriceWatch(
         .put("title", title ?: org.json.JSONObject.NULL).put("author", author ?: org.json.JSONObject.NULL)
         .put("isbn", isbn ?: org.json.JSONObject.NULL).put("cover", cover ?: org.json.JSONObject.NULL)
         .put("choices", org.json.JSONObject().also { o -> choices.forEach { (k, v) -> o.put(k, org.json.JSONArray().also { a -> v.forEach { a.put(it.toJson()) } }) } })
+        .put("base", base ?: org.json.JSONObject.NULL)
 
     companion object {
         fun from(o: org.json.JSONObject): PriceWatch {
@@ -1641,7 +1650,24 @@ data class PriceWatch(
                         c.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(PriceListing::from) } } ?: emptyList()
                     }
                 } ?: emptyMap(),
+                base = if (o.isNull("base")) null else o.optDouble("base").takeIf { !it.isNaN() && it > 0 },
             )
+        }
+
+        /** How long after the first price the other shops' first prices still count towards [start]. */
+        const val START_WINDOW = 6 * 3600L
+
+        /** The lowest in-stock price in the first [START_WINDOW] of [history]. */
+        fun startFrom(history: List<PricePoint>): Double? {
+            val pts = history.filter { it.inStock && it.price != null }
+            val t0 = pts.minOfOrNull { it.at } ?: return null
+            return pts.filter { it.at <= t0 + START_WINDOW }.minOf { it.price!! }
+        }
+
+        /** [startFrom], once its window is over at [now] (so it's kept), else null. */
+        fun settledStart(history: List<PricePoint>, now: Long): Double? {
+            val t0 = history.filter { it.inStock && it.price != null }.minOfOrNull { it.at } ?: return null
+            return if (now >= t0 + START_WINDOW) startFrom(history) else null
         }
     }
 }

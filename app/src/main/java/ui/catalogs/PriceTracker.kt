@@ -96,7 +96,7 @@ fun DealSheet(vm: AppViewModel, state: Snapshot, key: String, onClose: () -> Uni
                 best?.let { b -> Text(listOfNotNull(BookPrices.shop(b.store)?.name, b.format).joinToString(" · "), style = CpType.small, color = c.quiet) }
                 val bits = listOfNotNull(
                     lowest?.let { "lowest seen ${rupees(it)}" },
-                    w.drop?.takeIf { it >= 0.01 }?.let { "↓ ${Math.round(it * 100)}% since you started" },
+                    w.drop?.takeIf { it >= 0.01 }?.let { "↓ ${Math.round(it * 100)}% under ${w.start?.let { s -> rupees(s) } ?: "the start"}, the lowest when you started" },
                 )
                 if (bits.isNotEmpty()) Text(bits.joinToString(" · "), style = CpType.small, color = if ((w.drop ?: 0.0) >= 0.05) c.good else c.quiet)
             }
@@ -338,6 +338,15 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
     var open by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var alerts by remember { mutableStateOf(false) }
+    // A price notice tapped: its book (or Alerts) opened here.
+    val asked by DealsGo.open.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        val k = asked ?: return@LaunchedEffect
+        DealsGo.open.value = null
+        if (k == io.github.prithirajn.readync.sync.Notices.ALERTS_DOC) alerts = true
+        else if (k in state.priceWatch) open = k else alerts = true
+    }
     // A long list (a wishlist import brings hundreds): sorted three ways, narrowed to one shop or a few words.
     var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("drop") }
     var shopFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -380,6 +389,18 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
         } else lastPrice?.let { r ->
             VSpace(10)
             Text(r.message, style = CpType.small, color = if (r.ok) c.good else c.errorText)
+        }
+        // Every price alert, notified or not, to look back on.
+        val alertCount = remember(state.extras[io.github.prithirajn.readync.source.PriceAlerts.KEY]) { io.github.prithirajn.readync.source.PriceAlerts.list(state).size }
+        if (alertCount > 0) {
+            VSpace(14)
+            val fresh = remember(state.extras) { io.github.prithirajn.readync.source.PriceAlerts.unseen(state) }
+            CpCard {
+                NavRow(
+                    io.github.prithirajn.readync.R.drawable.lucide_bell, "Price alerts",
+                    if (fresh > 0) "$fresh new · $alertCount in all" else "$alertCount drops and restocks to look back on",
+                ) { alerts = true }
+            }
         }
         VSpace(14)
         // A friend's shelves: gift ideas with prices (birthdays, Diwali) and how your reading matches.
@@ -445,8 +466,85 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
         }
     }
     open?.let { k -> DealSheet(vm, state, k) { open = null } }
+    if (alerts) AlertsSheet(vm, state, onOpen = { k -> alerts = false; open = k }) { alerts = false }
     if (adding) AddDealSheet(vm) { adding = false }
     if (importing) ImportListSheet(vm) { importing = false }
+}
+
+/** Deals › Alerts: every price alert, newest first, by day; tap one to open its book's prices. */
+@Composable
+private fun AlertsSheet(vm: AppViewModel, state: Snapshot, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    val c = Cp.colors
+    val all = remember(state.extras[io.github.prithirajn.readync.source.PriceAlerts.KEY]) { io.github.prithirajn.readync.source.PriceAlerts.list(state) }
+    val seen = remember { io.github.prithirajn.readync.source.PriceAlerts.seenAt(state) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { io.github.prithirajn.readync.source.PriceAlerts.markSeen(vm.store) }
+    var kind by remember { mutableStateOf<String?>(null) }
+    val shown = all.filter { a -> kind == null || (if (kind == "drop") a.kind == "drop" || a.kind == "target" else a.kind == "back" || a.kind == "new") }
+    val zone = java.time.ZoneId.systemDefault()
+    val today = java.time.LocalDate.now(zone)
+    PlainSheet("Price alerts", onClose) {
+        Quiet("Every drop and restock found, whether or not it was notified. Kept for four months.")
+        VSpace(12)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DealChip("All", kind == null) { kind = null }
+            DealChip("Price drops", kind == "drop") { kind = if (kind == "drop") null else "drop" }
+            DealChip("Back in stock", kind == "stock") { kind = if (kind == "stock") null else "stock" }
+        }
+        VSpace(8)
+        if (shown.isEmpty()) Quiet("None yet.", color = c.faint)
+        var lastDay: java.time.LocalDate? = null
+        for (a in shown) {
+            val day = java.time.Instant.ofEpochSecond(a.at).atZone(zone).toLocalDate()
+            if (day != lastDay) {
+                lastDay = day
+                VSpace(12)
+                Text(
+                    when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> java.time.format.DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "d MMM yyyy").format(day) },
+                    style = CpType.label, color = c.quiet,
+                )
+            }
+            val w = state.priceWatch[a.watch]
+            val book = w?.book(state)
+            val shop = BookPrices.shop(a.store)?.name ?: a.store
+            val what = when (a.kind) {
+                "target" -> "Under your price at $shop"
+                "back" -> "Back in stock at $shop"
+                "new" -> "Now at $shop"
+                else -> "Dropped at $shop"
+            }
+            // Its price now, beside what it was then, so an old alert says whether it's still worth it.
+            val now = w?.best?.price
+            Row(
+                Modifier.fillMaxWidth().clip(CpShapes.control)
+                    .bouncyClickable(CpShapes.control, pressedScale = 0.99f, onClickLabel = "Open ${a.title}", enabled = w != null) { onOpen(a.watch) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.liftable()) { BookCover(book?.coverUrl ?: w?.cover, a.title, 36.dp, 54.dp) }
+                HSpace(12)
+                Column(Modifier.weight(1f)) {
+                    Text(a.title, style = CpType.bodyStrong, color = if (w != null) c.text else c.faint, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(what, a.format).joinToString(" · ") + if (w == null) " · no longer tracked" else "",
+                        style = CpType.small, color = if (a.kind == "target") c.good else c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (now != null && a.price != null && Math.round(now) != Math.round(a.price)) Text(
+                        "${rupees(now)} now" + if (now < a.price) " · lower still" else "",
+                        style = CpType.small, color = if (now < a.price) c.good else c.faint,
+                    )
+                }
+                HSpace(8)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(a.price?.let { rupees(it) } ?: "–", style = CpType.bodyStrong, color = c.text)
+                    a.mrp?.takeIf { m -> a.price != null && m > a.price }?.let { m ->
+                        Text(rupees(m), style = CpType.small, color = c.faint, textDecoration = TextDecoration.LineThrough)
+                    }
+                }
+                if (a.at > seen) { HSpace(6); Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent)) }
+            }
+            RowDivider()
+        }
+    }
 }
 
 /** A book from a store page: paste the link, optionally your price, and it's tracked at all three. */

@@ -242,6 +242,7 @@ object LocalModel {
                 val config = if (tuned) ConversationConfig(samplerConfig = sampler, thinkingConfig = ThinkingConfig(enableThinking = false), maxOutputToken = MAX_ANSWER)
                     else ConversationConfig(samplerConfig = sampler)
                 val eng = live()
+                noteUse(context)
                 try {
                     eng.createConversation(config).use { conversation -> conversation.sendMessage(text).toString() }.also { if (tuned) thinkingOff = true }
                 } catch (e: Exception) {
@@ -256,6 +257,7 @@ object LocalModel {
             override fun look(imagePath: String, prompt: String): String? = synchronized(lock) {
                 // Loaded first: after being let go when idle, whether it sees pictures is only known once it's back.
                 val eng = live()
+                noteUse(context)
                 if (!seesImages) return@synchronized null
                 val config = ConversationConfig(
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.1),
@@ -361,7 +363,25 @@ object LocalModel {
      */
     fun warm(context: Context) {
         if (file(context) == null || phoneRamGb(context) < 12) return
+        // Only for someone using it lately (5 Dec): loaded on every open, it took about 4 GB for a
+        // minute and a half and was let go unused most times. Otherwise it loads on first use.
+        val used = context.getSharedPreferences(PREFS, 0).getLong("usedAt", 0L)
+        if (System.currentTimeMillis() - used > RECENT_MS) return
         Thread({ runCatching { get(context) } }, "model-warm").apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    private const val PREFS = "ai"
+    private const val RECENT_MS = 24 * 3600_000L
+
+    /** Whether the app is on screen: only an answer asked for then counts as you using it (not a background sync's). */
+    @Volatile var onScreen = false
+
+    /** Notes that you used the model just now (for [warm]); written at most every ten minutes. */
+    private fun noteUse(context: Context) {
+        if (!onScreen) return
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("usedAt", 0L) > 10 * 60_000L) prefs.edit().putLong("usedAt", now).apply()
     }
 
     /** Frees the model's memory (the app gone to the background on a phone that needs it back). */

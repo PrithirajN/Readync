@@ -171,14 +171,8 @@ private fun Stamps(streak: Int, readToday: Boolean) {
     // This week, Monday to Sunday: a stamp on each day of the run so far, today's ring blinking slowly until you read.
     val todayIdx = java.time.LocalDate.now().dayOfWeek.value - 1
     val blink = if (!readToday && LocalTabVisible.current && LocalAnimationsOn.current) {
-        androidx.compose.animation.core.rememberInfiniteTransition(label = "today").animateFloat(
-            0.12f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "blink",
-        )
+        // Stepped, not smooth: a smooth blink kept the phone drawing 60–120 frames a second.
+        rememberSlowBlink(0.12f, 1f, periodMs = 3000)
     } else null
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in 0 until 7) {

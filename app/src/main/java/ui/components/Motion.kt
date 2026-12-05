@@ -369,3 +369,27 @@ fun SyncRibbon(size: Dp, tint: Color, moving: Boolean, modifier: Modifier = Modi
         drawPath(down, tint.copy(alpha = if (moving) 0.75f + 0.25f * (1f - kotlin.math.abs(shift)) else 1f), style = a)
     }
 }
+
+/**
+ * A slow blink between [from] and [to] (there and back every [periodMs]) that wakes the screen
+ * only [fps] times a second (5 Dec). A smooth infinite animation draws a new frame at every
+ * refresh, 60 to 120 a second, for as long as it's on screen; a slow fade looks the same at 15
+ * steps a second. Read the value in a graphicsLayer so only that layer changes.
+ */
+@Composable
+fun rememberSlowBlink(from: Float, to: Float, periodMs: Int, fps: Int = 15): androidx.compose.runtime.State<Float> {
+    val v = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(to) }
+    androidx.compose.runtime.LaunchedEffect(from, to, periodMs, fps) {
+        val start = System.nanoTime()
+        val step = (1000L / fps.coerceIn(1, 60))
+        val ease = androidx.compose.animation.core.FastOutSlowInEasing
+        while (true) {
+            val t = ((System.nanoTime() - start) / 1_000_000L % periodMs).toFloat() / periodMs
+            // There and back: 0→1 over the first half, 1→0 over the second.
+            val half = if (t < 0.5f) t * 2f else (1f - t) * 2f
+            v.floatValue = from + (to - from) * ease.transform(half)
+            kotlinx.coroutines.delay(step)
+        }
+    }
+    return v
+}

@@ -249,38 +249,65 @@ object Notices {
         val nm = NotificationManagerCompat.from(context)
         // On sale at a shop again (sold out there last time) or for the first time (not listed there last time).
         val back = io.github.prithirajn.readync.source.BookPrices.newRestocks(store)
-        if (back.isNotEmpty()) channel(context, PRICES, "Price drops")
-        for ((book, p, firstTime) in back.take(5)) {
+        val drops = io.github.prithirajn.readync.source.BookPrices.newDrops(store)
+        // Every one kept, notified or not, for Deals › Alerts to look back on.
+        io.github.prithirajn.readync.source.PriceAlerts.add(store,
+            back.map { r -> io.github.prithirajn.readync.source.PriceAlerts.Alert(r.watch, r.book.displayTitle, if (r.firstTime) "new" else "back", r.at.store, r.at.price, r.at.mrp, r.at.format, r.at.at) } +
+                drops.map { (book, p, doc) ->
+                    val w = store.snapshot.priceWatch[doc]
+                    io.github.prithirajn.readync.source.PriceAlerts.Alert(doc, book.displayTitle, if (w?.target?.let { t -> (p.price ?: Double.MAX_VALUE) <= t } == true) "target" else "drop", p.store, p.price, p.mrp, p.format, p.at)
+                })
+        if (back.isNotEmpty() || drops.isNotEmpty()) channel(context, PRICES, "Price drops")
+        // Each notice opens its own book on Deals: a request code of its own, or Android hands every
+        // notice the last one's intent (they differ only in the book, which it doesn't compare).
+        for ((book, p, firstTime, doc) in back.take(5)) {
             val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
+            val id = 900 + ((book.document + p.store).hashCode() and 0xFFFF)
             nm.notify(
-                900 + ((book.document + p.store).hashCode() and 0xFFFF),
+                id,
                 NotificationCompat.Builder(context, PRICES)
                     .setSmallIcon(R.drawable.lucide_bell)
                     .setContentTitle((if (firstTime) "Now at $shop: " else "Back in stock at $shop: ") + book.displayTitle)
-                    .setContentText(listOfNotNull(io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0), p.format).joinToString(" · "))
-                    .setContentIntent(if (book.document in store.snapshot.books) openApp(context, MainActivity.ACTION_OPEN_BOOK, book.document, 72) else openApp(context, MainActivity.ACTION_DEALS, code = 73))
+                    .setContentText(listOfNotNull(
+                        io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0), p.format,
+                        // Under the price it started at (otherwise it's back after being sold out everywhere).
+                        store.snapshot.priceWatch[doc]?.start?.takeIf { b -> (p.price ?: b) < b }?.let { b -> "under the ${io.github.prithirajn.readync.util.Format.wholeRupees(b)} it started at" },
+                    ).joinToString(" · "))
+                    .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, doc, 100_000 + id))
                     .setAutoCancel(true)
                     .build(),
             )
         }
-        val drops = io.github.prithirajn.readync.source.BookPrices.newDrops(store)
-        if (drops.isEmpty()) return
-        channel(context, PRICES, "Price drops")
-        for ((book, p) in drops.take(3)) {
+        for ((book, p, doc) in drops.take(3)) {
             val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
             val price = io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0)
+            val id = 700 + (book.document.hashCode() and 0xFFFF)
             nm.notify(
-                700 + (book.document.hashCode() and 0xFFFF),
+                id,
                 NotificationCompat.Builder(context, PRICES)
                     .setSmallIcon(R.drawable.lucide_bell)
                     .setContentTitle("${book.displayTitle} is $price")
                     .setContentText(listOfNotNull(shop, p.format, p.mrp?.let { m -> "was ₹${Math.round(m)}" }).joinToString(" · "))
-                    .setContentIntent(if (book.document in store.snapshot.books) openApp(context, MainActivity.ACTION_OPEN_BOOK, book.document, 70) else openApp(context, MainActivity.ACTION_DEALS, code = 71))
+                    .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, doc, 100_000 + id))
                     .setAutoCancel(true)
                     .build(),
             )
         }
+        val more = (back.size - 5).coerceAtLeast(0) + (drops.size - 3).coerceAtLeast(0)
+        if (more > 0) nm.notify(
+            899,
+            NotificationCompat.Builder(context, PRICES)
+                .setSmallIcon(R.drawable.lucide_bell)
+                .setContentTitle("$more more price alert${if (more == 1) "" else "s"}")
+                .setContentText("All of them are under Deals › Alerts")
+                .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, ALERTS_DOC, 899))
+                .setAutoCancel(true)
+                .build(),
+        )
     }
+
+    /** In a Deals notification's document: open Deals › Alerts instead of one book. */
+    const val ALERTS_DOC = "alerts"
 
     private fun rupeesText(v: Double) = io.github.prithirajn.readync.util.Format.wholeRupees(v)
 

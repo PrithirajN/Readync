@@ -121,9 +121,9 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
             vm.addCandidates(searched) { r, e -> results = r; error = e }
         }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val p = photo ?: return@rememberLauncherForActivityResult
-        if (!ok) { p.first.delete(); return@rememberLauncherForActivityResult }
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
+        val p = photo ?: return@rememberPhotoTaker
+        if (!ok) { p.first.delete(); return@rememberPhotoTaker }
         scanning = true
         vm.scanIsbn(p.second, p.first) { isbn, err ->
             scanning = false
@@ -395,11 +395,11 @@ fun ManualProgressCard(vm: AppViewModel, book: Book, onRemoved: () -> Unit, auto
     var editing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
 
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val p = photo ?: return@rememberLauncherForActivityResult
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
+        val p = photo ?: return@rememberPhotoTaker
         if (!ok) {
             p.first.delete()
-            return@rememberLauncherForActivityResult
+            return@rememberPhotoTaker
         }
         reading = true
         vm.readPage(p.second, p.first, book.document) { guess, err ->
@@ -570,9 +570,9 @@ fun UpdateProgressSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
     var reading by remember { mutableStateOf(false) }
     var others by remember { mutableStateOf<List<Int>>(emptyList()) }
     var photoNote by remember { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val p = photo ?: return@rememberLauncherForActivityResult
-        if (!ok) { p.first.delete(); return@rememberLauncherForActivityResult }
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
+        val p = photo ?: return@rememberPhotoTaker
+        if (!ok) { p.first.delete(); return@rememberPhotoTaker }
         reading = true; photoNote = null
         vm.readPage(p.second, p.first, book.document) { guess, err ->
             reading = false

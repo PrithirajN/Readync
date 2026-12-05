@@ -51,12 +51,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        io.github.prithirajn.readync.ai.LocalModel.onScreen = true
         // The recent-apps card wears the same icon colour as the app (not the one it was opened from).
         io.github.prithirajn.readync.ui.IconSwitcher.applyToTask(this)
     }
 
     override fun onStop() {
         super.onStop()
+        io.github.prithirajn.readync.ai.LocalModel.onScreen = false
         // The icon's colour changes only once you've left the app (and not on a rotation).
         if (!isChangingConfigurations) io.github.prithirajn.readync.ui.IconSwitcher.apply(this)
         // Leaving the app: the last changes written out (off the screen's thread).
@@ -95,7 +97,8 @@ class MainActivity : ComponentActivity() {
             ACTION_RELEASES -> AppAction.Releases
             ACTION_RECAP -> AppAction.Recap
             ACTION_POSTS -> AppAction.Posts
-            ACTION_DEALS -> AppAction.Deals
+            // A price notice: Deals, with its book (or Alerts) open.
+            ACTION_DEALS -> { intent.getStringExtra(EXTRA_DOCUMENT)?.let { io.github.prithirajn.readync.ui.DealsGo.open.value = it }; AppAction.Deals }
             ACTION_X_POST -> { said(io.github.prithirajn.readync.sync.XQueue.open(this)); null }
             ACTION_SFF -> AppAction.Sff(intent.getStringExtra(EXTRA_STORY))
             // Screenshots or a screen recording of a book post: its books found on Catalogs › Posts.

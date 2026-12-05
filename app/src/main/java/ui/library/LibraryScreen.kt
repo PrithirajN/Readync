@@ -646,8 +646,8 @@ private fun StatsCard(reading: Int, pages: Int?, finished: Int, today: Int? = nu
                     // Today's dot blinks only while the Library is on screen (elsewhere it would keep the phone redrawing).
                     val blinking = !readToday && LocalTabVisible.current && LocalAnimationsOn.current
                     val b = if (blinking) {
-                        val blink = androidx.compose.animation.core.rememberInfiniteTransition(label = "streak")
-                        blink.animateFloat(0.25f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "blink")
+                        // Stepped, not smooth: a smooth blink kept the phone drawing 60–120 frames a second.
+                        rememberSlowBlink(0.25f, 1f, periodMs = 1400)
                     } else null
                     // Read today: the streak's days lit (up to a week). Not yet: the days before, and today blinking.
                     val litCount = if (readToday) streak.coerceAtMost(7) else streak.coerceAtMost(6)

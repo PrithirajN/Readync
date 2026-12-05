@@ -260,9 +260,31 @@ object BookPrices {
         if (a.length < 4 || b.length < 4) return false
         // The store's title starts with the book's (so "El Portal de… / The Gate of…" isn't the English book).
         val full = letters(title)
-        val same = b.startsWith(a) || a.startsWith(b) || full.startsWith(a)
-        val va = Matcher.volume(book.displayTitle); val vb = Matcher.volume(title)
-        return same && (va == null || vb == null || va == vb)
+        // "Omnibus 5" and "Omnibus Vol. 5" are worded alike once the volume words are left out.
+        val a2 = letters(VOLWORD.replace(Matcher.baseTitle(book.displayTitle), "")); val b2 = letters(VOLWORD.replace(Matcher.baseTitle(title), ""))
+        val same = b.startsWith(a) || a.startsWith(b) || full.startsWith(a) || (a2.length >= 4 && (b2.startsWith(a2) || a2.startsWith(b2)))
+        val va = numbers(book.displayTitle); val vb = numbers(title)
+        return same && (va.isEmpty() || vb.isEmpty() || va.any { it in vb })
+    }
+
+    private val VOLWORD = Regex("(?i)\\b(?:vol(?:ume)?|no)\\.?\\s*(?=\\d)")
+    private val OMNIBUS = Regex("(?i)\\b(?:omnibus|collection|box set)\\s*(?:vol(?:ume)?\\.?\\s*)?(\\d{1,3})\\b")
+    private val RANGE = Regex("(?i)\\bvol(?:ume)?s?\\.?\\s*(\\d{1,4})\\s*[-–—]\\s*(\\d{1,4})\\b")
+
+    /**
+     * The numbers a title gives its book by, any of which may be how a shop words it: "SHAMAN KING
+     * Omnibus 5 (Vol. 13-15)" is 5 (the omnibus) and 13, 14, 15 (the volumes it holds), so a shop's
+     * "Shaman King Omnibus Vol. 5" is the same book, and "Omnibus 6 (Vol. 16-18)" isn't.
+     */
+    private fun numbers(title: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        Matcher.volume(title)?.let { out += it }
+        OMNIBUS.findAll(title).forEach { out += it.groupValues[1].trimStart('0').ifEmpty { "0" } }
+        RANGE.findAll(title).forEach { m ->
+            val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt()
+            if (b in a..a + 30) for (n in a..b) out += n.toString()
+        }
+        return out
     }
 
     /** [block] with any printing of the book counting, not only the edition followed. */
@@ -1025,12 +1047,15 @@ object BookPrices {
         if (asin == null) {
             // A printed book's ASIN is its ISBN-10: that exact edition first.
             val candidates = ArrayList<String>()
+            // Amazon turning a page away (its robot check) isn't "not found": said as it is, and tried again next time.
+            var refused: PriceException? = null
             isbn10(book)?.let { candidates += it }
             // Then search, by ISBN and by title and author (an ISBN Amazon doesn't list finds nothing),
             // reading the first few results (sponsored ones left out) until one is this book.
             for (qRaw in (listOfNotNull(isbn13(book)) + queries(book)).distinct()) {
                 if (candidates.size >= 6) break
-                val page = runCatching { get("https://www.amazon.in/s?k=${URLEncoder.encode(qRaw, "UTF-8")}&i=stripbooks") }.getOrNull() ?: continue
+                val page = runCatching { get("https://www.amazon.in/s?k=${URLEncoder.encode(qRaw, "UTF-8")}&i=stripbooks") }
+                    .onFailure { if (it is PriceException) refused = it }.getOrNull() ?: continue
                 candidates += RX_56
                     .findAll(page).filter { !it.groupValues[2].contains("AdHolder") && !it.groupValues[2].contains("Sponsored") }
                     .map { it.groupValues[1] }.toList()
@@ -1040,7 +1065,7 @@ object BookPrices {
             val pages = HashMap<String, String>()
             val found = ArrayList<PriceListing>()
             for (a in candidates.distinct().take(6)) {
-                val h = runCatching { get("https://www.amazon.in/dp/$a") }.getOrNull() ?: continue
+                val h = runCatching { get("https://www.amazon.in/dp/$a") }.onFailure { if (it is PriceException && it.message?.contains("robot") == true) refused = it }.getOrNull() ?: continue
                 val t = titleOf(h)
                 if (pinned || matches(book, t, isbnIn(h))) {
                     val l = amazonListing(a, h, t)
@@ -1051,7 +1076,10 @@ object BookPrices {
             }
             val chosen = pick("amazon", found)
             if (chosen != null) { asin = chosen.url.substringAfterLast("/dp/"); html = pages[chosen.url.substringAfterLast("/dp/")]; title = chosen.title }
-            if (asin == null) return listOf(PricePoint("amazon", now, null, inStock = false, url = if (link != null) "drop" else null))
+            if (asin == null) {
+                refused?.let { throw it }
+                return listOf(PricePoint("amazon", now, null, inStock = false, url = if (link != null) "drop" else null))
+            }
         }
         val url = "https://www.amazon.in/dp/$asin"
         html!!
@@ -1545,8 +1573,11 @@ object BookPrices {
                 }.filter { h ->
                     h.store !in wrong && !(h.store in moved && h.url != null && h.url != moved[h.store]) && (h.store in cur.pinned || h.title == null || (if (h.store == "bookswagon") loose { matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) }) } else matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) })))
                 }
+                val history = (keep + points2.map { if (it.url == "drop") it.copy(url = null) else it }).takeLast(400)
+                // Prices let go as another book's: the starting price worked out again without them.
+                val base = (if (keep.size < cur.history.size) null else cur.base) ?: PriceWatch.settledStart(history, now)
                 s.copy(priceWatch = s.priceWatch + (w.document to cur.copy(
-                    history = (keep + points2.map { if (it.url == "drop") it.copy(url = null) else it }).takeLast(400),
+                    history = history, base = base,
                     checkedAt = now, links = links, choices = cur.choices + found2,
                     error = problems.takeIf { it.isNotEmpty() && points.none { p -> p.price != null } }?.joinToString("; "),
                 )))
@@ -1582,35 +1613,47 @@ object BookPrices {
      * Bookswagon). A shop never looked in before (one the app has only just started following) doesn't
      * count. Each shop's arrival comes up once. [Triple.third] says which: "back" or "new".
      */
+    /**
+     * Watched books back on sale worth telling you about (5 Dec): one that no shop had in stock
+     * coming back at any shop, or a shop that hadn't got it (sold out there, or not listed) now
+     * selling it under the price it started at ([PriceWatch.start]). A shop merely restocking at
+     * its old price, while others had it all along, isn't news. Each check is told once.
+     */
     fun newRestocks(store: Store): List<Restock> {
         val s = store.snapshot
-        val out = ArrayList<Triple<Book, PricePoint, String>>()
+        val out = ArrayList<Restock>()
+        val told = HashMap<String, String>()
         for (w in s.priceWatch.values) {
-            for ((shop, pts) in w.history.filter { it.format != "Kindle" }.groupBy { it.store }) {
-                val byCheck = pts.groupBy { it.at }.toSortedMap(compareByDescending { it })
-                if (byCheck.size < 2) continue
-                val (last, nowPts) = byCheck.entries.first()
-                val beforePts = byCheck.entries.elementAt(1).value
-                val key = "restock.${w.document}.$shop"
-                // Told about this check already (the app and the background job both ask).
-                if (s.extras[key] == last.toString()) continue
-                // In stock there before: nothing new. Otherwise either sold out there (its page known)
-                // or not listed there at all (looked for, not found): both alert once it's on sale.
-                val was = beforePts.any { it.inStock && it.price != null }
-                val now = nowPts.filter { it.inStock && it.price != null }.minByOrNull { it.price!! } ?: continue
-                val kind = if (beforePts.any { it.url != null || it.title != null }) "back" else "new"
-                if (!was) w.book(s)?.let { out += Triple(it, now, "$key=$last=$kind") }
-            }
+            val pts = w.history.filter { it.format != "Kindle" }
+            val last = pts.maxOfOrNull { it.at } ?: continue
+            val key = "restock.${w.document}"
+            // Told about this check already (the app and the background job both ask).
+            if (s.extras[key] == last.toString()) continue
+            // Each shop's newest reading before this check (shops are read on their own at times: a page you shared).
+            val before = pts.filter { it.at < last }.groupBy { it.store }.mapValues { (_, ps) -> val at = ps.maxOf { it.at }; ps.filter { it.at == at } }
+            if (before.isEmpty()) continue
+            val nowPts = pts.filter { it.at == last }
+            val inStockBefore = before.filterValues { ps -> ps.any { it.inStock && it.price != null } }.keys
+            val now = nowPts.filter { it.inStock && it.price != null }
+            val book = w.book(s) ?: continue
+            val pick = if (inStockBefore.isEmpty()) now.minByOrNull { it.price!! }
+                else w.start?.let { base -> now.filter { it.store !in inStockBefore && it.price!! < base }.minByOrNull { it.price!! } }
+            if (pick == null) continue
+            // Sold out there before (its page known) or not listed there at all (looked for, not found).
+            val firstTime = before[pick.store].orEmpty().none { it.url != null || it.title != null }
+            out += Restock(book, pick, firstTime, w.document)
+            told[key] = last.toString()
         }
-        if (out.isNotEmpty()) store.update { st -> st.copy(extras = st.extras + out.associate { it.third.split('=').let { (k, at) -> k to at } }) }
-        return out.map { (b, p, t) -> Restock(b, p, firstTime = t.substringAfterLast('=') == "new") }
+        if (told.isNotEmpty()) store.update { st -> st.copy(extras = st.extras + told) }
+        return out
     }
 
-    /** A watched book on sale at a shop: again ([firstTime] false) or the first time it's there. */
-    data class Restock(val book: Book, val at: PricePoint, val firstTime: Boolean)
+    /** A watched book on sale at a shop: again ([firstTime] false) or the first time it's there; [watch] is its price watch's key. */
+    data class Restock(val book: Book, val at: PricePoint, val firstTime: Boolean, val watch: String)
 
-    fun newDrops(store: Store): List<Pair<Book, PricePoint>> {
-        val out = ArrayList<Pair<Book, PricePoint>>()
+    /** Watched books now under your price or well under what they were: (book, its best price now, its price watch's key). */
+    fun newDrops(store: Store): List<Triple<Book, PricePoint, String>> {
+        val out = ArrayList<Triple<Book, PricePoint, String>>()
         store.update { s ->
             var watch = s.priceWatch
             for ((doc, w) in s.priceWatch) {
@@ -1620,7 +1663,7 @@ object BookPrices {
                 val under = w.target?.let { p <= it } == true
                 val fell = earlier != null && p <= earlier * 0.9
                 if ((under || fell) && (w.told == null || p < w.told)) {
-                    w.book(s)?.let { out += it to best }
+                    w.book(s)?.let { out += Triple(it, best, doc) }
                     watch = watch + (doc to w.copy(told = p))
                 }
             }

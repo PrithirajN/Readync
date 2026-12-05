@@ -437,7 +437,7 @@ fun CompareSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> U
 }
 
 /**
- * Snap a page: photograph a paper page or your e-reader's screen (or pick a screenshot). The text
+ * Snap a page: photograph a paper page or your e-reader's screen (or choose one from the gallery). The text
  * is read on the phone, and a passage that's already marked (shaded, tinted or underlined) is
  * picked for you; otherwise tap its lines or type it. Save it as a highlight that goes to your
  * trackers, and make a book photo of it with the real page around it, from the same sheet.
@@ -459,8 +459,8 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
     var busy by remember { mutableStateOf(false) }
     var studio by remember { mutableStateOf<BookShot.Content?>(null) }
     var studioPage by remember { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val p = photo ?: return@rememberLauncherForActivityResult
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
+        val p = photo ?: return@rememberPhotoTaker
         if (ok) pending = p.second else p.first.delete()
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) pending = uri }
@@ -532,15 +532,15 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
     fun reset() { text = ""; note = ""; lines = emptyList(); picked.clear(); scan = null }
 
     FlowSheet("Snap a page", onClose) {
-        Quiet("Photograph a page or your e-reader's screen, or pick a screenshot. A highlighted passage is picked for you; otherwise tap its lines. Save it as a highlight, make a book photo of it, or both.")
+        Quiet("Photograph a page or your e-reader's screen, or choose a photo or screenshot from your gallery. A highlighted passage is picked for you; otherwise tap its lines. Save it as a highlight, make a book photo of it, or both.")
         VSpace(14)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton(if (reading) "Reading the page…" else if (lines.isEmpty()) "Photograph the page" else "Another photo", {
                 val p = PageScanner.newPhoto(context)
                 photo = p
-                try { camera.launch(p.second) } catch (e: ActivityNotFoundException) { error = "No camera app found. Pick a screenshot, or type the passage." }
+                try { camera.launch(p.second) } catch (e: ActivityNotFoundException) { error = "No camera app found. Choose one from your gallery, or type the passage." }
             }, Modifier.weight(1f), busy = reading, filled = lines.isEmpty())
-            BigButton("Screenshot", {
+            BigButton("From gallery", {
                 gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, Modifier.weight(1f), filled = false, enabled = !reading)
         }

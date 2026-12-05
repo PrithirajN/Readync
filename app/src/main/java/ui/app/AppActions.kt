@@ -52,6 +52,11 @@ object DiscoverGo {
     val section = MutableStateFlow<DiscoverSection?>(null)
 }
 
+/** What Deals should open when something outside it asks: a price watch's key, or "alerts" for Deals › Alerts. */
+object DealsGo {
+    val open = MutableStateFlow<String?>(null)
+}
+
 object AppActions {
     val pending = MutableStateFlow<AppAction?>(null)
 }

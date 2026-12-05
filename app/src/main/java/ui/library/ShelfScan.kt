@@ -74,7 +74,7 @@ import kotlin.math.min
 private fun rememberPhotoSource(onPhoto: (Uri) -> Unit): Pair<() -> Unit, () -> Unit> {
     val context = LocalContext.current
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+    val camera = io.github.prithirajn.readync.ui.rememberPhotoTaker { ok ->
         val u = pendingUri
         if (ok && u != null) onPhoto(u)
     }
