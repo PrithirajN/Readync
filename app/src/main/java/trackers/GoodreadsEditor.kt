@@ -30,6 +30,8 @@ internal object GoodreadsEditor {
         val addToFeed: Boolean,
         val spoiler: Boolean,
         val owned: Boolean,
+        /** Every read on the page, this edition's and your other editions' of the book (7 Dec). */
+        val everyRead: List<JSONObject> = emptyList(),
     )
 
     /** The page's streamed React data: every self.__next_f.push([1,"…"]) string, joined. */
@@ -111,6 +113,22 @@ internal object GoodreadsEditor {
         return null
     }
 
+    /** Every "readingSessions" list on the page, read together. */
+    internal fun allReads(f: String): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        val needle = "\"readingSessions\":"
+        var from = 0
+        while (true) {
+            val at = f.indexOf(needle, from)
+            if (at < 0) break
+            (runCatching { JSONTokener(f.substring(at + needle.length)).nextValue() }.getOrNull() as? JSONArray)?.let { a ->
+                for (i in 0 until a.length()) a.optJSONObject(i)?.let(out::add)
+            }
+            from = at + needle.length
+        }
+        return out
+    }
+
     fun state(html: String, legacyId: String? = null): State? {
         val f = flight(html) ?: return null
         val own = legacyId?.let { ownReads(f, it) }
@@ -130,6 +148,7 @@ internal object GoodreadsEditor {
             addToFeed = property<Boolean>(f, "initialAddToUpdateFeed") != false,
             spoiler = property<Boolean>(f, "spoilerStatus") == true,
             owned = property<Boolean>(f, "isAlreadyOwned") == true,
+            everyRead = allReads(f),
         )
     }
 
@@ -215,6 +234,8 @@ internal object GoodreadsEditor {
     fun finishedSessions(state: State, finished: LocalDate, started: LocalDate?, nowMs: Long): JSONArray? {
         val src = state.sessions
         for (i in 0 until src.length()) if (sameDay(src.optJSONObject(i)?.opt("endedDate"), finished)) return null
+        // A read finished that day on another edition of yours (the page lists those too) is the same read.
+        if (state.everyRead.any { sameDay(it.opt("endedDate"), finished) }) return null
         val out = JSONArray()
         var closed = false
         for (i in 0 until src.length()) {
@@ -252,5 +273,6 @@ internal object GoodreadsEditor {
     }
 
     fun hasDay(state: State, finished: LocalDate): Boolean =
-        (0 until state.sessions.length()).any { sameDay(state.sessions.optJSONObject(it)?.opt("endedDate"), finished) }
+        (0 until state.sessions.length()).any { sameDay(state.sessions.optJSONObject(it)?.opt("endedDate"), finished) } ||
+            state.everyRead.any { sameDay(it.opt("endedDate"), finished) }
 }
