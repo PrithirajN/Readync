@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- AnkiDroid's API, to add a flashcard per highlight (asked for only when turned on). -->
+    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- For the finer touch feedback (Haptics in Gadget.kt): a normal permission, granted on install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -22,6 +24,10 @@
 
     <!-- Cleartext is allowed so a self-hosted crosspoint-sync on the LAN (http://host:port) works,
          as it does in the CrossPoint Sync companion app. Every tracker is reached over HTTPS. -->
+    <queries>
+        <package android:name="com.ichi2.anki" />
+    </queries>
+
     <application
         android:name=".ReadyncApp"
         android:enableOnBackInvokedCallback="true"

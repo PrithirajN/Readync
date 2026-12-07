@@ -34,10 +34,11 @@ private val RX_15 = Regex("<a[^>]*class=\"tag\"[^>]*>(.*?)</a>", RegexOption.DOT
 private val RX_16 = Regex("<span[^>]*class=\"auth_name_fic\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
 private val RX_17 = Regex("<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val RX_18 = Regex("(?i)</p>|<br\\s*/?>")
+private val WEBTOON = Regex("""webtoons\.com/([a-z]{2}(?:-[a-z]+)?)/([\w-]+)/([\w-]+)/(?:list|rss|[\w-]+/viewer)\?(?:[^#]*&)?(?:title_no|titleNo)=(\d+)""", RegexOption.IGNORE_CASE)
 
 /**
  * Web novels and fan fiction: the details of a story on Royal Road, AO3 (Archive of Our Own),
- * Scribble Hub, Wattpad and similar sites, read from the story's own public page, for books no
+ * Scribble Hub, Wattpad, Webtoon (6 Dec: new episodes by its series' RSS) and similar sites, read from the story's own public page, for books no
  * catalogue knows. A story is found from its link (pasted once) or by searching Royal Road and
  * AO3 by title. Pages are the site's own estimate, else the words at about 250 a page.
  */
@@ -65,6 +66,7 @@ object WebNovels {
             "spacebattles.com" in u -> "SpaceBattles"
             "sufficientvelocity.com" in u -> "Sufficient Velocity"
             "tapas.io" in u -> "Tapas"
+            "webtoons.com" in u -> "Webtoon"
             else -> null
         }
     }
@@ -76,6 +78,8 @@ object WebNovels {
         RX_2.find(u)?.let { return "https://archiveofourown.org/works/${it.groupValues[1]}" }
         RX_3.find(u)?.let { return "https://www.wattpad.com/story/${it.groupValues[1]}" }
         RX_4.find(u)?.let { return "https://www.scribblehub.com/series/${it.groupValues[1]}${it.groupValues[2]}/" }
+        // A Webtoon series by its list page (an episode's link names it too): "/en/fantasy/tower-of-god/list?title_no=95".
+        WEBTOON.find(u)?.let { return "https://www.webtoons.com/${it.groupValues[1]}/${it.groupValues[2]}/${it.groupValues[3]}/list?title_no=${it.groupValues[4]}" }
         return if (site(u) != null) u.substringBefore("#") else null
     }
 
@@ -142,6 +146,8 @@ object WebNovels {
     fun feedUrl(url: String): String? {
         RX_5.find(url)?.let { return "$royalRoad/fiction/syndication/${it.groupValues[1]}" }
         RX_6.find(url)?.let { return "$scribbleHub/rssfeed.php?type=series&sid=${it.groupValues[1]}" }
+        // Webtoon: each series' own RSS of its episodes, beside its list page.
+        WEBTOON.find(url)?.let { return "https://www.webtoons.com/${it.groupValues[1]}/${it.groupValues[2]}/${it.groupValues[3]}/rss?title_no=${it.groupValues[4]}" }
         return null
     }
 

@@ -43,7 +43,7 @@ object MoonSync {
         return null
     }
 
-    fun apply(s: Snapshot, positions: List<MoonPosition>, now: Long = System.currentTimeMillis()): Result {
+    fun apply(s: Snapshot, positions: List<MoonPosition>, now: Long = System.currentTimeMillis(), origin: String = ORIGIN): Result {
         val books = HashMap(s.books)
         val pending = HashMap(s.pending)
         val links = HashMap(s.links)
@@ -113,7 +113,7 @@ object MoonSync {
             // Not here yet: only books actually started in Moon+.
             if (p.fraction <= 0.0) continue
             val (title, author) = g.first()
-            val doc = "$ORIGIN:" + Integer.toHexString(p.fileName.lowercase().hashCode())
+            val doc = "$origin:" + Integer.toHexString(p.fileName.lowercase().hashCode())
             docs[p.fileName] = doc
             if (books.containsKey(doc) || s.removedBooks[doc]?.let { p.fraction <= it + 0.001 } == true) continue
             takeHighlights(p, doc)
@@ -124,7 +124,7 @@ object MoonSync {
                 percentage = p.fraction,
                 status = if (done) ReadStatus.FINISHED else ReadStatus.READING,
                 timestamp = sec,
-                origin = ORIGIN,
+                origin = origin,
                 startedAt = sec,
                 finishedAt = if (done) sec else null,
             )

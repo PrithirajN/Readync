@@ -20,51 +20,62 @@ import org.json.JSONObject
  * played percentage. Signed in once with your Jellyfin username and password; only the session
  * token Jellyfin gives is kept.
  */
-object JellyfinTracker : Tracker {
-    override val id = "jellyfin"
-    override val name = "Jellyfin"
+object JellyfinTracker : MediaBrowserServer("jellyfin", "Jellyfin", isEmby = false)
+
+/**
+ * Emby (emby.media), the server Jellyfin grew out of: the same sign-in, items and user data, with
+ * its own authorization header and its older resume route. Ebooks and audiobooks in its libraries.
+ */
+object EmbyTracker : MediaBrowserServer("emby", "Emby", isEmby = true)
+
+/** Jellyfin and Emby: one API, kept apart where they differ. */
+open class MediaBrowserServer(override val id: String, override val name: String, private val isEmby: Boolean) : Tracker {
     override val signInKind = SignInKind.SERVER
     override val beta = true
-    override val betaNote = "Beta: follows crosspoint-sync's Jellyfin connection, which needs Jellyfin 12 or newer."
+    override val betaNote = if (isEmby) "Beta: Emby 4.7 or newer." else "Beta: follows crosspoint-sync's Jellyfin connection, which needs Jellyfin 12 or newer."
     override val privacy = PrivacySupport.PRIVATE_ONLY
     override val privacyNote = "Your own server: nothing is shared."
     override val readsProgress = true
     override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
-    override val hint = "Syncs your place with your Jellyfin book library"
+    override val hint = "Syncs your place with your $name book library"
     override val bringsPositions = true
     override val serverLogin = ServerLogin(
-        serverPlaceholder = "https://jellyfin.example.com",
+        serverPlaceholder = "https://$id.example.com",
         userLabel = "Username",
         secretLabel = "Password",
-        help = "Your Jellyfin server's address and your Jellyfin sign-in. Books in its Books libraries are matched by title and author.",
-        keptNote = "Your password is used once to sign in. Only the session token is kept, encrypted; sign it out under Devices in Jellyfin to cut this off.",
+        help = "Your $name server's address and your $name sign-in. Books in its Books libraries are matched by title and author.",
+        keptNote = "Your password is used once to sign in. Only the session token is kept, encrypted; sign it out under Devices in $name to cut this off.",
     )
 
-    private const val CLIENT = "Readync"
+    private val CLIENT = "Readync"
 
-    private fun base(session: Session) = session.data.str("server") ?: throw AuthException("Link Jellyfin again")
-    private fun user(session: Session) = session.data.str("userId") ?: throw AuthException("Link Jellyfin again")
-    private fun headers(session: Session) = mapOf(
-        "Authorization" to "MediaBrowser Token=\"${session.data.str("token") ?: ""}\"", "Content-Type" to "application/json", "Accept" to "application/json",
-    )
+    private fun base(session: Session) = session.data.str("server") ?: throw AuthException("Link $name again")
+    private fun user(session: Session) = session.data.str("userId") ?: throw AuthException("Link $name again")
+    private fun headers(session: Session): Map<String, String> {
+        val token = session.data.str("token") ?: ""
+        return if (isEmby) mapOf("X-Emby-Token" to token, "Content-Type" to "application/json", "Accept" to "application/json")
+        else mapOf("Authorization" to "MediaBrowser Token=\"$token\"", "Content-Type" to "application/json", "Accept" to "application/json")
+    }
 
     override fun signInWithServer(server: String, user: String, secret: String): SignInResult {
         val b = serverBase(server)
         val device = md5Hex("$b\n$user")
         val auth = "MediaBrowser Client=\"$CLIENT\", Device=\"$CLIENT\", DeviceId=\"$device\", Version=\"1.0\""
         val r = Http.request("POST", "$b/Users/AuthenticateByName",
-            mapOf("Authorization" to auth, "Content-Type" to "application/json", "Accept" to "application/json"),
+            mapOf((if (isEmby) "X-Emby-Authorization" else "Authorization") to auth, "Content-Type" to "application/json", "Accept" to "application/json"),
             JSONObject().put("Username", user).put("Pw", secret).toString())
-        if (r.code == 401 || r.code == 403) throw ServiceException("Jellyfin didn't accept that username and password")
-        if (r.code == 400) throw ServiceException("Jellyfin refused the sign-in (check the address; Jellyfin 12 or newer is needed)")
-        if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your Jellyfin address?")
+        if (r.code == 401 || r.code == 403) throw ServiceException("$name didn't accept that username and password")
+        if (r.code == 400) throw ServiceException("$name refused the sign-in (check the address" + (if (isEmby) ")" else "; Jellyfin 12 or newer is needed)"))
+        if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your $name address?")
         val o = jsonOrNull(r.body)
-        val token = o?.str("AccessToken") ?: throw ServiceException("Jellyfin gave no session")
-        val uid = o.obj("User")?.str("Id") ?: throw ServiceException("Jellyfin gave no session")
+        val token = o?.str("AccessToken") ?: throw ServiceException("$name gave no session")
+        val uid = o.obj("User")?.str("Id") ?: throw ServiceException("$name gave no session")
         val s = Session(JSONObject().put("server", b).put("token", token).put("userId", uid).toString())
-        val info = Http.request("GET", "$b/System/Info", headers(s))
-        val major = jsonOrNull(info.body)?.str("Version")?.substringBefore('.')?.toIntOrNull()
-        if (major != null && major < 12) throw ServiceException("This needs Jellyfin 12 or newer (the server is ${jsonOrNull(info.body)?.str("Version")})")
+        if (!isEmby) {
+            val info = Http.request("GET", "$b/System/Info", headers(s))
+            val major = jsonOrNull(info.body)?.str("Version")?.substringBefore('.')?.toIntOrNull()
+            if (major != null && major < 12) throw ServiceException("This needs Jellyfin 12 or newer (the server is ${jsonOrNull(info.body)?.str("Version")})")
+        }
         return SignInResult(s.encode(), "$user @ ${b.removePrefix("https://").removePrefix("http://")}")
     }
 
@@ -96,7 +107,8 @@ object JellyfinTracker : Tracker {
         books(get(session, "/Users/${Http.enc(user(session))}/Items?Recursive=true&IncludeItemTypes=Book&SearchTerm=${Http.enc(title)}&Fields=People,RunTimeTicks&Limit=25"))
 
     override fun shelfCandidates(session: Session): List<RemoteBook> =
-        books(get(session, "/UserItems/Resume?UserId=${Http.enc(user(session))}&IncludeItemTypes=Book&Fields=People,RunTimeTicks&Limit=50"))
+        books(get(session, if (isEmby) "/Users/${Http.enc(user(session))}/Items/Resume?IncludeItemTypes=Book&Fields=People,RunTimeTicks&Limit=50"
+            else "/UserItems/Resume?UserId=${Http.enc(user(session))}&IncludeItemTypes=Book&Fields=People,RunTimeTicks&Limit=50"))
 
     private fun itemPath(session: Session, link: Link) = "/Users/${Http.enc(user(session))}/Items/${Http.enc(link.externalId ?: "")}"
 
@@ -150,7 +162,7 @@ object JellyfinTracker : Tracker {
 
     override val readsLibrary = true
 
-    /** Your Jellyfin books and audiobooks being read or played through, with where you are. */
+    /** Your books and audiobooks being read or played through, with where you are. */
     override fun library(session: Session): List<LibraryBook> {
         val q = "/Users/${Http.enc(user(session))}/Items?Recursive=true&IncludeItemTypes=Book,AudioBook&Fields=People,RunTimeTicks,UserData&EnableUserData=true&SortBy=DatePlayed&SortOrder=Descending&Limit=100"
         val items = (get(session, "$q&Filters=IsResumable")?.optJSONArray("Items").objs() +
@@ -168,7 +180,7 @@ object JellyfinTracker : Tracker {
             LibraryBook(
                 id = id, title = title, author = author(item), coverUrl = null,
                 status = if (done || (f ?: 0.0) >= 0.999) ReadStatus.FINISHED else ReadStatus.READING,
-                fraction = f, updatedAt = at, keys = setOf("jellyfin:$id"),
+                fraction = f, updatedAt = at, keys = setOf("${this.id}:$id"),
                 finishedAt = if (done) at.takeIf { it > 0 } else null,
                 mediaKind = if (item.textOf("Type") == "AudioBook") "audiobook" else "ebook",
             )

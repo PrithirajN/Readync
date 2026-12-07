@@ -219,7 +219,7 @@ object BookPrices {
         book.isbn?.filter { it.isDigit() || it == 'X' }?.takeIf { it.length == 13 || it.length == 10 }
             ?: listOfNotNull(book.displayTitle, book.author).joinToString(" ")
 
-    private fun letters(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    private fun letters(s: String) = s.lowercase().replace("&", "and").filter { it.isLetterOrDigit() }
 
     /** The book's ISBN-10 (from a 978 ISBN-13), which is a printed book's ASIN on Amazon, or null. */
     private fun isbn10(book: Book): String? {
@@ -253,6 +253,13 @@ object BookPrices {
             if (isbn == mine) return true
             // A book followed from a store's page is that edition; a library book is any printing of it.
             if (strictEdition.get() == true) return false
+            // Another ISBN is another printing at best: only the same title, word for word (once
+            // asides and "&" are set aside), counts as this book then, never a title merely like it.
+            if (title.isNullOrBlank()) return false
+            // ("…10th Anniversary Edition" and the like left out: another printing of the same book.)
+            fun plain(t: String) = letters(Matcher.baseTitle(withoutEdition(tidyShopTitle(t))))
+            return plain(book.displayTitle) == plain(title) &&
+                numbers(book.displayTitle).let { va -> numbers(title).let { vb -> va.isEmpty() || vb.isEmpty() || va.any { it in vb } } }
         }
         if (title.isNullOrBlank()) return false
         if (Matcher.sameBook(book.displayTitle, book.author, title, null)) return true
@@ -262,7 +269,11 @@ object BookPrices {
         val full = letters(title)
         // "Omnibus 5" and "Omnibus Vol. 5" are worded alike once the volume words are left out.
         val a2 = letters(VOLWORD.replace(Matcher.baseTitle(book.displayTitle), "")); val b2 = letters(VOLWORD.replace(Matcher.baseTitle(title), ""))
-        val same = b.startsWith(a) || a.startsWith(b) || full.startsWith(a) || (a2.length >= 4 && (b2.startsWith(a2) || a2.startsWith(b2)))
+        // The shop's title may be the book's cut short (a series or subtitle left off), but not to a
+        // bare word of it: "Batman: Black Mirror" isn't "Batman by Scott Snyder and Greg Capullo
+        // Omnibus Volume 1" because both start "Batman".
+        fun cut(long: String, short: String) = long.startsWith(short) && short.length >= long.length * 0.6
+        val same = b.startsWith(a) || cut(a, b) || full.startsWith(a) || (a2.length >= 4 && (b2.startsWith(a2) || cut(a2, b2)))
         val va = numbers(book.displayTitle); val vb = numbers(title)
         return same && (va.isEmpty() || vb.isEmpty() || va.any { it in vb })
     }
@@ -683,6 +694,8 @@ object BookPrices {
                         if (found.size >= 10) break
                         val pj = runCatching { JSONObject(get("https://atlanticbooks.com/products/$h.js")) }.getOrNull() ?: continue
                         if (!authorsAgree(book.author, atlanticAuthor(pj))) continue
+                        // Its ISBN read too: another one with a title only like this book's isn't it.
+                        if (!matches(book, pj.optString("title"), atlanticIsbn(pj))) continue
                         found += atlanticListing(h, pj)
                     }
                     // Enough once one fits what the other stores found (its edition and binding); otherwise
@@ -693,7 +706,7 @@ object BookPrices {
                 pick("atlantic", found)?.url?.substringAfterLast("/products/") ?: return listOf(PricePoint("atlantic", now, null, inStock = false))
             }
         val p = JSONObject(get("https://atlanticbooks.com/products/$handle.js"))
-        if (!pinned && (!matches(book, p.optString("title")) || !authorsAgree(book.author, atlanticAuthor(p))))
+        if (!pinned && (!matches(book, p.optString("title"), atlanticIsbn(p)) || !authorsAgree(book.author, atlanticAuthor(p))))
             return listOf(PricePoint("atlantic", now, null, inStock = false, url = if (link != null) "drop" else null))
         // The variant the shop itself shows: the cheapest one in stock (the first was read before, and when it
         // was sold out the book read as out of stock while the shop sold it).
@@ -713,6 +726,18 @@ object BookPrices {
         val a = p.optJSONArray("variants") ?: return null
         val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         return all.filter { it.optBoolean("available") && it.optLong("price") > 0 }.minByOrNull { it.optLong("price") } ?: all.firstOrNull()
+    }
+
+    /** The ISBN on an Atlantic product (Shopify keeps it as the variant's barcode, or its SKU), or null. */
+    private fun atlanticIsbn(p: JSONObject): String? {
+        val vs = p.optJSONArray("variants") ?: return null
+        for (i in 0 until vs.length()) {
+            val v = vs.optJSONObject(i) ?: continue
+            val code = v.optString("barcode").filter { it.isDigit() || it == 'X' }.takeIf { it.length == 13 || it.length == 10 }
+                ?: v.optString("sku").filter { it.isDigit() }.takeIf { it.length == 13 && it.startsWith("97") }
+            if (code != null) return if (code.length == 13) code else isbn13(Book("x", null, null, 0.0, null, 0, isbn = code))
+        }
+        return null
     }
 
     private fun atlanticListing(handle: String, p: JSONObject): PriceListing {

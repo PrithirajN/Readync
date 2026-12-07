@@ -94,8 +94,8 @@ internal val GROUPS = listOf("Reading apps", "Your own servers", "Stores and lib
 
 /** Which group a source goes in: 0 reading apps, 1 your own servers, 2 stores and libraries, 3 manga and comics. */
 internal fun groupOf(id: String) = when (id) {
-    "audiobookshelf", "jellyfin", "kavita", "komga", "bookorbit" -> 1
-    "kindle", "libby", "audible", "hoopla", "everand", "spotify" -> 2
+    "audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex" -> 1
+    "kindle", "libby", "audible", "hoopla", "everand", "spotify", "storytel" -> 2
     "mihon" -> 3
     else -> 0
 }
@@ -106,7 +106,7 @@ internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: Li
     val fixed = mapOf(
         "kindle" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
         "hoopla" to listOf(brings, "Highlights"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
-        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"),
+        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings),
     )
     val out = unset.map { (id, name, note) -> SourceChoice(name, note, fixed[id].orEmpty(), groupOf(id)) { onPage(id) } } +
         apps.map { t ->

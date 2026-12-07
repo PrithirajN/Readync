@@ -1,6 +1,7 @@
 package io.github.prithirajn.readync.ui
 
 import io.github.prithirajn.readync.sync.copyBooksFromKoSsh
+import io.github.prithirajn.readync.sync.pullLibrera
 import io.github.prithirajn.readync.sync.pullAudible
 import io.github.prithirajn.readync.sync.pullCpBookmarks
 import io.github.prithirajn.readync.sync.pullEverand
@@ -546,6 +547,29 @@ internal fun AppViewModel.setMihonFolder(uri: android.net.Uri) {
     }
 }
 
+internal fun AppViewModel.setLibreraFolder(uri: android.net.Uri) {
+    viewModelScope.launch {
+        runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        io { store.update { io.github.prithirajn.readync.source.Librera.set(it, uri.toString()) } }
+        notify("Librera linked", "Reading its progress files.")
+        checkLibrera()
+    }
+}
+
+internal fun AppViewModel.checkLibrera() {
+    viewModelScope.launch {
+        io { io.github.prithirajn.readync.sync.Primary.within("librera") { SyncEngine(store).pullLibrera() } }
+        syncNow(quiet = true)
+    }
+}
+
+internal fun AppViewModel.removeLibrera() {
+    viewModelScope.launch {
+        io { store.update { io.github.prithirajn.readync.source.Librera.set(it, null) } }
+        notify("Librera removed", "Its books stay in your library.")
+    }
+}
+
 internal fun AppViewModel.removeMihon() {
     viewModelScope.launch {
         val folder = store.snapshot.mihon?.folder
@@ -582,6 +606,26 @@ internal fun AppViewModel.removeMangaUpdates() {
     viewModelScope.launch {
         io { store.update { it.copy(mangaUpdates = null, mangaUpdatesOkAt = 0L, mangaUpdatesError = null, muSent = emptyMap()) } }
         notify("MangaUpdates disconnected", "Nothing was changed on MangaUpdates.")
+    }
+}
+
+internal fun AppViewModel.linkMangaDex(username: String, password: String, clientId: String, clientSecret: String, done: (String?) -> Unit) {
+    viewModelScope.launch {
+        try {
+            io { io.github.prithirajn.readync.source.MangaDexAccount.link(store, username, password, clientId, clientSecret) }
+            done(null)
+            notify("MangaDex linked", "Chapters you read here are marked read there.")
+            syncNow(quiet = true)
+        } catch (e: Exception) {
+            done(e.message ?: "Couldn't sign in to MangaDex")
+        }
+    }
+}
+
+internal fun AppViewModel.removeMangaDex() {
+    viewModelScope.launch {
+        io { io.github.prithirajn.readync.source.MangaDexAccount.unlink(store) }
+        notify("MangaDex disconnected", "Nothing was changed on MangaDex.")
     }
 }
 

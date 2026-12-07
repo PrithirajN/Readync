@@ -201,7 +201,7 @@ object GoodreadsTracker : Tracker {
         val editUrl = "$BASE/review/edit/$id"
         val r = request(session, "GET", editUrl)
         if (!r.ok) throw ServiceException("Goodreads' review editor didn't open (HTTP ${r.code})")
-        val state = GoodreadsEditor.state(r.body) ?: throw ServiceException("Couldn't read Goodreads' review editor")
+        val state = GoodreadsEditor.state(r.body, id.takeWhile { it.isDigit() }.ifEmpty { null }) ?: throw ServiceException("Couldn't read this book's reads in Goodreads' review editor")
         return Triple(editUrl, r.body, state)
     }
 

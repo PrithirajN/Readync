@@ -135,6 +135,25 @@ internal fun SyncEngine.pullMoon() {
     if (res.highlights > 0) store.log(null, "${res.highlights} new highlight${if (res.highlights == 1) "" else "s"} from Moon+ Reader")
 }
 
+/** Librera's positions, from its sync folder (every device's progress file in it). */
+internal fun SyncEngine.pullLibrera() {
+    val lib = io.github.prithirajn.readync.source.Librera
+    val positions = try {
+        lib.positions(store.snapshot).also { ps ->
+            store.update { s -> lib.note(s, if (ps.isEmpty()) "No Librera progress files in that folder yet. Pick the Librera folder (or the folder it syncs to)." else null) }
+        }
+    } catch (e: Exception) {
+        store.update { s -> lib.note(s, "Couldn't read the Librera folder: ${e.message ?: "pick it again"}") }
+        return
+    }
+    if (positions.isEmpty()) return
+    var r: MoonSync.Result? = null
+    store.update { s -> MoonSync.apply(s, positions, origin = "librera").also { r = it }.snapshot }
+    val res = r ?: return
+    if (res.moved > 0) store.log(null, "${res.moved} book${if (res.moved == 1) "" else "s"} moved ahead in Librera" + if (res.finished > 0) " (${res.finished} finished)" else "")
+    if (res.added > 0) store.log(null, "Brought in ${res.added} book${if (res.added == 1) "" else "s"} you're reading in Librera")
+}
+
 /**
  * KOReader highlights added to CrossPoint too, when that's on: for books read on CrossPoint,
  * placed in their chapter, each once. What each was already sent to counts for the copy on

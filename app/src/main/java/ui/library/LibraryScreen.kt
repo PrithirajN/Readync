@@ -1547,6 +1547,7 @@ internal fun originLabel(origin: String): String? = when (origin.lowercase()) {
     "myanimelist" -> "MyAnimeList"
     "logged" -> "your log"
     "moonreader" -> "Moon+ Reader"
+    "librera" -> "Librera"
     "koreader" -> "KOReader"
     else -> io.github.prithirajn.readync.sync.HistoryImport.originName(origin) ?: Trackers.byId(origin)?.name
 }

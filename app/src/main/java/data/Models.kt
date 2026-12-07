@@ -1607,12 +1607,13 @@ data class PriceWatch(
     // Only each store's newest check counts: an older "not found" (no format) used to stay beside a later
     // hardcover price as a second row, since it was kept apart by format. Within that check, one per
     // format (Amazon's print and Kindle).
-    val latest: List<PricePoint> get() = history.groupBy { it.store }.values.flatMap { ps ->
+    // Worked out once per watch (it's immutable): a long Deals list sorts by these many times over.
+    val latest: List<PricePoint> by lazy(LazyThreadSafetyMode.PUBLICATION) { history.groupBy { it.store }.values.flatMap { ps ->
         val at = ps.maxOf { it.at }
         ps.filter { it.at == at }.groupBy { it.format ?: "" }.values.map { it.last() }
-    }
+    } }
     /** The cheapest in-stock price now, anywhere. */
-    val best: PricePoint? get() = latest.filter { it.price != null && it.inStock }.minByOrNull { it.price!! }
+    val best: PricePoint? by lazy(LazyThreadSafetyMode.PUBLICATION) { latest.filter { it.price != null && it.inStock }.minByOrNull { it.price!! } }
     /** The lowest in-stock price ever seen. */
     val lowest: Double? get() = history.filter { it.inStock }.mapNotNull { it.price }.minOrNull()
     /**
@@ -1620,11 +1621,11 @@ data class PriceWatch(
      * shared is read first and the other shops a moment later, so the first few hours count, not only
      * the first shop's price). Drops are measured from it.
      */
-    val start: Double? get() = base ?: startFrom(history)
+    val start: Double? by lazy(LazyThreadSafetyMode.PUBLICATION) { base ?: startFrom(history) }
     /** The first best price seen (now [start]). */
     val first: Double? get() = start
     /** How far the best price now is under [start] (0.25 = 25% less); null unless it's below it. */
-    val drop: Double? get() { val f = start ?: return null; val b = best?.price ?: return null; return if (f > 0 && b < f) (f - b) / f else null }
+    val drop: Double? by lazy(LazyThreadSafetyMode.PUBLICATION) { val f = start ?: return@lazy null; val b = best?.price ?: return@lazy null; if (f > 0 && b < f) (f - b) / f else null }
 
     fun toJson(): org.json.JSONObject = org.json.JSONObject().put("d", document).put("target", target ?: org.json.JSONObject.NULL)
         .put("links", org.json.JSONObject(links)).put("history", org.json.JSONArray().also { a -> history.forEach { a.put(it.toJson()) } })

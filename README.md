@@ -42,7 +42,7 @@ Progress, ratings, reviews and reading dates go to **Hardcover, Goodreads, Story
 <td width="33%" valign="top">
 
 ### ✍️ Keep every passage
-Highlights and notes from your e-reader, a photo of a paper page or a screenshot, sent to your trackers and to **Readwise, Notion and Obsidian**.
+Highlights and notes from your e-reader, a photo of a paper page or a screenshot, sent to your trackers and to **Readwise, Notion, Obsidian, Logseq, AnkiDroid** and more.
 
 </td>
 <td width="33%" valign="top">
@@ -69,7 +69,7 @@ flowchart LR
     end
     A & B & C & D & E --> R((Readync<br/>on your phone))
     R --> T[Hardcover · Goodreads · StoryGraph<br/>Fable · Pagebound · Seekquel]
-    R --> H[Readwise · Notion · Obsidian]
+    R --> H[Readwise · Notion · Obsidian · Logseq · Anki · …]
     R --> S[Threads · Bluesky · Mastodon · X]
 ```
 
@@ -114,7 +114,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Rate once, everywhere**: stars in tenths and a Markdown review, spoiler tags included.
 - **Check before sending** (optional): mark each new highlight fine, a spoiler or private. No AI.
 - **One highlight, one tracker**: send a single passage to just the tracker you pick, even one with Send highlights off, or from a book you haven't sent anywhere. Highlights made before you turned Send highlights on can be sent too, in a tap. Where a tracker can be read back (Hardcover, StoryGraph), it's checked first so nothing doubles.
-- **Export** to Readwise, Notion and Obsidian after each sync.
+- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or any webhook after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
 - **Snap a page** from a paper book or a screenshot and the highlighted passage is saved.
 
 <details>
@@ -129,11 +129,11 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **E-readers**: CrossPoint Sync, or KOReader through a KOSync server (your own included: a certificate you made is trusted once it's installed on the phone). No CrossPoint? Pick "I don't use CrossPoint" at sign-in and start from any other source.
 - **One "Add a source" list** under Sync, with each service's own icon, grouped and tagged (e-reader, reading app, audiobooks, server…) and searchable.
 - **KOReader highlights, notes and bookmarks** from its own files on the same phone, over your Wi-Fi from KOReader on a Kindle, Kobo or PocketBook (its built-in SSH server, no plugin), or from HighlightSync / AnnotationSync on WebDAV.
-- **Moon+ Reader** through its WebDAV sync.
+- **Moon+ Reader** through its WebDAV sync, and **Librera** through its sync folder.
 - **Paper books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours.
-- **Web novels and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad…) with new-chapter alerts.
-- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, BookFusion, BookOrbit, Kavita, Komga, Readest, Readwise Reader, Spotify and Micro.blog.
-- **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList for manga. Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
+- **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Backup).
+- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Spotify, Storytel and Micro.blog.
+- **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
 
 <details>
 <summary>More on sources</summary>
@@ -277,6 +277,7 @@ Either way, you stay signed in to all your trackers.
 | Literal | both ways | both ways (moments) | ✅ (half stars) | — |
 | BookWyrm | both ways | both ways (quotes) | ✅ | ✅ |
 | Open Library | — (it has none) | your private note | stars | ✅ (Stopped Reading for books you didn't finish) |
+| Kitsu | both ways (by chapter) | — | ✅ (out of 20) | — |
 
 ### Where your reading comes from
 
@@ -287,6 +288,7 @@ Either way, you stay signed in to all your trackers.
 | KOReader on the same phone | — | ✅ | Its own files, no plugin needed |
 | KOReader elsewhere | — | ✅ | Over Wi-Fi through KOReader's own SSH server (no plugin), or the HighlightSync or AnnotationSync plugin on Koofr or any WebDAV |
 | Moon+ Reader | ✅ | ✅ | Its WebDAV sync (a free Koofr account works), read only |
+| Librera | ✅ | — | Its sync folder (Google Drive or another sync app keeps it current), read only |
 | Physical books | ✅ | ✅ | A photo of the page (page number and highlighted passage), barcode to add |
 | Reading timer | ✅ | — | Pages and minutes from a timed session |
 | MyAnimeList | ✅ (manga, both ways) | — | Your manga list read in, chapters you read sent back; MAL needs your own free API client ID |
@@ -298,11 +300,19 @@ Either way, you stay signed in to all your trackers.
 | Google Play Books | both ways (as a page) | yours come here, with their page | Your Google Books shelves kept both ways |
 | Audiobookshelf | both ways | — | Ebook and audiobook kept in line, exact to the sentence |
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
+| Emby | both ways | — | Same as Jellyfin (beta) |
 | BookFusion | both ways | — | Opens at your exact place |
 | BookOrbit | both ways | ✅ | Highlights at their exact spot; sign in with an API key (3.8+) |
 | Readest | both ways | both ways | Highlights at their exact spot; yours made in Readest come back. Books you read only in Readest come in from your Readest Cloud library (turn on "Send my Readest reading to other trackers") with their place, status and highlights, and go on to your other trackers |
 | Kavita | both ways | both ways (with your notes) | Bookmarks both ways, deletions too; matched by the file itself, no title guessing; sign in with an API key |
 | Komga | both ways (to the chapter) | — | Through Komga's KOReader sync (1.23+); needs the KOReader Sync role |
+| Grimmory / BookLore | both ways | — | Through Grimmory's (or BookLore's) KOReader sync; the KOReader username and password made there |
+| Calibre-Web | both ways | — | Through Calibre-Web Automated's KOReader sync (3.1+); your own Calibre-Web sign-in |
+| Stump | both ways | — | Through Stump's KOReader sync; an API key made in Stump |
+| Kobo | both ways | brought in (Kobo store books) | Your Kobo account's reading states, signed in with a code at kobo.com/activate; the e-reader and app pick it up when they sync |
+| PocketBook Cloud | read only | — | Where you are on your PocketBook e-reader and app |
+| Plex audiobooks | both ways | — | Audiobooks in a Plex music library (Prologue, Plexamp); signed in with a code at plex.tv/link |
+| Storytel | both ways | — | Your Storytel bookshelf's audiobooks (beta: Storytel has no public API) |
 | Readwise Reader | both ways | ✅ | Highlights on the book's document; finished books archived; an edit in Reader doesn't count as reading |
 | Spotify audiobooks | read only | — | Listening ahead moves the book; Resume in Spotify |
 | Micro.blog | ✅ | ✅ | Currently reading and Finished reading shelves |
@@ -316,6 +326,17 @@ Either way, you stay signed in to all your trackers.
 | Readwise | Every highlight with your notes, page and date, for its daily review |
 | Notion | A page per book: cover, highlights as quotes, notes in callouts |
 | Obsidian | A Markdown note per book in a vault folder you pick |
+| Logseq | A page per book in your graph's pages folder, as an outline (anything you add is kept) |
+| AnkiDroid | A flashcard per highlight in a Readync deck (needs AnkiDroid on the phone) |
+| Google Docs | A Doc per book in your Drive (uses the Google sign-in Readync is registered for, with the Docs API on) |
+| Tana | A node per book in your Inbox (API token) |
+| Zotero | Each book an item in your library, its highlights notes under it (API key) |
+| Reflect | Each new highlight added to that day's daily note |
+| Mem | A note per book |
+| Roam | A page per book, each passage a block (API token) |
+| Telegram · Discord | Each new highlight posted to a chat or channel of yours |
+| Webhook | Each new highlight as JSON to Zapier, Make, n8n, Home Assistant… |
+| Files | All of them at once as Markdown, CSV or Kindle's “My Clippings.txt” |
 
 <details>
 <summary><b>Web novels, sharing, importing, catalogs and price tracking</b></summary>
@@ -326,6 +347,7 @@ Either way, you stay signed in to all your trackers.
 | --- | :---: | --- |
 | Royal Road | ✅ | every few hours |
 | Scribble Hub | ✅ | every few hours |
+| Webtoon | ✅ | every few hours (new episodes) |
 | Archive of Our Own (AO3) | ✅ | daily |
 | Wattpad | ✅ | daily |
 | …and more | ✅ | daily |

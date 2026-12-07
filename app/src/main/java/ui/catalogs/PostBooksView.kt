@@ -337,6 +337,8 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
                 }
             }
         }
+        // Why its video wasn't read (pro: a reel that needs signing in, say).
+        t.note?.let { VSpace(8); Quiet(it, color = c.faint) }
         // A book the finder missed: a title among the words read off the picture, or one typed.
         VSpace(8)
         RowDivider()

@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 670
-        versionName = "4.62.10"
+        versionCode = 690
+        versionName = "4.67.1"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -92,14 +92,17 @@ android {
             java.srcDir(if (hasPrivate) "src/private/connectors" else "src/stubs/connectors")
             // The reading corner (pro only): its activity, page and manifest entry.
             java.srcDir(if (hasPrivate) "src/private/corner/java" else "src/stubs/corner")
+            // Reading a reel's video (pro only): yt-dlp downloads it for a moment.
+            java.srcDir(if (hasPrivate) "src/private/reels/java" else "src/stubs/reels")
             if (hasPrivate) {
+                res.srcDir("src/private/reels/res")
                 // The pro networks' marks (Instagram), kept out of the public code.
                 res.srcDir("src/private/connectors-res")
                 assets.srcDir("src/private/corner/assets")
                 manifest.srcFile("src/private/corner/AndroidManifest.xml")
             }
         }
-        getByName("lite") { java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner") }
+        getByName("lite") { java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner"); java.srcDir("src/stubs/reels") }
     }
 
     buildTypes {
@@ -160,6 +163,8 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     // Reads a book's ISBN barcode off a photo of the back cover, on the phone.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Pro only: yt-dlp with its own Python, to download a reel's video for a moment and read its books.
+    if (file("src/private").exists()) add("fullImplementation", "io.github.junkfood02.youtubedl-android:library:0.18.1")
     // A live barcode scanner (Google's, run by Play services): a framing box over the camera that
     // reads the ISBN the moment it's in view. Needs no camera permission in this app.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")

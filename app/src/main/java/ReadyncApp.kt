@@ -132,6 +132,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         }
         // Mihon's automatic backups, from the folder you chose.
         io.github.prithirajn.readync.ui.MihonFolder.install(this)
+        io.github.prithirajn.readync.ui.LibreraFolder.install(this)
         io.github.prithirajn.readync.ui.KoSidecarFolder.install(this)
         io.github.prithirajn.readync.source.BookFiles.dir = filesDir
         // A book's copy kept for quotes counts as its book file too (bookmarks' pages, exact places).
@@ -153,6 +154,8 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             }
         }
         io.github.prithirajn.readync.ui.ExportFolder.install(this)
+        io.github.prithirajn.readync.ui.AnkiBridge.install(this)
+        io.github.prithirajn.readync.ui.GoogleDocsAuth.install(this)
         Thread({
             // Which phone sends (with one phone, this one, without a word).
             runCatching { io.github.prithirajn.readync.sync.PostingDevice.start(this, store) }

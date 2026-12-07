@@ -24,7 +24,9 @@ private val RX_8 = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b")
 private val RX_9 = Regex("average-star-rating[^>]*>\\s*([0-9](?:\\.[0-9]+)?)")
 private val RX_10 = Regex("edit-progress[^>]*>\\s*<div[^>]*style=\"width:\\s*(\\d+)%\"")
 private val RX_11 = Regex("name=\"review\\[explanation\\]\"[^>]*value=\"([^\"]*)\"")
-private val RX_12 = Regex("href=\"(/read_instances/[^\"/?]+/edit[^\"]*)\"")
+// A read's edit link: "/edit-read-instance-from-book?book_id=…&read_instance_id=…" (Dec 2026), or the older "/read_instances/<id>/edit".
+private val RX_12 = Regex("href=\"(/edit-read-instance-from-book\\?[^\"]*|/read_instances/[^\"/?]+/edit[^\"]*)\"")
+private val RX_12_ID = Regex("read_instance_id=(\\d+)|/read_instances/(\\d+)/edit")
 private val RX_13 = Regex("href=\"(/read_instances/new[^\"]*)\"")
 private val RX_14 = Regex("(^|[\\[_])day\\b|day\\]")
 private val RX_15 = Regex("""(?i)name\s*=\s*["'][^"']*(day|month|year)""")
@@ -380,8 +382,10 @@ object StoryGraphTracker : Tracker {
     }
 
     private fun statusFrom(html: String): ReadStatus? {
-        val raw = Regex("class=\"read-status-label[^\"]*\"[^>]*>\\s*([^<]*?)\\s*</button>").find(html)
-            ?.groupValues?.get(1) ?: return null
+        // The status button's words, also when they sit inside a span or after an icon.
+        val raw = (Regex("class=\"read-status-label[^\"]*\"[^>]*>\\s*([^<]*?)\\s*</button>").find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+            ?: Regex("(?s)class=\"read-status-label[^\"]*\"[^>]*>(?:\\s*<[^>]+>)*\\s*([^<]+?)\\s*<").find(html)?.groupValues?.get(1))
+            ?: return null
         val t = Html.decode(raw).lowercase()
         return when {
             "currently reading" in t || "rereading" in t -> ReadStatus.READING
@@ -519,11 +523,13 @@ object StoryGraphTracker : Tracker {
 
     /** Where the newest read's dates are edited, from the book page; null when it has none to edit. */
     internal fun editReadPath(page: String): String? =
-        RX_12.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
+        // The newest read when there are several: the highest read id (they only grow).
+        RX_12.findAll(page).map { Html.decode(it.groupValues[1]) }
+            .maxByOrNull { p -> RX_12_ID.find(p)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toLongOrNull() ?: 0L }
 
     /** Where the newest read's dates are edited (or a read is added), from the book page. */
     internal fun readDatesFormPath(page: String, bookId: String): String =
-        RX_12.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
+        editReadPath(page)
             ?: RX_13.find(page)?.groupValues?.get(1)?.let { Html.decode(it) }
             ?: "/read_instances/new?book_id=$bookId"
 
@@ -586,7 +592,11 @@ object StoryGraphTracker : Tracker {
             fun parse(html: String): DateForm? {
                 // Allow attribute values inside quotes to contain '>' characters (such as data-action="turbo:submit-end->window#...")
                 val forms = Regex("""(?is)<form\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</form>""").findAll(html).toList()
-                val m = forms.firstOrNull { "read_instance" in it.value } ?: forms.firstOrNull { f -> RX_15.containsMatchIn(f.value) } ?: return null
+                // Never the "Add a reread" form (fields "new_read_instance[…]"): sent, it adds a whole new read.
+                // Older versions sent it for dates, and a finished book got three identical reads
+                // (StoryGraph's own edit link moved, so the page offered only that form).
+                val editable = forms.filterNot { "new_read_instance" in it.value || "/read_instances/new" in it.value }
+                val m = editable.firstOrNull { "read_instance" in it.value } ?: editable.firstOrNull { f -> RX_15.containsMatchIn(f.value) } ?: return null
                 val formTag = m.groupValues[1]
                 val rawAction = attr(formTag, "action").orEmpty().trim()
                 // Action must be a real address (starts with '/' or 'http'). If malformed or junk (like "submit-end->window"), leave empty to fallback to the page's own URL.
@@ -628,7 +638,16 @@ object StoryGraphTracker : Tracker {
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val html = bookPage(session, link)
-        if (statusFrom(html) == status) return
+        val now = statusFrom(html)
+        if (now == status) return
+        // Its status not read off the page (5 Dec): "read" isn't sent blind. Sent to a book already
+        // read, StoryGraph adds another read, and the next date sync gives it the same days: the
+        // same book three times over in the Read list, all "Finished" the same day. A finished read
+        // already there (its "edit" link) means it's read; else it waits for a page that says.
+        if (now == null && status == ReadStatus.FINISHED) {
+            if (editReadPath(html) != null) return
+            throw io.github.prithirajn.readync.net.SkipException("StoryGraph's page didn't say this book's status, so it wasn't marked Read (to keep from adding a second read)")
+        }
         val csrf = csrfOf(html)
         val slug = when (status) {
             ReadStatus.TO_READ -> "to-read"

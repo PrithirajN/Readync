@@ -30,4 +30,21 @@ class PriceMatchTest {
         val b = Book("x", "The Book Thief", null, 0.0, null, 0)
         assertFalse(BookPrices.matches(b, "The Thief"))
     }
+
+    @Test fun aSharedFirstWordIsNotTheBook() {
+        val b = Book("x", "Batman by Scott Snyder and Greg Capullo Omnibus Volume 1", "Scott Snyder", 0.0, null, 0)
+        assertFalse(BookPrices.matches(b, "Batman: Black Mirror the Deluxe Edition"))
+        assertTrue(BookPrices.matches(b, "Batman by Scott Snyder and Greg Capullo Omnibus Vol. 1"))
+        assertTrue(BookPrices.matches(b, "Batman by Scott Snyder & Greg Capullo Omnibus Volume 1"))
+    }
+
+    @Test fun anotherIsbnNeedsTheSameTitle() {
+        val b = Book("x", "Batman by Scott Snyder and Greg Capullo Omnibus Volume 1", "Scott Snyder", 0.0, null, 0, isbn = "9781779513083")
+        assertFalse(BookPrices.matches(b, "Batman by Scott Snyder and Greg Capullo Omnibus Vol. 2", "9781779527141"))
+        assertFalse(BookPrices.matches(b, "Batman: Black Mirror the Deluxe Edition", "9781401247683"))
+        assertTrue(BookPrices.matches(b, "Batman by Scott Snyder and Greg Capullo Omnibus Volume 1", "9781779513083"))
+        val lw = Book("y", "Leviathan Wakes", "James S. A. Corey", 0.0, null, 0, isbn = "9780316129084")
+        assertTrue(BookPrices.matches(lw, "Leviathan Wakes 10th Anniversary Edition", "9780356517438"))
+        assertFalse(BookPrices.matches(lw, "Leviathan Wakes Graphic Companion", "9780000000002"))
+    }
 }

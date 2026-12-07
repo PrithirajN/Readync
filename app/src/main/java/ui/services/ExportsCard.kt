@@ -18,7 +18,7 @@ import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpType
 
-/** Highlights, quotes and notes sent on to Readwise, Notion and an Obsidian vault after each sync. */
+/** Highlights, quotes and notes sent on to Readwise, Notion, Obsidian and the other places after each sync. */
 @Composable
 fun ExportsCard(vm: AppViewModel, state: Snapshot) {
     val c = Cp.colors
@@ -30,7 +30,8 @@ fun ExportsCard(vm: AppViewModel, state: Snapshot) {
     NotionExport(vm, state)
     VSpace(12)
     ObsidianExport(vm, state)
-    if (state.readwiseToken != null || state.notionToken != null || state.obsidianFolder != null) {
+    MoreExportsSection(vm, state)
+    if (state.readwiseToken != null || state.notionToken != null || state.obsidianFolder != null || io.github.prithirajn.readync.sync.MoreExports.places.any { io.github.prithirajn.readync.sync.MoreExports.on(state, it.id) }) {
         VSpace(16)
         BigButton("Export now", { busy = true; vm.exportNow { busy = false } }, busy = busy)
     }

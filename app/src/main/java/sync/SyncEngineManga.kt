@@ -317,6 +317,7 @@ internal fun SyncEngine.sendChapterTrackers(s: io.github.prithirajn.readync.sour
     runCatching { sendMangaUpdates(s) }
     runCatching { sendAniList(s) }
     runCatching { sendMal(s) }
+    runCatching { sendMangaDex(s) }
 }
 
 /** Each volume (or issue) as a book here: new ones added, ones further along moved ahead. Returns how many moved. */
@@ -530,4 +531,29 @@ internal fun SyncEngine.sendAniList(s: io.github.prithirajn.readync.source.Mihon
         store.update { it.copy(mangaLinks = it.mangaLinks.copy(anilistError = "AniList signed you out; sign in again.")) }
         throw e
     }
+}
+
+/** Chapters read here, marked read on MangaDex (and the series followed); never marks one unread. */
+internal fun SyncEngine.sendMangaDex(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    val md = io.github.prithirajn.readync.source.MangaDexAccount
+    if (md.of(store.snapshot) == null || s.comic == true) return
+    val chapter = s.chapters.filter { it.read && !it.url.startsWith("al:") }.mapNotNull { it.number }.maxOrNull() ?: return
+    if (md.sentChapter(store.snapshot, s.key) >= chapter) return
+    val id = md.seriesId(store.snapshot, s.key)
+        ?: store.snapshot.mangaMaps[s.key]?.takeIf { it.source == "mangadex" && it.mangadexId.isNotBlank() }?.mangadexId
+        // Mihon's MangaDex source keeps "/manga/<its id>".
+        ?: Regex("^/manga/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$").find(s.url)?.groupValues?.get(1)
+        ?: run {
+            val missKey = "md|" + s.key
+            val missed = store.snapshot.mangaMissing[missKey]?.let { System.currentTimeMillis() / 1000 - it < MANGA_RETRY_DAYS * DAY } == true
+            if (missed || !mayLookUp()) return
+            mangaLookups++
+            io.github.prithirajn.readync.source.MangaDex.find(s.title, s.anilistId, s.malId, s.mangaUpdatesId)?.first.also { found ->
+                if (found == null) store.update { it.copy(mangaMissing = it.mangaMissing + (missKey to System.currentTimeMillis() / 1000)) }
+            }
+        }
+    if (id == null) { store.log("mangadex", "\u201C${s.title}\u201D isn't on MangaDex under that title"); return }
+    md.send(store, id, chapter)
+    md.noteSent(store, s.key, id, chapter)
+    store.log("mangadex", "\u201C${s.title}\u201D: chapter ${io.github.prithirajn.readync.sync.ComicIssues.label(chapter)}")
 }

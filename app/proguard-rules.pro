@@ -41,3 +41,13 @@
 -keep class org.godotengine.** { *; }
 -dontwarn org.godotengine.**
 -keep class io.github.prithirajn.readync.SimBridge { *; }
+
+# Pro: youtubedl-android (yt-dlp for a reel's video). Its classes and Jackson's are read reflectively.
+-keep class com.yausername.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn java.beans.**
+# Its unzipping (commons-compress) makes its zip extra-field classes by reflection: kept whole.
+-keep class org.apache.commons.compress.** { *; }
+-keep class org.apache.commons.io.** { *; }

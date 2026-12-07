@@ -118,7 +118,7 @@ internal fun TrackerName(t: Tracker) {
 // Where your reading is recorded (shelves, dates, stars, reviews), not where you read. Open Library,
 // Literal and BookWyrm joined on 4 Dec: they had been listed under Sources. Google Books stays a source
 // (it is Play Books, where you read, with its place both ways).
-internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm")
+internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm", "kitsu")
 internal fun isBookTracker(t: Tracker) = t.id in BOOK_TRACKERS
 
 /** Which way a reading app goes: both ways, or only bringing your place in. */

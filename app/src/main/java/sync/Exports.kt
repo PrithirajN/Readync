@@ -331,6 +331,8 @@ object Exports {
                 )
             }
         }
+        // The other places (AnkiDroid, Logseq, a webhook, Telegram, Discord, Tana, Zotero, Reflect, Mem, Roam, Google Docs).
+        MoreExports.run(store)
     }
 }
 

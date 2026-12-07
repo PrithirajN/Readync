@@ -835,3 +835,41 @@ internal fun KosyncSheet(vm: AppViewModel, onClose: () -> Unit) {
         }
     }
 }
+
+/** Librera through its sync folder: chosen once; every device's places in it come in. */
+@Composable
+internal fun LibreraCard(vm: AppViewModel, state: Snapshot, onRemoved: () -> Unit) {
+    val c = Cp.colors
+    val lib = io.github.prithirajn.readync.source.Librera
+    val folder = lib.folder(state)
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setLibreraFolder(it) } }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            if (folder == null) {
+                Quiet("Read in Librera? It keeps each book's place in its sync folder (the Librera folder on your phone, kept in step across devices by its Google Drive sync or another sync app). Choose that folder and your places reach your trackers too; books you start in Librera are added to your library.")
+                VSpace(10)
+                Text("In Librera first:", style = CpType.label, color = c.text)
+                Quiet("Settings \u2192 Sync: turn on syncing (Google Drive, or point its Profiles folder at a folder your sync app keeps).")
+                VSpace(12)
+                PillButton("Choose Librera's folder", { pick.launch(null) }, outlined = false)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ServiceTile("Librera", 40.dp)
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text("Librera", style = CpType.bodyStrong, color = c.text)
+                        val err = lib.error(state)
+                        if (err != null) AnimatedQuiet(err, color = c.errorText, maxLines = 3)
+                        else lib.okAt(state).takeIf { it > 0 }?.let { AnimatedQuiet("Checked ${ago(it)}", color = c.faint, maxLines = 1) }
+                    }
+                }
+                VSpace(12)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Check now", { vm.checkLibrera() })
+                    PillButton("Change folder", { pick.launch(null) })
+                    PillButton("Remove", { vm.removeLibrera(); onRemoved() }, danger = true)
+                }
+            }
+        }
+    }
+}

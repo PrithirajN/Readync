@@ -339,6 +339,9 @@ object LibraryThingTracker : Tracker {
             rows[rows.lastIndex] = (started?.toString() ?: last.first) to (finished?.toString() ?: "")
         } else if (finished != null && last != null && last.second == finished.toString()) {
             if (started != null && last.first.isEmpty()) rows[rows.lastIndex] = started.toString() to last.second else return
+        } else if (finished != null && started != null && last != null && last.first == started.toString()) {
+            // The same read with its finish day corrected here: moved, not a second read added.
+            rows[rows.lastIndex] = last.first to finished.toString()
         } else {
             rows += (started?.toString() ?: "") to (finished?.toString() ?: "")
         }

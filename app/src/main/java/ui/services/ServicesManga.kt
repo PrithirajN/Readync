@@ -172,6 +172,8 @@ internal fun MihonCard(
             }
         }
     }
+    VSpace(10)
+    MangaDexCard(vm, state)
     if (state.comicMaps.isNotEmpty()) {
         VSpace(16)
         SectionTitle("Comics as volumes")
@@ -754,6 +756,100 @@ internal fun MangaUpdatesSheet(vm: AppViewModel, onClose: () -> Unit) {
                 },
                 busy = busy,
                 enabled = user.isNotBlank() && pass.isNotBlank() && !busy,
+            )
+        }
+    }
+}
+
+/** MangaDex: chapters read here marked read there, the series followed. Linked with a personal API client. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MangaDexCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val md = io.github.prithirajn.readync.source.MangaDexAccount
+    val a = md.of(state)
+    var linking by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            if (a == null) {
+                Quiet("Read on MangaDex too? Link it and the chapters you reach here are marked read there, with the series followed and set to Reading. Never marks anything unread.")
+                VSpace(12)
+                PillButton("Link MangaDex", { linking = true })
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ServiceTile("MangaDex", 40.dp)
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text(a.user, style = CpType.bodyStrong, color = c.text)
+                        Quiet("MangaDex" + (md.sentCount(state).takeIf { it > 0 }?.let { " \u00B7 $it series sent" } ?: ""), maxLines = 1)
+                        if (a.error != null) AnimatedQuiet(a.error, color = c.errorText, maxLines = 2)
+                        else a.okAt.takeIf { it > 0 }?.let { AnimatedQuiet("Up to date ${ago(it)}", color = c.faint, maxLines = 1) }
+                    }
+                }
+                VSpace(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (a.error != null) PillButton("Sign in again", { linking = true })
+                    PillButton("Disconnect", { removing = true }, danger = true)
+                }
+            }
+        }
+    }
+    if (linking) MangaDexSheet(vm) { linking = false }
+    if (removing) ConfirmSheet(
+        title = "Disconnect MangaDex?",
+        body = "Chapters stop being marked read there. Nothing is changed on MangaDex.",
+        action = "Disconnect",
+        onConfirm = { vm.removeMangaDex() },
+        onClose = { removing = false },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MangaDexSheet(vm: AppViewModel, onClose: () -> Unit) {
+    val c = Cp.colors
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var cid by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
+        ) {
+            Text("Link MangaDex", style = CpType.section, color = c.text)
+            VSpace(6)
+            Quiet("MangaDex lets other apps in through a personal API client you make once: on mangadex.org, Settings \u203A API Clients \u203A Create (any name). Once it's approved, copy its client id and secret here, with your username and password. The password is only used to sign in; the session is kept, encrypted.")
+            VSpace(14)
+            CpTextField(user, { user = it; error = null }, "Username")
+            VSpace(10)
+            CpTextField(pass, { pass = it; error = null }, "Password", password = true)
+            VSpace(10)
+            CpTextField(cid, { cid = it.trim(); error = null }, "Client id", placeholder = "personal-client-…", mono = true)
+            VSpace(10)
+            CpTextField(secret, { secret = it.trim(); error = null }, "Client secret", password = true, mono = true)
+            error?.let { VSpace(8); Quiet(it, color = c.errorText) }
+            VSpace(14)
+            BigButton(
+                if (busy) "Signing in\u2026" else "Link",
+                {
+                    busy = true
+                    vm.linkMangaDex(user, pass, cid, secret) { e -> busy = false; if (e == null) onClose() else error = e }
+                },
+                busy = busy,
+                enabled = user.isNotBlank() && pass.isNotBlank() && cid.isNotBlank() && secret.isNotBlank() && !busy,
             )
         }
     }

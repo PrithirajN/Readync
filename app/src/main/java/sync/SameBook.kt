@@ -71,7 +71,7 @@ object SameBook {
         return s.books.values.filter { b ->
             if (b.isMangaOrComic || ManualBooks.isManual(b)) return@filter false
             // From a tracker's own history: those are chosen one by one, on purpose.
-            if (b.held) return@filter b.origin == KoHighlightSync.ORIGIN || b.origin == "kindle" || b.origin == "moonreader" || b.origin == "libby"
+            if (b.held) return@filter b.origin == KoHighlightSync.ORIGIN || b.origin == "kindle" || b.origin == "moonreader" || b.origin == "librera" || b.origin == "libby"
             val mine = trackers.filter { it != b.origin }
             mine.isNotEmpty() && mine.all { t -> s.link(t, b.document)?.let { it.source == LinkSource.NONE && it.note == "Not synced" } == true }
         }.sortedByDescending { it.timestamp }

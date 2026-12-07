@@ -91,10 +91,33 @@ internal object GoodreadsEditor {
         }
     }
 
-    fun state(html: String): State? {
+    /**
+     * This book's own reads and id, by its Goodreads number [legacyId]. The editor page carries
+     * other books' shelvings too (7 Dec): the first "readingSessions" on it can be another book's
+     * empty list, which read as "no reads yet", so each date sync added the same finished read
+     * again (one book had 22). The list is taken from the shelving whose book has this number.
+     */
+    internal fun ownReads(f: String, legacyId: String): Pair<String, JSONArray>? {
+        val marks = Regex("\"legacyId\":\"?" + Regex.escape(legacyId) + "\\b").findAll(f).toList()
+        for (m in marks) {
+            val before = f.substring(maxOf(0, m.range.first - 400), m.range.first)
+            val id = RX_2.findAll(before).lastOrNull()?.groupValues?.get(1) ?: continue
+            val nextBook = f.indexOf("\"legacyId\":", m.range.last + 1).let { if (it < 0) f.length else it }
+            val at = f.indexOf("\"readingSessions\":", m.range.last + 1)
+            if (at < 0 || at > nextBook) continue
+            val arr = runCatching { JSONTokener(f.substring(at + "\"readingSessions\":".length)).nextValue() as? JSONArray }.getOrNull() ?: continue
+            return id to arr
+        }
+        return null
+    }
+
+    fun state(html: String, legacyId: String? = null): State? {
         val f = flight(html) ?: return null
-        val sessions = property<JSONArray>(f, "readingSessions") ?: JSONArray()
-        val bookId = sessions.optJSONObject(0)?.str("bookId")
+        val own = legacyId?.let { ownReads(f, it) }
+        // Its own reads not found by number: not guessed from another book's (a wrong "none" adds reads).
+        if (legacyId != null && own == null) return null
+        val sessions = own?.second ?: property<JSONArray>(f, "readingSessions") ?: JSONArray()
+        val bookId = own?.first ?: sessions.optJSONObject(0)?.str("bookId")
             ?: RX_1.find(f)?.groupValues?.get(1)
             ?: RX_2.find(f)?.groupValues?.get(1)
             ?: return null
@@ -204,6 +227,18 @@ internal object GoodreadsEditor {
                 closed = true
             } else {
                 out.put(s)
+            }
+        }
+        // The same read with its finish day changed here (a corrected date): that read's day moved,
+        // not a second read added beside it.
+        if (!closed && started != null) {
+            for (i in out.length() - 1 downTo 0) {
+                val s = out.optJSONObject(i) ?: continue
+                if (s.str("bookId") == state.bookId && hasEnd(s) && sameDay(s.opt("startedDate"), started)) {
+                    out.put(i, JSONObject(s.toString()).put("endedDate", dateObj(finished)))
+                    closed = true
+                    break
+                }
             }
         }
         if (!closed) {

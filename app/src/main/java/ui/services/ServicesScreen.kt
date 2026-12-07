@@ -368,6 +368,12 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 trailing = { Health.moon(state)?.let { h -> HealthLight(h) { vm.checkMoon() } } },
                             ) { page = "moon" }
                         }
+                        io.github.prithirajn.readync.source.Librera.folder(state)?.let { RowDivider()
+                            NavRow(
+                                R.drawable.lucide_book_open, "Librera", tile = "Librera", tags = listOf("\u2190 Brings in"),
+                                summary = io.github.prithirajn.readync.source.Librera.error(state) ?: "Its sync folder",
+                            ) { page = "librera" }
+                        }
                         // Reading apps and servers linked here, in the same list: one place for everything you read in.
                         linkedApps.forEachIndexed { i, t ->
                             RowDivider()
@@ -384,6 +390,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         if (state.mihon == null && state.anilist == null) add(Triple("mihon", "Manga & comics", "Mihon, AniList, MangaUpdates"))
                         if (state.kosync == null) add(Triple("kosync", "KOSync server", "KOReader's progress sync"))
                         if (state.moon == null) add(Triple("moon", "Moon+ Reader", "Its WebDAV sync"))
+                        if (io.github.prithirajn.readync.source.Librera.folder(state) == null) add(Triple("librera", "Librera", "Its sync folder"))
                     }
                     // One way to add anything you read in: sources and reading apps alike, grouped, each with tags.
                     val choices = sourceChoices(unsetSources, moreApps, onPage = { addingSource = false; page = it }, onApp = { addingSource = false; signingIn = it })
@@ -485,7 +492,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
         val socialPages = SocialNets.all().map { "social:${it.id}" }
         SettingsSheet(
             when (p) {
-                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "kohl" -> "KOReader highlights & bookmarks"
+                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "librera" -> "Librera"; "kohl" -> "KOReader highlights & bookmarks"
                 "sync" -> "Sync settings"; "ai" -> "On-device AI"; "backup" -> "Backup & import"; "threads" -> "Threads"; "socials" -> "Post elsewhere"; in socialPages -> SocialNets.title(p.removePrefix("social:")); "exports" -> "Export highlights"; "readwise" -> "Readwise"; "notion" -> "Notion"; "obsidian" -> "Obsidian"; "storage" -> "Storage"; else -> "App update"
             },
             onClose = { page = null },
@@ -533,10 +540,11 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                 in socialPages -> SocialPage(vm, state, p.removePrefix("social:"))
                 "exports" -> ExportsCard(vm, state)
                 "readwise", "notion", "obsidian" -> ExportPage(vm, state, p)
+                "librera" -> LibreraCard(vm, state, onRemoved = { page = null })
                 "moon" -> MoonCard(vm, state, onAdd = { addingMoon = true }, onGuide = { moonGuide = true }, onRemove = { page = null; removingMoon = true })
                 "sync" -> SyncSettingsCard(vm, state)
                 "ai" -> OnDeviceAiCard(vm, state)
-                "backup" -> { BackupCard(vm); VSpace(16); HistoryImportCard(vm) }
+                "backup" -> { BackupCard(vm); VSpace(16); HistoryImportCard(vm); VSpace(16); WebFollowsCard(vm) }
                 "storage" -> StorageCard(vm, onAi = { page = "ai" })
                 else -> AppUpdateCard(vm, state, appVersion)
             }

@@ -143,7 +143,8 @@ object UpcomingSff {
     fun fetchLitRpg(now: Long = System.currentTimeMillis() / 1000): List<Book> =
         LITRPG_PRESSES.flatMap { p -> runCatching { fetchPress(p, now) }.getOrDefault(emptyList()) } +
             runCatching { fetchRadar() }.getOrDefault(emptyList()) +
-            runCatching { fetchSequelWatch() }.getOrDefault(emptyList())
+            runCatching { fetchSequelWatch() }.getOrDefault(emptyList()) +
+            runCatching { fetchRedditLists(now) }.getOrDefault(emptyList())
 
     private fun get(url: String, accept: String = "text/html,*/*"): String? = runCatching {
         Http.request("GET", url, mapOf("Accept" to accept, "User-Agent" to DESKTOP), timeoutMs = 25_000)
@@ -196,6 +197,141 @@ object UpcomingSff {
         repeat(2) { t = t.replace(RX_8, "$1") }
         t = t.replace(RX_9, "").replace(RX_10, ": ").replace(RX_11, " ").trim().trimEnd(':', ',').trim()
         return t.ifBlank { raw } to number
+    }
+
+    // ---- r/litrpg's monthly release lists ----
+
+    private const val REDDIT_UA = "Readync/4 (Android; upcoming LitRPG from r/litrpg's release lists)"
+    private val LIST_TITLE = Regex("""(?i)\b($MONTH)\s+(\d{4})\b.*\brelease\s+list""")
+
+    /**
+     * r/litrpg's monthly release lists ("December 2026 LitRPG Ebook Release List…"): this month's
+     * and next month's (and last month's, for the last few weeks), found by the sub's own search,
+     * each read whole from its JSON. Self-published LitRPG, which the presses and calendars miss.
+     */
+    fun fetchRedditLists(now: Long = System.currentTimeMillis() / 1000): List<Book> {
+        val r = Http.request(
+            "GET", "https://www.reddit.com/r/litrpg/search.json?q=%22release%20list%22&restrict_sr=1&sort=new&t=year&limit=12&raw_json=1",
+            mapOf("Accept" to "application/json", "User-Agent" to REDDIT_UA), timeoutMs = 20_000,
+        )
+        if (!r.ok) return emptyList()
+        val today = java.time.Instant.ofEpochSecond(now).atZone(ZoneId.systemDefault()).toLocalDate()
+        val wanted = (-1..1).map { today.plusMonths(it.toLong()).let { d -> d.year to d.monthValue } }.toSet()
+        val posts = org.json.JSONObject(r.body).optJSONObject("data")?.optJSONArray("children") ?: return emptyList()
+        val out = ArrayList<Book>()
+        val done = HashSet<Pair<Int, Int>>()
+        for (i in 0 until posts.length()) {
+            val d = posts.optJSONObject(i)?.optJSONObject("data") ?: continue
+            val m = LIST_TITLE.find(d.optString("title")) ?: continue
+            val ym = m.groupValues[2].toInt() to (MONTHS.indexOfFirst { it.equals(m.groupValues[1], true) } + 1)
+            if (ym !in wanted || !done.add(ym)) continue
+            val link = "https://www.reddit.com" + d.optString("permalink")
+            out += parseRedditList(d.optString("selftext"), ym.first, ym.second, link)
+        }
+        return out
+    }
+
+    private val MD_LINK = Regex("""\[([^\]]+)]\(([^)\s]+)[^)]*\)""")
+    private val SHORT_MONTHS = MONTHS.map { it.take(3) }
+
+    /** "Dec 1", "December 1st", "1 Dec", "12/1", "2026-12-01", or just "1" in a list for [month]: that day, else null. */
+    internal fun redditDay(s: String, year: Int, month: Int): Long? {
+        val t = s.replace("**", "").replace("*", "").trim()
+        dayOfIso(t)?.let { return it }
+        Regex("""(?i)\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b""").find(t)?.let { m ->
+            val mo = SHORT_MONTHS.indexOfFirst { m.groupValues[1].take(3).equals(it, true) } + 1
+            if (mo > 0) return dayOf(if (mo < month - 6) year + 1 else year, mo, m.groupValues[2].toInt())
+        }
+        Regex("""(?i)\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\b""").find(t)?.let { m ->
+            val mo = SHORT_MONTHS.indexOfFirst { m.groupValues[2].take(3).equals(it, true) } + 1
+            if (mo > 0) return dayOf(year, mo, m.groupValues[1].toInt())
+        }
+        Regex("""^(\d{1,2})/(\d{1,2})(?:/\d{2,4})?$""").find(t)?.let { m -> return dayOf(year, m.groupValues[1].toInt(), m.groupValues[2].toInt()) }
+        Regex("""^(\d{1,2})(?:st|nd|rd|th)?$""").find(t)?.let { m -> return dayOf(year, month, m.groupValues[1].toInt()) }
+        return null
+    }
+
+    /**
+     * A release list's markdown as books: a table (by its header's Date, Title/Book, Author,
+     * Series and Format columns; a row's link is its store page) or, between day headings ("**Dec
+     * 3**"), lines like "[Title](link) by Author" or "Title (Series #2) - Author". Audiobook
+     * sections and rows are left out (the same books).
+     */
+    internal fun parseRedditList(md: String, year: Int, month: Int, postUrl: String?): List<Book> {
+        val out = ArrayList<Book>()
+        val seen = HashSet<String>()
+        var cols: Map<String, Int>? = null
+        var currentDay: Long? = null
+        var audio = false
+        fun add(rawTitle: String, author: String?, seriesCell: String?, link: String?, day: Long?) {
+            val d = day ?: return
+            var raw = rawTitle.replace("**", "").replace("*", "").trim()
+            if (raw.length < 2) return
+            // "Title (Series #3)" / "Title (Series Book 3)": the series in brackets.
+            var series = seriesCell?.replace(RX_27, "")?.trim()?.ifBlank { null }
+            Regex("""\(([^()]+?)\s*(?:#|book\s*|vol\.?\s*)(\d{1,3})\)\s*$""", RegexOption.IGNORE_CASE).find(raw)?.let { m ->
+                if (series == null) series = m.groupValues[1].trim().trimEnd(',')
+                val head = raw.substring(0, m.range.first).trim()
+                raw = if (Regex("""\b${m.groupValues[2]}$""").containsMatchIn(head)) head else head + " " + m.groupValues[2]
+            }
+            val (title, number0) = cleanLitRpgTitle(raw, series)
+            val number = number0 ?: seriesCell?.let { RX_28.find(it)?.groupValues?.get(1) }
+            if (!seen.add(title.lowercase() + "|" + d)) return
+            out += Book(
+                title = title, series = series, number = number, author = author?.replace("**", "")?.trim()?.ifBlank { null }, publisher = null,
+                day = d, genre = LITRPG, url = link?.takeIf { it.startsWith("http") } ?: postUrl, cover = coverFor(link), blurb = null, source = "r/litrpg",
+            )
+        }
+        for (rawLine in md.lines()) {
+            val l = rawLine.trim()
+            if (l.isEmpty()) { cols = null; continue }
+            if (l.count { it == '|' } >= 2) {
+                val cells = l.trim('|').split('|').map { it.trim() }
+                if (cells.all { it.matches(Regex("^:?-+:?$")) || it.isEmpty() }) continue
+                val c = cols
+                if (c == null) {
+                    val names = cells.map { MD_LINK.replace(it, "$1").replace("*", "").lowercase() }
+                    fun idx(vararg keys: String) = names.indexOfFirst { n -> keys.any { it in n } }
+                    val t = idx("title", "book", "name")
+                    if (t >= 0) { cols = mapOf("title" to t, "author" to idx("author", "writer"), "series" to idx("series"), "date" to idx("date", "release", "day"), "format" to idx("format", "type")); continue }
+                    // A table with no header: title first, then author.
+                    cols = mapOf("title" to 0, "author" to 1, "series" to -1, "date" to -1, "format" to -1)
+                }
+                val k = cols!!
+                fun cell(name: String) = k[name]?.takeIf { it >= 0 }?.let { cells.getOrNull(it) }
+                if (cell("format")?.contains("audio", true) == true || audio) continue
+                val titleCell = cell("title") ?: continue
+                val linked = MD_LINK.find(titleCell)
+                val link = linked?.groupValues?.get(2) ?: cells.firstNotNullOfOrNull { MD_LINK.find(it)?.groupValues?.get(2)?.takeIf { u -> "amazon." in u || "amzn" in u } }
+                val day = cell("date")?.let { redditDay(MD_LINK.replace(it, "$1"), year, month) } ?: currentDay
+                add(MD_LINK.replace(titleCell, "$1"), cell("author")?.let { MD_LINK.replace(it, "$1") }, cell("series")?.let { MD_LINK.replace(it, "$1") }, link, day)
+                continue
+            }
+            cols = null
+            val plainLine = MD_LINK.replace(l, "$1").replace(Regex("^#+\\s*"), "").replace(Regex("^[-*+•]\\s+"), "").trim()
+            val bare = plainLine.replace("*", "").trim()
+            // A heading: a day ("Dec 3", "**December 3rd**") or a section (audiobooks left out).
+            val isHeading = l.startsWith("#") || (l.startsWith("**") && l.endsWith("**")) || bare.length <= 24 && redditDay(bare, year, month) != null
+            if (isHeading) {
+                audio = bare.contains("audio", true)
+                redditDay(bare, year, month)?.let { currentDay = it }
+                continue
+            }
+            if (audio) continue
+            // "Dec 3 - Title by Author" on one line: its own day first.
+            var rest = bare
+            var day = currentDay
+            Regex("""^([A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}/\d{1,2})\s*[-–—:]\s*""").find(rest)?.let { m -> redditDay(m.groupValues[1], year, month)?.let { day = it; rest = rest.substring(m.range.last + 1) } }
+            val link = MD_LINK.find(l)?.groupValues?.get(2)
+            val by = Regex("""^(.+?)\s+by\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest)
+            val dash = Regex("""^(.+?)\s+[-–—]\s+(.+)$""").find(rest)
+            when {
+                by != null -> add(by.groupValues[1], by.groupValues[2], null, link, day)
+                dash != null -> add(dash.groupValues[1], dash.groupValues[2], null, link, day)
+                link != null && ("amazon." in link || "amzn" in link) -> add(rest, null, null, link, day)
+            }
+        }
+        return out
     }
 
     /** SequelWatch's dated sequels ("Memory's Flame (The Wandering Inn #20)"), with each series' genre from its front page. */

@@ -312,6 +312,7 @@ class SyncEngine(internal val store: Store) {
                     "Manga" to { Primary.within("mihon") { pullManga() } },
                     ("KOSync" to { Primary.within("kosync") { pullKosync() } }).takeIf { store.snapshot.kosync != null },
                     ("Moon+ Reader" to { Primary.within("moonreader") { runCatching { pullMoon() } }; Unit }).takeIf { store.snapshot.moon != null },
+                    ("Librera" to { Primary.within("librera") { runCatching { pullLibrera() } }; Unit }).takeIf { io.github.prithirajn.readync.source.Librera.folder(store.snapshot) != null },
                     ("KOReader highlights" to { Primary.within("koreader") { runCatching { pullKoHighlights() } }; Unit }).takeIf { store.snapshot.koHl != null || store.snapshot.koLocal != null || store.snapshot.koSsh?.enabled == true },
                 )) { (name, pull) -> timed(name) { pull() } }
                 step("Tracker shelves")

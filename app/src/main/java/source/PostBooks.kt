@@ -97,13 +97,14 @@ object PostBooks {
         }
     }
 
-    data class Trap(val post: Post, val books: List<Found>, val at: Long, val seen: List<String> = emptyList(), val covers: List<Slot> = emptyList()) {
+    data class Trap(val post: Post, val books: List<Found>, val at: Long, val seen: List<String> = emptyList(), val covers: List<Slot> = emptyList(), val note: String? = null) {
         fun toJson(): JSONObject = JSONObject().put("url", post.url).put("platform", post.platform)
             .put("covers", JSONArray().also { a -> covers.forEach { a.put(it.toJson()) } })
             .put("creator", post.creator ?: JSONObject.NULL).put("caption", post.caption ?: JSONObject.NULL)
             .put("thumb", post.thumbnail ?: JSONObject.NULL).put("at", at)
             .put("books", JSONArray().also { a -> books.forEach { a.put(it.toJson()) } })
             .put("seen", JSONArray(seen))
+            .put("note", note ?: JSONObject.NULL)
 
         companion object {
             fun from(o: JSONObject) = Trap(
@@ -117,6 +118,7 @@ object PostBooks {
                 o.optLong("at"),
                 o.optJSONArray("seen")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifBlank { null } } }.orEmpty(),
                 o.optJSONArray("covers")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Slot::from) } }.orEmpty(),
+                if (o.isNull("note")) null else o.optString("note").ifBlank { null },
             )
         }
     }
@@ -162,6 +164,7 @@ object PostBooks {
             "threads.net" in u || "threads.com" in u -> "Threads"
             "x.com/" in u || "twitter.com/" in u -> "X"
             "pinterest." in u || "pin.it" in u -> "Pinterest"
+            "reddit.com/" in u || "redd.it/" in u -> "Reddit"
             else -> null
         }
     }
@@ -249,6 +252,9 @@ object PostBooks {
                     return Post(url, platform, e.user, e.caption, e.pictures.firstOrNull())
             }
         }
+        // Reddit: the whole post from its own JSON (the page's description stops after a line or two,
+        // and a release list runs to dozens of books).
+        if (platform == "Reddit") runCatching { redditPost(url) }.getOrNull()?.let { return it }
         // The platform's public oEmbed first: the caption without signing in.
         val oembed = when (platform) {
             "TikTok" -> "https://www.tiktok.com/oembed?url=" + URLEncoder.encode(url.substringBefore('?'), "UTF-8")
@@ -283,6 +289,56 @@ object PostBooks {
         }
         if (caption == null && thumb == null) throw PostException("Couldn't read that post (it may be private, or the site turned the app away)")
         return Post(url, platform, creator, caption?.let { android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim() }, thumb)
+    }
+
+    /** A Reddit post (title and text, its list's tables and links turned into "Title by Author" lines), or null. */
+    private fun redditPost(url: String): Post? {
+        val clean = url.substringBefore('?').substringBefore('#').trimEnd('/')
+        if ("/comments/" !in clean) return null
+        val r = Http.request("GET", "$clean.json?raw_json=1&limit=1", mapOf("Accept" to "application/json", "User-Agent" to "Readync/4 (Android; books in a post)"), timeoutMs = 15_000)
+        if (!r.ok) return null
+        val d = JSONArray(r.body).optJSONObject(0)?.optJSONObject("data")?.optJSONArray("children")?.optJSONObject(0)?.optJSONObject("data") ?: return null
+        val title = d.optString("title").trim()
+        val body = redditList(d.optString("selftext"))
+        val thumb = d.optJSONObject("preview")?.optJSONArray("images")?.optJSONObject(0)?.optJSONObject("source")?.optString("url")?.ifBlank { null }
+            ?: d.optString("url_overridden_by_dest").takeIf { RX_IMAGE_URL.containsMatchIn(it) }
+        val who = d.optString("author").takeIf { it.isNotBlank() && it != "[deleted]" }?.let { "u/$it" }
+        val sub = d.optString("subreddit").ifBlank { null }?.let { "r/$it" }
+        return Post(clean, "Reddit", listOfNotNull(who, sub).joinToString(" · ").ifBlank { null }, listOf(title, body).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { null }, thumb)
+    }
+
+    private val RX_IMAGE_URL = Regex("""(?i)\.(?:jpe?g|png|webp)(?:\?|$)""")
+    private val MD_LINK = Regex("""\[([^\]]+)]\([^)]*\)""")
+
+    /**
+     * A Reddit post's markdown as lines the finder reads: a table's rows as "Title by Author" (by its
+     * header's Title/Book and Author columns), links as their words, bold and headings plain.
+     */
+    fun redditList(md: String): String {
+        val out = ArrayList<String>()
+        var titleCol = -1; var authorCol = -1; var inTable = false
+        fun cells(l: String) = l.trim().trim('|').split('|').map { MD_LINK.replace(it, "$1").replace("**", "").replace("*", "").trim() }
+        for (raw in md.lines()) {
+            val l = raw.trim()
+            if (l.startsWith("|") || (l.count { it == '|' } >= 2 && !l.startsWith("http"))) {
+                val cs = cells(l)
+                if (cs.all { it.matches(Regex("^:?-+:?$")) || it.isEmpty() }) continue
+                if (!inTable) {
+                    inTable = true
+                    titleCol = cs.indexOfFirst { it.contains("title", true) || it.equals("book", true) || it.contains("book name", true) }
+                    authorCol = cs.indexOfFirst { it.contains("author", true) || it.contains("writer", true) }
+                    if (titleCol >= 0) continue
+                }
+                val t = cs.getOrNull(if (titleCol >= 0) titleCol else 0)?.takeIf { it.length >= 2 } ?: continue
+                val a = cs.getOrNull(authorCol)?.takeIf { authorCol >= 0 && it.length >= 2 }
+                out += if (a != null) "$t by $a" else t
+                continue
+            }
+            inTable = false; titleCol = -1; authorCol = -1
+            val plain = MD_LINK.replace(l, "$1").replace("**", "").replace(Regex("^#+\\s*"), "").replace(Regex("^[-*+]\\s+"), "").trim()
+            if (plain.isNotEmpty() && !plain.startsWith("http")) out += plain
+        }
+        return out.joinToString("\n")
     }
 
     private fun meta(html: String, prop: String): String? =
@@ -387,7 +443,7 @@ object PostBooks {
      * The books the on-device model sees in pictures (a cover with no readable title, a shelf), when
      * it can see pictures (Gemma 4): its "Title — Author" guesses, each still checked like the rest.
      */
-    suspend fun coverGuesses(context: Context, files: List<File>, caption: String? = null, author: String? = null, sellerList: Boolean = false, onPicture: (Int, Int) -> Unit = { _, _ -> }): List<Guess> {
+    suspend fun coverGuesses(context: Context, files: List<File>, caption: String? = null, author: String? = null, sellerList: Boolean = false, video: Boolean = false, onPicture: (Int, Int) -> Unit = { _, _ -> }): List<Guess> {
         val m = io.github.prithirajn.readync.ai.Ai.model() ?: return emptyList()
         // What the post says, to settle a half-read title or an author (it doesn't add books by itself).
         val context0 = listOfNotNull(
@@ -396,13 +452,15 @@ object PostBooks {
         ).joinToString("\n")
         val prompt = """List the books this social media post is showing off: the cover facing the camera, books held up, a stack being shown${if (sellerList) ", every book laid out for sale" else ""}. Read the titles and authors on covers and on spines, upright or sideways.
 Rules:
-- A book only on a shelf in the background, not the one being shown, goes in with "featured": false.
+- A book only on a shelf in the background, not the one being shown, goes in with "featured": false.${if (video) """
+- This is a frame of a video. Only a book held up, pointed at, or filling the middle of the frame is "featured": true. Books on shelves behind the person, even readable ones, are "featured": false. If no book is being shown in this frame (someone talking), every book in it is "featured": false.""" else ""}
 - Use what you know about a book only when you're sure (a distinctive cover and part of its title). If a title is too blurred or cut off to be sure, leave the book out. Never make up a title.
 - "From the author of X" on a cover: X is another book, not this one.
 ${if (context0.isNotEmpty()) context0 + "\n" else ""}Answer with JSON only, no other words:
 {"books":[{"title":"…","author":"… or null","featured":true,"confidence":"high|medium|low","visible_text":"the words you can read on it"}]}
 At most six books. With none you're sure of: {"books":[]}"""
         val out = ArrayList<Pair<Guess, Boolean>>()
+        val frameOf = ArrayList<Int>()
         for ((n, f) in files.take(8).withIndex()) {
             onPicture(n + 1, minOf(files.size, 8))
             val tried = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { m.look(f.path, prompt) } }
@@ -421,6 +479,7 @@ At most six books. With none you're sure of: {"books":[]}"""
                     if (b.optString("confidence").equals("low", true)) continue
                     val by = b.optString("author").takeIf { it.isNotBlank() && it != "null" }?.trim()
                     out += Guess(title, by, "cover") to (b.opt("featured") != false && b.optString("featured") != "false")
+                    frameOf += n
                 }
             } else {
                 // Not JSON after all: read it as "Title — Author" lines.
@@ -429,9 +488,23 @@ At most six books. With none you're sure of: {"books":[]}"""
                     if (t.isEmpty() || t.equals("NONE", true) || t.startsWith("{") || t.startsWith("}")) return@forEach
                     val parts = t.split(RX_16, limit = 2)
                     val title = parts[0].trim('"', '“', '”', ' ')
-                    if (title.length >= 2) out += Guess(title, parts.getOrNull(1)?.trim()?.ifBlank { null }, "cover") to true
+                    if (title.length >= 2) { out += Guess(title, parts.getOrNull(1)?.trim()?.ifBlank { null }, "cover") to true; frameOf += n }
                 }
             }
+        }
+        if (video) {
+            // A video's frames (5 Dec): a book the model called background in any frame is the shelf
+            // behind (it gets called "shown" in frames where nothing else is). And a book in nearly
+            // every frame while others come and go is the shelf too; when all of them stay (one stack
+            // shown throughout), they're all kept.
+            val key = { g: Guess -> letters(Matcher.baseTitle(g.query)) }
+            val behind = out.filter { !it.second }.map { key(it.first) }.toSet()
+            val frames = frameOf.toSet().size
+            val inFrames = out.indices.groupBy { key(out[it].first) }.mapValues { (_, ix) -> ix.map { frameOf[it] }.toSet().size }
+            val stays = if (frames >= 4 && inFrames.values.any { it * 10 <= frames * 4 }) inFrames.filterValues { it * 10 >= frames * 6 }.keys else emptySet()
+            val front = out.filter { key(it.first) !in behind && key(it.first) !in stays }
+            android.util.Log.i("CoverGrid", "video: behind=$behind stays=$stays kept=${front.map { it.first.query }.distinct()}")
+            return front.map { it.first }.distinctBy { letters(it.query) }
         }
         // The books being shown, when the model told them apart from the shelf behind; else everything it named.
         val shown = out.filter { it.second }.ifEmpty { out }
@@ -864,13 +937,16 @@ ${picture.joinToString("\n").take(800)}"""
      */
     suspend fun fromMedia(context: Context, uris: List<android.net.Uri>, progress: (String) -> Unit = {}): Trap {
         val counts = LinkedHashMap<String, Int>()
+        val bySegment = HashMap<Int, Pair<Double, File>>()
         fun note(lines: List<String>) = lines.map { it.trim() }.filter { it.length >= 3 }.distinct().forEach { counts[it] = (counts[it] ?: 0) + 1 }
         var videos = 0
         var pictures = 0
         // A recording's sharpest frames (not ones blurred mid-pan), kept for the model to look at.
         val sharpFrames = ArrayList<Pair<Double, File>>()
         for ((n, uri) in uris.withIndex()) {
-            val type = context.contentResolver.getType(uri).orEmpty()
+            val type = context.contentResolver.getType(uri)
+                // A video downloaded to the cache (a reel's, pro) comes as a file, which has no type of its own.
+                ?: if (uri.scheme == "file" && uri.path?.substringAfterLast('.')?.lowercase() in setOf("mp4", "webm", "mkv", "mov", "m4v", "3gp")) "video/file" else ""
             if (type.startsWith("video/")) {
                 videos++
                 progress("Reading the recording")
@@ -880,13 +956,23 @@ ${picture.joinToString("\n").take(800)}"""
                     val read = runCatching { io.github.prithirajn.readync.ui.PageScanner.read(context, android.net.Uri.fromFile(f)) }.getOrDefault(emptyList())
                     note(listOfNotNull(biggestLettering(read)) + read.map { it.text })
                     // Frames with words on them are the ones worth showing the model; the three sharpest kept.
+                    // A reel's own video: the sharpest of each eighth of it instead, so a list shown one
+                    // book after another is looked at all through, not eight times at its sharpest moment.
                     val sharp = if (read.isNotEmpty()) sharpness(f) else 0.0
+                    if (uri.scheme == "file") {
+                        val part = i * 8 / frames.size
+                        val had = bySegment[part]
+                        if (sharp > 0 && (had == null || sharp > had.first)) { had?.second?.delete(); bySegment[part] = sharp to f } else f.delete()
+                        continue
+                    }
                     if (sharp > 0 && (sharpFrames.size < 3 || sharp > sharpFrames.minOf { it.first })) {
                         sharpFrames += sharp to f
                         sharpFrames.sortByDescending { it.first }
                         while (sharpFrames.size > 3) sharpFrames.removeAt(sharpFrames.lastIndex).second.delete()
                     } else f.delete()
                 }
+                sharpFrames += bySegment.toSortedMap().values
+                bySegment.clear()
             } else {
                 pictures++
                 progress("Reading picture ${n + 1} of ${uris.size}")
@@ -906,7 +992,27 @@ ${picture.joinToString("\n").take(800)}"""
         }
         // Nothing named in words: the model looks at the pictures (or a few frames), when it can.
         var foundAll = found
-        if (found.isEmpty() && io.github.prithirajn.readync.ai.Ai.model() != null) {
+        // A video (5 Dec): the words read off its frames are mostly blurbs and spines half seen ("—David
+        // Mitchell", "Sisters" of "Sisters in Yellow"), and each matched some other book. So the model
+        // looks at its sharpest frames every time, and a name from the words alone stays only when the
+        // model saw it too, or its whole title and its author's name are on the frames as they are.
+        if (videos > 0 && sharpFrames.isNotEmpty() && io.github.prithirajn.readync.ai.Ai.model() != null) {
+            progress("Looking at the frames")
+            val frameFiles = sharpFrames.map { it.second }
+            val seen = coverGuesses(context, frameFiles, video = true) { n, of -> progress("AI looking at frame $n of $of") }
+            val saw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                seen.mapNotNull { g -> runCatching { verify(g) ?: g.author?.let { verify(g.copy(author = null)) } }.getOrNull() }
+                    .distinctBy { letters(Matcher.baseTitle(it.title)) }
+            }
+            val onFrames = lines.map { letters(it) }
+            fun written(f: Found): Boolean {
+                val t = letters(Matcher.baseTitle(f.title)).takeIf { it.length >= 8 } ?: return false
+                val surname = f.author?.lowercase()?.split(RX_39)?.lastOrNull { it.length >= 3 }?.let(::letters) ?: return false
+                return onFrames.any { t in it } && onFrames.any { surname in it } && !isAuthorName(f.title, emptyList())
+            }
+            val sawKeys = saw.map { letters(Matcher.baseTitle(it.title)) }.toSet()
+            foundAll = saw + found.filter { f -> letters(Matcher.baseTitle(f.title)).let { k -> k !in sawKeys && written(f) } }
+        } else if (found.isEmpty() && io.github.prithirajn.readync.ai.Ai.model() != null) {
             progress("Looking at the pictures")
             val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 uris.filter { !context.contentResolver.getType(it).orEmpty().startsWith("video/") }.take(3).mapIndexedNotNull { i, u ->
@@ -1063,7 +1169,7 @@ ${picture.joinToString("\n").take(800)}"""
         val ruled = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             guesses(post.caption, picture, priced).distinctBy { letters(it.query) }.filterNot { letters(it.query) in comps }
                 // With the covers read one by one, the whole picture's jumbled lines add only false finds.
-                .filter { byCover.isEmpty() || it.from != "picture" }.take(30)
+                .filter { byCover.isEmpty() || it.from != "picture" }.take(if (post.platform == "Reddit") 150 else 30)
         }
         // Several names at once (six at a time), each given at most 25 seconds, in the order found:
         // one by one, thirty names could take longer than Android lets a background job run.
@@ -1191,6 +1297,30 @@ ${picture.joinToString("\n").take(800)}"""
                 dedupe(found)
             }
         }
+        // A video post (pro): the video itself, downloaded for a moment,
+        // its frames read and its words heard (a title said out loud), then deleted.
+        var note: String? = null
+        val video = when (post.platform) {
+            "Instagram" -> listOf("/reel/", "/reels/", "/tv/").any { it in link }
+            "TikTok" -> "/photo/" !in link
+            "YouTube" -> true
+            else -> false
+        }
+        // Read even when the caption names a book: a reel often shows several ("the wide range of…")
+        // and names one, or none of those it shows.
+        if (ReelVideo.available && video) {
+            val clip = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ReelVideo.download(context, link, progress) } }
+                .onFailure { e -> android.util.Log.w("PostBooks", "video download", e); note = "The video couldn't be downloaded (${e.message?.take(120) ?: "no reason given"}). A screen recording of it shared to Readync is read the same way." }
+                .getOrNull()
+            if (clip != null) try {
+                clip.video?.let { v ->
+                    val fromVideo = fromMedia(context, listOf(android.net.Uri.fromFile(v)), progress).books
+                    found += fromVideo.filter { f -> found.none { letters(Matcher.baseTitle(it.title)) == letters(Matcher.baseTitle(f.title)) } }.map { it.copy(from = "video") }
+                }
+                clip.audio?.let { a -> found += heardBooks(context, a, post.caption, progress).filter { f -> found.none { letters(Matcher.baseTitle(it.title)) == letters(Matcher.baseTitle(f.title)) } } }
+                dedupe(found)
+            } finally { ReelVideo.clean(context) }
+        }
         // A post about one author: books of theirs were found, so others seen only in the picture
         // (a shelf behind them) aren't what it's about.
         if (about != null) {
@@ -1205,8 +1335,59 @@ ${picture.joinToString("\n").take(800)}"""
             if (q != null) { progress("Finding which book that quote is from"); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { quoteBook(q) }?.let { found += it } }
         }
         val tidy = found.map { it.copy(title = tidyTitle(it.title), author = it.author?.let(::unescape)) }
-        return Trap(post, tidy, System.currentTimeMillis() / 1000, (coverLines + picture).distinct().take(60), slots.map { sl -> sl.copy(title = sl.title?.let(::tidyTitle)) })
+            // The post's own heading copied off its picture or a frame ("Best Reads Of 2026", "Top 10
+            // books I read"): not a book, however big its lettering.
+            .filterNot { listHeading(it.title) || (it.cover == null && post.caption?.let { c -> letters(c).contains(letters(it.title)) && letters(it.title).length >= 8 } == true && it.from.endsWith("unlisted")) }
+        return Trap(post, tidy, System.currentTimeMillis() / 1000, (coverLines + picture).distinct().take(60), slots.map { sl -> sl.copy(title = sl.title?.let(::tidyTitle)) }, note.takeIf { tidy.isEmpty() })
     }
+
+    /**
+     * The books said out loud in a video (a reel saying "this book is…"): its sound heard by the
+     * on-device model, 30 seconds at a time (up to three minutes), and the names it took down
+     * checked. Nothing without a model that hears (Gemma 4).
+     */
+    private suspend fun heardBooks(context: Context, file: File, caption: String?, progress: (String) -> Unit): List<Found> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val model = io.github.prithirajn.readync.ai.Ai.model() ?: return@withContext emptyList()
+        val seconds = runCatching {
+            android.media.MediaMetadataRetriever().let { r -> try { r.setDataSource(file.path); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.div(1000.0) } finally { r.release() } }
+        }.getOrNull() ?: return@withContext emptyList()
+        val said = StringBuilder()
+        var t = 0.0
+        val wav = File(context.cacheDir, "reel-listen.wav")
+        try {
+            while (t < minOf(seconds, 180.0)) {
+                progress("Listening to the video" + if (seconds > 35) " · ${(t / 60).toInt()}:${"%02d".format((t % 60).toInt())}" else "")
+                val pcm = io.github.prithirajn.readync.trackers.AudioClip.read(file.path, emptyMap(), t, 30.0) ?: break
+                if (pcm.size < io.github.prithirajn.readync.trackers.AudioClip.RATE * 2) break
+                io.github.prithirajn.readync.trackers.AudioClip.wav(pcm, 0.0, pcm.size.toDouble() / io.github.prithirajn.readync.trackers.AudioClip.RATE, wav)
+                // A model that doesn't hear answers null: no use going on.
+                val heard = runCatching { model.listen(wav.path, "Write down exactly the words spoken in this recording, in order. Only the words, nothing else. If no one speaks (music only), write nothing.") }.getOrNull()
+                    ?: break
+                said.append(heard.trim()).append(' ')
+                t += 30.0
+            }
+        } finally { wav.delete() }
+        val words = said.toString().trim().takeIf { it.length >= 20 } ?: return@withContext emptyList()
+        android.util.Log.i("PostBooks", "heard: " + words.take(300))
+        progress("Checking the books it said")
+        val gs = aiGuesses(listOfNotNull(caption?.let { "(caption) $it" }, "(said in the video) $words").joinToString("\n"), emptyList()).distinctBy { letters(it.query) }.take(12)
+        // Only a book whose title was said: most of its words are in what was heard (the model and the
+        // catalogue between them turn a song's lyrics into books otherwise).
+        val heardWords = (words + " " + caption.orEmpty()).lowercase().split(RX_37).filter { it.length >= 3 }.toSet()
+        fun said(f: Found): Boolean {
+            val ws = Matcher.baseTitle(f.title).lowercase().split(RX_37).filter { it.length >= 3 && it !in setOf("the", "and", "for", "from", "with") }
+            return ws.isNotEmpty() && ws.count { it in heardWords } * 10 >= ws.size * 7
+        }
+        gs.mapNotNull { g -> runCatching { verify(g) ?: g.author?.let { verify(g.copy(author = null)) } }.getOrNull() }
+            .filter(::said)
+            .distinctBy { letters(Matcher.baseTitle(it.title)) }
+            .map { it.copy(from = "spoken") }
+    }
+
+    private val LIST_HEADING = Regex("""(?i)\b(?:best|top\s*\d+|favou?rites?|most anticipated|must[- ]reads?)\b.*\b(?:reads?|books?|novels?|releases?)\b|\b(?:reads?|books?)\s+(?:of|in|i read in)\s+(?:19|20)\d\d\b|\b(?:tbr|wrap[- ]?up|book haul|recommendations?)\b""")
+
+    /** A list's heading rather than a book's title ("Best Reads Of 2026", "Top 10 Books I Read", "March wrap up"). */
+    fun listHeading(title: String): Boolean = LIST_HEADING.containsMatchIn(title)
 
     /** The same book found twice (by its words and by its picture): kept once, the first time. */
     private fun dedupe(found: MutableList<Found>) {

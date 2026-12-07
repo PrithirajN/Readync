@@ -589,10 +589,11 @@ object Trackers {
     val all: List<Tracker> =
         listOf(
             HardcoverTracker, FableTracker, PageboundTracker, StoryGraphTracker, GoodreadsTracker, SeekquelTracker, LibraryThingTracker,
-            LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker,
+            LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker, KitsuTracker,
             // Reading apps and servers, as crosspoint-sync connects them.
-            ReadwiseReaderTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker,
+            ReadwiseReaderTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker, EmbyTracker,
             BookOrbitTracker, SpotifyTracker, ReadestTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
+            BookLoreTracker, CalibreWebTracker, StumpTracker, KoboTracker, PocketBookTracker, PlexTracker, StorytelTracker,
         )
     fun byId(id: String): Tracker? = all.firstOrNull { it.id == id }
 }
