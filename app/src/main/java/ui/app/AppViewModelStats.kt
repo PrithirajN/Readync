@@ -22,11 +22,16 @@ internal fun AppViewModel.markStampsSeen(ids: Collection<String>) {
 
 /** Shows the sample library in place of yours (nothing is saved or sent while it's up). */
 internal fun AppViewModel.startSample() {
+    io.github.prithirajn.readync.sync.ShareJobs.lastPrice.value = null
     viewModelScope.launch { val s = io { io.github.prithirajn.readync.data.SampleLibrary.build() }; store.startDemo(s) }
 }
 
 /** Back to your own library. */
-internal fun AppViewModel.endSample() { store.endDemo() }
+internal fun AppViewModel.endSample() {
+    store.endDemo()
+    // What the sample library tracked or found isn't yours: its last message goes with it.
+    io.github.prithirajn.readync.sync.ShareJobs.lastPrice.value = null
+}
 
 /** One small value kept with the library (card dismissals and the like); null removes it. */
 internal fun AppViewModel.setExtra(key: String, value: String?) {

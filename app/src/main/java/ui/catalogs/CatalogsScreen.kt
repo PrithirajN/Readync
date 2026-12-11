@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -569,6 +570,11 @@ private fun HitSheet(vm: AppViewModel, state: Snapshot, h: Hit, onClose: () -> U
                                 }
                             }, outlined = !busy)
                         }
+                        // Straight to your CrossPoint (it waits for the reader if it isn't on File transfer yet).
+                        val epubAcq = io.github.prithirajn.readync.source.BookCopies.epubOf(entry)
+                        if (epubAcq != null && vm.state.value.account != null) {
+                            PillButton("Send to CrossPoint", { vm.sendOpdsToDevice(server, epubAcq, e.title, e.authors.firstOrNull()); said = "Sending to your CrossPoint; it's listed under Sync › Devices" })
+                        }
                         // The book's in your library: keep this EPUB inside the app, for the words around its quotes.
                         if (inLibrary != null && io.github.prithirajn.readync.source.BookCopies.epubOf(entry) != null) {
                             PillButton("Keep in the app for quotes", { vm.keepCatalogCopy(inLibrary.document, server, entry); said = "Getting a copy for quotes…" })
@@ -682,19 +688,22 @@ private fun CopiesSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) 
             }
         }
         VSpace(18)
-        Text(if (copies.isEmpty()) "No copies yet" else "In the app · ${sizeLabel(copies.values.sumOf { it.size })}", style = CpType.label, color = c.text)
-        for (cp in copies.values.sortedByDescending { it.at }) {
-            val b = state.books[cp.document]
+        // One row per file: the same book under several entries shares one file and shows once.
+        val files = copies.values.groupBy { it.file }.values.sortedByDescending { g -> g.maxOf { it.at } }
+        Text(if (copies.isEmpty()) "No copies yet" else "In the app · ${sizeLabel(files.sumOf { it.first().size })}", style = CpType.label, color = c.text)
+        for (g in files) {
+            val cp = g.first()
+            val b = g.firstNotNullOfOrNull { state.books[it.document] }
             VSpace(8)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(b?.displayTitle ?: cp.title, style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Quiet("${cp.server} · ${sizeLabel(cp.size)}", maxLines = 1)
+                    Quiet("${Opds.shortServer(cp.server)} · ${sizeLabel(cp.size)}", maxLines = 1)
                 }
-                PillButton("Remove", { bc.remove(context, cp.document) })
+                PillButton("Remove", { bc.removeFile(context, cp.file) })
             }
         }
-        if (copies.size > 1) {
+        if (files.size > 1) {
             VSpace(14)
             BigButton("Remove all copies", { bc.removeAll(context) }, filled = false)
         }
@@ -915,10 +924,25 @@ private fun PasteServersSheet(onClose: () -> Unit) {
             enabled = running || fresh.isNotEmpty() || tried.isNotEmpty(),
         )
         if (tried.isNotEmpty()) {
+            // Counted by how each went; ones already in your catalogs aren't a failure, so they're
+            // counted apart and listed last, folded away.
+            val here = tried.filter { it.state == "already here" }
+            val failed = tried.filter { it.state != "added" && it.state != "checking" && it.state != "already here" }
+            val checking = tried.count { it.state == "checking" }
+            var showHere by remember { mutableStateOf(false) }
             VSpace(14)
-            Text("$done added · ${tried.count { it.state != "added" && it.state != "checking" }} not", style = CpType.label, color = c.text)
+            Text(
+                listOfNotNull(
+                    "$done added",
+                    here.size.takeIf { it > 0 }?.let { "$it already here" },
+                    failed.size.takeIf { it > 0 }?.let { "$it didn't add" },
+                    checking.takeIf { it > 0 }?.let { "$it checking" },
+                ).joinToString(" \u00B7 "),
+                style = CpType.label, color = c.text,
+            )
             VSpace(6)
-            for (t in tried.sortedBy { when (it.state) { "added" -> 0; "checking" -> 1; else -> 2 } }) {
+            @Composable
+            fun TriedRow(t: Tried) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (t.state) {
                         "checking" -> CircularProgressIndicator(Modifier.size(12.dp), color = c.accent, strokeWidth = 1.5.dp)
@@ -928,9 +952,20 @@ private fun PasteServersSheet(onClose: () -> Unit) {
                     HSpace(10)
                     Column(Modifier.weight(1f)) {
                         Text(t.name ?: t.address.removePrefix("http://").removePrefix("https://"), style = CpType.small, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (t.state != "added" && t.state != "checking") Text(t.state, style = CpType.small, color = c.quiet, maxLines = 1)
+                        if (t.state != "added" && t.state != "checking" && t.state != "already here") Text(t.state, style = CpType.small, color = c.quiet, maxLines = 1)
                     }
                 }
+            }
+            for (t in tried.filter { it.state != "already here" }.sortedBy { when (it.state) { "added" -> 0; "checking" -> 1; else -> 2 } }) TriedRow(t)
+            if (here.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().clip(CpShapes.control).clickable(onClickLabel = if (showHere) "Hide" else "Show") { showHere = !showHere }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Already in your catalogs (${here.size})", style = CpType.small, color = c.quiet, modifier = Modifier.weight(1f))
+                    Text(if (showHere) "Hide" else "Show", style = CpType.small, color = c.accentText)
+                }
+                if (showHere) for (t in here) TriedRow(t)
             }
         }
     }

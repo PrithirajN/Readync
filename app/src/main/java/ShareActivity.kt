@@ -26,6 +26,20 @@ class ShareActivity : Activity() {
 
     private fun route(intent: Intent?) {
         intent ?: return
+        // An EPUB shared or opened with Readync: to your CrossPoint (it waits for the reader if needed).
+        epubIn(intent)?.let { uri ->
+            val name = runCatching {
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+            val app = applicationContext as ReadyncApp
+            Thread {
+                val job = io.github.prithirajn.readync.sync.DeviceSends.fromUri(app, app.store, uri, name)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    said(if (job == null) "Couldn't read that EPUB" else "Sending \u201C${job.title}\u201D to your CrossPoint. Open File transfer on the reader (same Wi-Fi).")
+                }
+            }.start()
+            return
+        }
         val isMedia = intent.action == Intent.ACTION_SEND_MULTIPLE || intent.type?.let { it.startsWith("image/") || it.startsWith("video/") } == true
         if (isMedia) { open(intent); return }
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
@@ -48,6 +62,18 @@ class ShareActivity : Activity() {
             }
             else -> open(intent)
         }
+    }
+
+    /** The EPUB in a share or an "Open with", if that's what came. */
+    private fun epubIn(intent: Intent): android.net.Uri? {
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> @Suppress("DEPRECATION") (intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
+            else -> null
+        } ?: return null
+        val type = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+        val looksEpub = type == "application/epub+zip" || uri.toString().lowercase().endsWith(".epub")
+        return uri.takeIf { looksEpub }
     }
 
     /** The share passed on to the one Readync window (its own task), with leave to read what was shared. */

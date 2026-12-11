@@ -42,16 +42,25 @@ object Webs {
         synchronized(all) { all += w; unseen += w }
         // Its scripts have to run (a bot check, a shop's results) even with the app away.
         if (reading.incrementAndGet() == 1) w.resumeTimers()
+        // Never longer than this, whatever happens to whoever asked for it: a page left loading with the
+        // timers on is what got the app closed for working too hard in the background (8 Dec).
+        main.postDelayed({ doneUnseen(w) }, MAX_UNSEEN_MS)
         return w
     }
 
-    /** An unseen page finished with: destroyed, and the timers stopped again if the app is away. */
+    /** An unseen page finished with: destroyed, and the timers stopped again if the app is away. Once per page. */
     fun doneUnseen(w: WebView?) {
         main.post {
-            w?.let { synchronized(all) { all -= it; unseen -= it }; runCatching { it.stopLoading(); it.destroy() } }
+            val page = w ?: return@post
+            val was = synchronized(all) { all -= page; unseen.remove(page) }
+            if (!was) return@post
+            runCatching { page.stopLoading(); page.loadUrl("about:blank"); page.destroy() }
             if (reading.decrementAndGet() <= 0) { reading.set(0); if (away) pauseAll() }
         }
     }
+
+    /** How long an unseen page may live (the slowest reads take about a minute). */
+    private const val MAX_UNSEEN_MS = 120_000L
 
     /**
      * Loads [url] once [w] has been laid out with a height: a page loaded into a WebView that is still
@@ -83,6 +92,15 @@ object Webs {
     fun onAway() {
         away = true
         main.post { pauseAll() }
+        // A minute on, anything still about (a page a job forgot) is stopped and the timers with it.
+        main.postDelayed({ if (away) settle() }, 60_000L)
+    }
+
+    /** Away: shown pages paused, unseen ones older than they should be gone, timers stopped when nothing's read. */
+    private fun settle() {
+        if (!away) return
+        pauseAll()
+        if (reading.get() <= 0) synchronized(all) { all.firstOrNull() }?.let { runCatching { it.pauseTimers() } }
     }
 
     /** The app came back. */

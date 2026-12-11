@@ -639,9 +639,8 @@ object SffArticleReader {
             .find(html)?.groupValues?.get(1)?.let { Html.text(it).trim() }
 
         // 1. Strip scripts, styles, ad iframes, nav, footer, aside, and ad/clutter containers
-        var cleaned = html
+        var cleaned = withoutWidgets(html.replace(RX_8, " "))
             .replace(RX_7, " ")
-            .replace(RX_8, " ")
             .replace(
                 RX_9,
                 " "
@@ -684,11 +683,35 @@ object SffArticleReader {
         )
     }
 
-    private val CONTENT_DIV = Regex("(?is)<div[^>]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^>]*>")
+    /** Quizzes, polls and other widgets set into an article (8 Dec: Collider's "Which Iconic Romance…" quiz came out as text, every question and answer; then its "Add Collider on Google" buttons and "Sign in to your Collider account" link). */
+    private val WIDGET_OPEN = Regex("(?is)<(div|section|aside|figure|a)\\b[^>]*\\b(?:class|id)=[\"'](?:[^\"']*[\\s_-])?(?:quiz|poll|survey|trivia|dynamic-widget-placement|display-card-vignette|google-addus|preferred-source|follow-us|user-box|login-button)(?:[\\s_-][^\"']*)?[\"'][^>]*>")
 
-    /** The richest content <div> with everything inside it, nested divs included (counted to its own closing tag). */
+    /** The page without its interactive widgets, each removed whole (nested tags counted to its own closing tag). */
+    internal fun withoutWidgets(html: String): String {
+        var s = html
+        var from = 0
+        while (true) {
+            val open = WIDGET_OPEN.find(s, from) ?: break
+            val tag = open.groupValues[1].lowercase()
+            var depth = 1
+            var end = -1
+            for (t in Regex("(?i)<$tag\\b|</$tag\\s*>").findAll(s, open.range.last + 1)) {
+                depth += if (t.value.startsWith("</")) -1 else 1
+                if (depth == 0) { end = t.range.last + 1; break }
+            }
+            if (end < 0) { from = open.range.last + 1; continue } // never closed: leave it
+            s = s.substring(0, open.range.first) + " " + s.substring(end)
+            from = open.range.first
+        }
+        return s
+    }
+
+    private val CONTENT_DIV = Regex("(?is)<(div|section)[^>]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^>]*>")
+
+    /** The richest content <div> (or <section>: Collider's article body) with everything inside it, nested ones included (counted to its own closing tag). */
     internal fun contentDiv(html: String): String? = CONTENT_DIV.findAll(html).mapNotNull { open ->
-        val tags = Regex("(?i)<div\\b|</div\\s*>").findAll(html, open.range.last + 1)
+        val tag = open.groupValues[1].lowercase()
+        val tags = Regex("(?i)<$tag\\b|</$tag\\s*>").findAll(html, open.range.last + 1)
         var depth = 1
         var end = -1
         for (t in tags) {
@@ -969,6 +992,9 @@ object SffArticleReader {
     /** Another outlet's take on the same story, for the end of the reader. */
     data class Others(val index: Int, val source: String, val title: String, val summary: String?)
 
+    /** A story to read next, shown after the article (readync://next/<index>): its genre, headline, outlet and picture. */
+    data class Next(val index: Int, val kicker: String, val kickerHex: String, val title: String, val source: String, val imageUrl: String?)
+
     private fun escapeHtml(s: String): String =
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -1017,6 +1043,10 @@ object SffArticleReader {
         tags: List<String> = emptyList(),
         /** The same story from other outlets (index, outlet, headline, summary), shown after it (readync://perspective/…). */
         others: List<Others> = emptyList(),
+        /** False when the lead picture is a blank placeholder (checked by the app): the page opens on the headline. */
+        showHero: Boolean = true,
+        /** Stories to read next, after the article. */
+        next: List<Next> = emptyList(),
     ): String {
         val rewritten = item.aiHeadline?.takeIf { it.isNotBlank() && !it.equals(item.title, ignoreCase = true) }
         val titleHtml = escapeHtml(rewritten ?: article.title)
@@ -1032,7 +1062,7 @@ object SffArticleReader {
             "${article.readingTimeMinutes} min read",
             article.comments.size.takeIf { it > 0 }?.let { "$it replies" },
         ).joinToString("<span class=\"dot\">·</span>")
-        val hero = article.heroImageUrl ?: item.coverUrl
+        val hero = (article.heroImageUrl ?: item.coverUrl)?.takeIf { showHero }
 
         val mediaHtml = when {
             article.youtubeVideoId != null -> """<div class="hero video"><iframe src="https://www.youtube.com/embed/${article.youtubeVideoId}?playsinline=1" frameborder="0" allowfullscreen></iframe></div>"""
@@ -1100,6 +1130,8 @@ object SffArticleReader {
                     .hero.tall .hero-img { position: relative; object-fit: contain; padding: 20px 0; box-sizing: border-box; }
                     .hero.video { position: relative; aspect-ratio: 16 / 9; background: #000; }
                     .hero.video iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+                    .hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(to bottom, transparent, $bgHex); pointer-events: none; }
+                    .hero.video::after { display: none; }
                     .hero-none { height: 12px; }
 
                     .story { max-width: 38rem; margin: 0 auto; padding: 22px 22px 8px 22px; }
@@ -1145,16 +1177,29 @@ object SffArticleReader {
                     th { background: $surfaceHex; font-weight: 700; }
                     pre { background: $surfaceHex; border-radius: 12px; padding: 12px; overflow-x: auto; font-size: 13px; }
                     .end { text-align: center; color: $accentHex; font-size: 14px; margin: 8px 0 26px 0; }
-                    .react { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 0 0 24px 0; font-family: Inter, sans-serif; font-size: 14px; color: $textMidHex; }
+                    .react { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 0 0 24px 0; font-family: $sans; font-size: 14px; color: $textMidHex; }
                     .react a { text-decoration: none; color: $textHex; background: $surfaceHex; border: 1px solid $borderHex; border-radius: 999px; padding: 6px 14px; }
-                    .tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 18px 0 18px; }
-                    .tag { font-family: Inter, sans-serif; font-size: 13px; color: $accentHex; background: $accentTintHex; border-radius: 999px; padding: 4px 10px; text-decoration: none; }
-                    .others { padding: 0 18px 8px 18px; }
-                    .others h2 { font-family: Inter, sans-serif; font-size: 16px; color: $textHex; margin: 6px 0 10px 0; }
-                    .other { display: block; text-decoration: none; background: $surfaceHex; border: 1px solid $borderHex; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
-                    .o-src { font-family: Inter, sans-serif; font-size: 12px; color: $accentHex; margin-bottom: 3px; }
-                    .o-title { font-family: Inter, sans-serif; font-weight: 600; font-size: 15px; color: $textHex; line-height: 1.35; }
-                    .o-sum { font-family: Inter, sans-serif; font-size: 13px; color: $textMidHex; margin-top: 4px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+                    .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 26px 0; }
+                    .tags-label { font-family: $sans; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: $quietHex; margin-right: 4px; }
+                    .tag { font-family: $sans; font-size: 13px; font-weight: 600; color: $accentHex; background: $accentTintHex; border-radius: 999px; padding: 5px 12px; text-decoration: none; }
+                    .others { max-width: 38rem; margin: 0 auto; padding: 0 18px 10px 18px; }
+                    h2.sec { font-family: $sans; font-size: 19px; font-weight: 800; color: $textHex; margin: 10px 0 12px 0; padding-top: 18px; border-top: 1px solid $borderHex; display: flex; align-items: center; gap: 10px; }
+                    h2.sec::before { content: ""; width: 4px; height: 18px; border-radius: 4px; background: $accentHex; }
+                    h2.sec span { font-size: 13px; font-weight: 600; color: $quietHex; }
+                    .other { display: block; text-decoration: none; background: $surfaceHex; border: 1px solid $borderHex; border-radius: 16px; padding: 13px 15px; margin-bottom: 10px; }
+                    .o-src { display: flex; align-items: center; gap: 8px; font-family: $sans; font-size: 12.5px; font-weight: 700; color: $accentHex; margin-bottom: 5px; }
+                    .badge.small { width: 20px; height: 20px; border-radius: 6px; font-size: 11px; }
+                    .o-title { font-family: $serif; font-weight: 600; font-size: 16px; color: $textHex; line-height: 1.35; }
+                    .o-sum { font-family: $sans; font-size: 13.5px; color: $textMidHex; margin-top: 5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+                    .nx { display: flex; gap: 14px; align-items: flex-start; text-decoration: none; padding: 12px 0 14px 0; border-bottom: 1px solid $borderHex; }
+                    .nx:last-child { border-bottom: none; }
+                    .nx-text { flex: 1; min-width: 0; }
+                    .nx-kicker { display: flex; align-items: center; gap: 6px; font-family: $sans; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 5px; }
+                    .nx-kicker i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+                    .nx-title { font-family: $serif; font-weight: 600; font-size: 17px; line-height: 1.32; color: $textHex; }
+                    .nx-src { font-family: $sans; font-size: 12.5px; color: $quietHex; margin-top: 5px; }
+                    .nx-img { width: 78px; height: 78px; border-radius: 14px; object-fit: cover; background: $borderHex; flex: none; }
+                    .next { padding-bottom: 28px; }
 
                     .spoiler { background: $textHex; color: transparent; border-radius: 4px; padding: 0 4px; cursor: pointer; transition: all .2s ease; }
                     .spoiler.revealed { background: $accentTintHex; color: $textHex; }
@@ -1174,7 +1219,6 @@ object SffArticleReader {
             <body>
                 <div id="progress"></div>
                 $mediaHtml
-                ${if (tags.isEmpty()) "" else "<div class=\"tags\">" + tags.joinToString("") { "<a class=\"tag\" href=\"readync://tag/" + java.net.URLEncoder.encode(it, "UTF-8") + "\">#" + escapeHtml(it) + "</a>" } + "</div>"}
                 <article class="story">
                     <div class="outlet"><span class="badge">${escapeHtml(badge)}</span>${escapeHtml(publisher)}</div>
                     <h1 class="headline">$titleHtml</h1>
@@ -1186,15 +1230,23 @@ object SffArticleReader {
                     </div>
                     <div class="end">◆</div>
                     <div class="react"><span>Want more like this?</span><a href="readync://more">👍 More</a><a href="readync://less">👎 Less</a></div>
+                    ${if (tags.isEmpty()) "" else "<div class=\"tags\"><span class=\"tags-label\">Topics</span>" + tags.joinToString("") { "<a class=\"tag\" href=\"readync://tag/" + java.net.URLEncoder.encode(it, "UTF-8") + "\">" + escapeHtml(it) + "</a>" } + "</div>"}
                 </article>
-                ${if (others.isEmpty()) "" else "<section class=\"others\"><h2>Other perspectives on this story</h2>" + others.joinToString("") { o ->
-                    "<a class=\"other\" href=\"readync://perspective/${o.index}\"><div class=\"o-src\">${escapeHtml(o.source)}</div><div class=\"o-title\">${escapeHtml(o.title)}</div>" +
+                ${if (others.isEmpty()) "" else "<section class=\"others\"><h2 class=\"sec\">The same story elsewhere <span>${others.size}</span></h2>" + others.joinToString("") { o ->
+                    "<a class=\"other\" href=\"readync://perspective/${o.index}\"><div class=\"o-src\"><span class=\"badge small\">${escapeHtml(o.source.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•")}</span>${escapeHtml(o.source.substringBefore(" ·"))}</div><div class=\"o-title\">${escapeHtml(o.title)}</div>" +
                         (o.summary?.takeIf { it.isNotBlank() }?.let { "<div class=\"o-sum\">${escapeHtml(it.take(220))}</div>" } ?: "") + "</a>"
+                } + "</section>"}
+                ${if (next.isEmpty()) "" else "<section class=\"others next\"><h2 class=\"sec\">Read next</h2>" + next.joinToString("") { n ->
+                    "<a class=\"nx\" href=\"readync://next/${n.index}\"><div class=\"nx-text\"><div class=\"nx-kicker\" style=\"color:${n.kickerHex}\"><i style=\"background:${n.kickerHex}\"></i>${escapeHtml(n.kicker)}</div><div class=\"nx-title\">${escapeHtml(n.title)}</div><div class=\"nx-src\">${escapeHtml(n.source.substringBefore(" ·"))}</div></div>" +
+                        (n.imageUrl?.takeIf { it.isNotBlank() }?.let { "<img class=\"nx-img\" src=\"${escapeAttr(it)}\" alt=\"\" onerror=\"this.remove()\"/>" } ?: "") + "</a>"
                 } + "</section>"}
                 $commentsHtml
                 <script>
                     // The opening paragraph (a real one, not a caption or a line of credits) gets the drop cap.
                     (function () {
+                        // Always open at the top, not where the page was last left.
+                        try { history.scrollRestoration = 'manual'; } catch (e) {}
+                        window.scrollTo(0, 0);
                         var ps = document.querySelectorAll('.body p');
                         for (var i = 0; i < ps.length && i < 6; i++) {
                             var t = (ps[i].textContent || '').trim();
@@ -1262,6 +1314,9 @@ object SffArticleReader {
             l.startsWith("sign up for ") ||
             l.startsWith("share this ") ||
             l.startsWith("follow us on ") ||
+            l.contains("add as preferred source") ||
+            l.contains("follow on google discover") ||
+            l.startsWith("sign in to your ") ||
             l.startsWith("copyright ©") ||
             l.startsWith("all rights reserved") ||
             l.contains("cookie policy") ||

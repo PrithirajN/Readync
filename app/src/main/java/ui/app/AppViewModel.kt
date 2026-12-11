@@ -156,6 +156,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     sealed class Incoming {
         data class Data(val read: io.github.prithirajn.readync.sync.AccountData.Read) : Incoming()
         object FullBackup : Incoming()
+        /** A backup made on a schedule (11 Dec): sealed in pieces, opened with its password. */
+        object SealedBackup : Incoming()
     }
 
     // ---- physical books, tracked by hand (sync/ManualBooks) ----

@@ -78,12 +78,12 @@ internal fun BookCheckCard(vm: AppViewModel, state: Snapshot, title: String, aut
                 }
                 q?.now != null -> {
                     val now = q.now
-                    Text("Cheapest online ₹${fmtPrice(now)}" + (q.nowAt?.let { " at $it" } ?: ""), style = CpType.bodyStrong, color = c.text)
+                    Text("Cheapest online ${rupees(now)}" + (q.nowAt?.let { " at $it" } ?: ""), style = CpType.bodyStrong, color = c.text)
                     val vs = printed ?: q.mrp
-                    if (vs != null && vs > now) Quiet("₹${fmtPrice(vs - now)} less than the ${if (printed != null) "price on the cover" else "list price"} (₹${fmtPrice(vs)}).")
-                    else if (vs != null) Quiet("About the ${if (printed != null) "cover" else "list"} price (₹${fmtPrice(vs)}).", color = c.faint)
+                    if (vs != null && vs > now) Quiet("${rupees(vs - now)} less than the ${if (printed != null) "price on the cover" else "list price"} (${rupees(vs)}).")
+                    else if (vs != null) Quiet("About the ${if (printed != null) "cover" else "list"} price (${rupees(vs)}).", color = c.faint)
                 }
-                q?.mrp != null -> Quiet("List price ₹${fmtPrice(q.mrp)}" + (q.mrpAt?.let { " at $it" } ?: "") + "; not in stock online.")
+                q?.mrp != null -> Quiet("List price ${rupees(q.mrp)}" + (q.mrpAt?.let { " at $it" } ?: "") + "; not in stock online.")
                 else -> Quiet("No shop has it in stock online right now.", color = c.faint)
             }
         }

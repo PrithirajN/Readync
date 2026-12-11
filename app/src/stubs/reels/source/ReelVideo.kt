@@ -11,4 +11,5 @@ object ReelVideo {
     const val available = false
     fun download(context: Context, url: String, progress: (String) -> Unit): Clip? = null
     fun clean(context: Context) {}
+    fun stop() {}
 }

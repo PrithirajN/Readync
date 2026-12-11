@@ -68,16 +68,24 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     // Owned (where your collection is part of the app).
     val ownedLabel = if (CollectionHooks.available) CollectionHooks.ownedLabel(state, book) else null
 
-    if (mainLabel == null && copyLabel == null && ownedLabel == null) return
+    // Send to CrossPoint: what's happened to it, or the offer when there's something to send.
+    val deviceLive by io.github.prithirajn.readync.sync.DeviceSends.live.collectAsState()
+    val canSend = remember(book.document, state.webNovels, state.extras, copy, state.account) { sendWhat(context, state, book) }
+    val deviceLabel = deviceLine(state, book, deviceLive)?.takeIf { canSend != null || it.startsWith("Sending") || it.startsWith("Waiting") }
+        ?: if (canSend != null) "Send to CrossPoint" else null
+
+    if (mainLabel == null && copyLabel == null && ownedLabel == null && deviceLabel == null) return
     VSpace(12)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         mainLabel?.let { InfoChip(it, warn = false) { open = "main" } }
         copyLabel?.let { InfoChip(it, warn = failed != null && copy == null) { open = "copy" } }
         ownedLabel?.let { InfoChip(it, warn = false) { open = "owned" } }
+        deviceLabel?.let { InfoChip(it, warn = it.startsWith("Not sent")) { open = "device" } }
     }
     when (open) {
         "main" -> PlainSheet("Main source", { open = null }) { VSpace(8); MainSourceCard(vm, state, book) }
         "copy" -> PlainSheet("Copy for quotes", { open = null }) { CopyCard(vm, book, alwaysShow = true) }
+        "device" -> SendToCrossPointSheet(vm, state, book) { open = null }
         "owned" -> PlainSheet("Your copy", { open = null }) { OwnedCard(vm, state, book, startOpen = true) }
     }
 }

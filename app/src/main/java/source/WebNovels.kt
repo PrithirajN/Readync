@@ -34,6 +34,10 @@ private val RX_15 = Regex("<a[^>]*class=\"tag\"[^>]*>(.*?)</a>", RegexOption.DOT
 private val RX_16 = Regex("<span[^>]*class=\"auth_name_fic\"[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL)
 private val RX_17 = Regex("<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 private val RX_18 = Regex("(?i)</p>|<br\\s*/?>")
+private val WEBNOVEL = Regex("""webnovel\.com/book/(?:[\w%()'.-]+_)?(\d{8,})""", RegexOption.IGNORE_CASE)
+private val TAPAS = Regex("""tapas\.io/series/([\w-]+)""", RegexOption.IGNORE_CASE)
+private val FFN = Regex("""fanfiction\.net/s/(\d+)""", RegexOption.IGNORE_CASE)
+private val XENFORO = Regex("""((?:forums\.spacebattles\.com|forums\.sufficientvelocity\.com))/threads/([\w%-]*\.\d+)""", RegexOption.IGNORE_CASE)
 private val WEBTOON = Regex("""webtoons\.com/([a-z]{2}(?:-[a-z]+)?)/([\w-]+)/([\w-]+)/(?:list|rss|[\w-]+/viewer)\?(?:[^#]*&)?(?:title_no|titleNo)=(\d+)""", RegexOption.IGNORE_CASE)
 
 /**
@@ -47,6 +51,8 @@ object WebNovels {
     var ao3 = "https://archiveofourown.org"
     var wattpad = "https://www.wattpad.com"
     var scribbleHub = "https://www.scribblehub.com"
+    var webnovel = "https://www.webnovel.com"
+    var tapas = "https://tapas.io"
 
     const val WORDS_PER_PAGE = 250
 
@@ -78,6 +84,11 @@ object WebNovels {
         RX_2.find(u)?.let { return "https://archiveofourown.org/works/${it.groupValues[1]}" }
         RX_3.find(u)?.let { return "https://www.wattpad.com/story/${it.groupValues[1]}" }
         RX_4.find(u)?.let { return "https://www.scribblehub.com/series/${it.groupValues[1]}${it.groupValues[2]}/" }
+        // Webnovel by its book id ("/book/lord-of-mysteries_11022733006234505/chapter…" -> its book page).
+        WEBNOVEL.find(u)?.let { return "https://www.webnovel.com/book/${it.groupValues[1]}" }
+        TAPAS.find(u)?.let { return "https://tapas.io/series/${it.groupValues[1]}" }
+        FFN.find(u)?.let { return "https://www.fanfiction.net/s/${it.groupValues[1]}/1/" }
+        XENFORO.find(u)?.let { return "https://${it.groupValues[1]}/threads/${it.groupValues[2]}/" }
         // A Webtoon series by its list page (an episode's link names it too): "/en/fantasy/tower-of-god/list?title_no=95".
         WEBTOON.find(u)?.let { return "https://www.webtoons.com/${it.groupValues[1]}/${it.groupValues[2]}/${it.groupValues[3]}/list?title_no=${it.groupValues[4]}" }
         return if (site(u) != null) u.substringBefore("#") else null
@@ -103,6 +114,43 @@ object WebNovels {
 
     /** A new sync: every site gets a fresh try. */
     fun newRun() = downThisRun.clear()
+
+    /** A page (or JSON) from a story site: plainly, else through the app's browser past a bot check. */
+    fun page(url: String): String? = get(url)
+
+    /**
+     * A page read only in the app's own browser, where you're signed in on the site (your follow
+     * list, a chapter you've read). Null when there's no browser (tests, background without one).
+     */
+    fun signedInPage(url: String): String? = browser?.let { b -> runCatching { b(url) }.getOrNull() }?.takeIf { it.isNotBlank() && !looksBlocked(200, it) }
+
+    /**
+     * A page read as someone not signed in, so reading it isn't noted on your account (Royal Road
+     * and Scribble Hub note the chapters you open): plainly, else in a browser of its own with no
+     * sign-ins (where the phone's WebView allows one). Null otherwise.
+     */
+    @Volatile var cleanBrowser: ((String) -> String?)? = null
+
+    fun cleanPage(url: String): String? {
+        val r = runCatching {
+            Http.request("GET", url, mapOf("Accept" to "text/html,application/xhtml+xml", "Accept-Language" to "en-US,en;q=0.9", "User-Agent" to Http.defaultUserAgent), timeoutMs = 15_000)
+        }.getOrNull()
+        if (r != null && r.ok && !looksBlocked(r.code, r.body)) return r.body
+        return cleanBrowser?.let { b -> runCatching { b(url) }.getOrNull() }?.takeIf { it.isNotBlank() && !looksBlocked(200, it) }
+    }
+
+    /** Webnovel's book id from any of its links. */
+    fun webnovelId(url: String): String? = WEBNOVEL.find(url)?.groupValues?.get(1)
+
+    /** Tapas's numeric series id, read from the series page (links carry only its name). */
+    fun tapasId(url: String): String? {
+        Regex("tapas\\.io/series/(\\d+)(?:[/?#]|$)").find(url)?.let { return it.groupValues[1] }
+        val slug = TAPAS.find(url)?.groupValues?.get(1) ?: return null
+        return get("$tapas/series/$slug/info")?.let { Regex("data-series-id=\"(\\d+)\"").find(it)?.groupValues?.get(1) }
+    }
+
+    /** A forum story's threadmarks page (SpaceBattles, Sufficient Velocity), all on one page where it allows. */
+    fun threadmarksUrl(url: String): String = (canonical(url) ?: url).trimEnd('/') + "/threadmarks?per_page=200"
 
     private fun get(url: String): String? {
         val name = when {
@@ -195,6 +243,20 @@ object WebNovels {
                     (get("$wattpad/api/v3/stories/$id?fields=id,title,user(name),description,cover,completed,numParts,tags,language(name),mature,createDate")
                         ?.let { runCatching { JSONObject(it) }.getOrNull() })?.let { parseWattpad(it, link) }
                 }
+                "Webnovel" -> {
+                    val id = webnovelId(link) ?: return null
+                    // The catalog page has the status and chapter count; the book page the rest.
+                    val book = get("$webnovel/book/$id") ?: return null
+                    parseWebnovel(book, get("$webnovel/book/$id/catalog"), link)
+                }
+                "Tapas" -> {
+                    val info = get(link.trimEnd('/') + "/info") ?: return null
+                    val id = Regex("data-series-id=\"(\\d+)\"").find(info)?.groupValues?.get(1)
+                    val eps = id?.let { get("$tapas/series/$it/episodes?page=1&sort=OLDEST&max_limit=1") }
+                    parseTapas(info, eps, link)
+                }
+                "FanFiction.Net" -> get(link)?.let { parseFfn(it, link) }
+                "SpaceBattles", "Sufficient Velocity" -> get(threadmarksUrl(link))?.let { parseThreadmarks(it, link, site) }
                 else -> get(link)?.let { parseGeneric(it, link, site) }
             }
         }.getOrNull()
@@ -398,6 +460,79 @@ object WebNovels {
             o.int("numParts"), null, null, fanfic = false, tags = o.arr("tags")?.strings() ?: emptyList(), checkedAt = now(),
         )
         return details(web, title, o.obj("user")?.str("name"), o.str("description"), o.str("cover"), null, o.str("createDate")?.take(10), o.obj("language")?.str("name"), web.tags)
+    }
+
+    // ---- Webnovel ----
+
+    internal fun parseWebnovel(book: String, catalog: String?, url: String): BookDetails? {
+        val title = meta(book, "og:title") ?: return null
+        val author = meta(book, "og:author")
+        val tags = meta(book, "og:tag")?.split(",")?.map { t -> t.trim().lowercase().replaceFirstChar { it.uppercase() } }?.filter { it.isNotBlank() }.orEmpty()
+        // "Status" beside its pen icon on the catalog page, else on the book page.
+        fun status(h: String?) = h?.let { Regex("title=\"Status\"[\\s\\S]{0,200}?<span>\\s*(Completed|Ongoing|Hiatus)\\s*</span>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+        val chapters = catalog?.let { WebChapters.parseWebnovel(it).maxOfOrNull { c -> c.no } }
+            ?: Regex("([\\d,]+)\\s*Chapters").find(book)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        val web = WebNovel(canonical(url) ?: url, "Webnovel", status(catalog) ?: status(book), chapters, null, null, fanfic = false, tags = tags, checkedAt = now())
+        return details(web, Html.decode(title), author, meta(book, "og:description"), cover(meta(book, "og:image")), null, null, "English", tags)
+    }
+
+    // ---- Tapas ----
+
+    internal fun parseTapas(info: String, episodes: String?, url: String): BookDetails? {
+        val title = meta(info, "og:title")?.substringBefore(" | ")?.removePrefix("Read ")?.trim() ?: return null
+        val author = Regex("<a[^>]*class=\"creator__item[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(info)?.let { Html.text(it.groupValues[1]) }
+        val genres = Regex("<a[^>]*class=\"genre-item\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(info).map { Html.text(it.groupValues[1]) }.filter { it.isNotBlank() }.toList()
+        val count = episodes?.let { runCatching { JSONObject(it).optJSONObject("data")?.optJSONObject("pagination")?.optInt("total") }.getOrNull() }?.takeIf { it > 0 }
+            ?: Regex("class=\"episode-cnt\">\\s*([\\d,]+)").find(info)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()?.takeIf { it > 0 }
+        val status = Regex("(?i)\\b(Completed|Ongoing|Hiatus)\\b").find(Html.text(info.substringAfter("<body", info)).take(20_000))?.value?.replaceFirstChar { it.uppercase() }
+        val web = WebNovel(canonical(url) ?: url, "Tapas", status, count, null, null, fanfic = false, tags = genres, checkedAt = now())
+        return details(web, Html.decode(title), author, meta(info, "og:description"), cover(meta(info, "og:image")), null, null, null, genres)
+    }
+
+    // ---- FanFiction.Net ----
+
+    internal fun parseFfn(html: String, url: String): BookDetails? {
+        val top = Regex("<div[^>]*id=['\"]?profile_top['\"]?[^>]*>(.*?)</div>\\s*</div>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1) ?: html
+        val title = Regex("<b[^>]*class=['\"]?xcontrast_txt['\"]?[^>]*>(.*?)</b>", RegexOption.DOT_MATCHES_ALL).find(top)?.let { Html.text(it.groupValues[1]) } ?: return null
+        val author = Regex("<a[^>]*class=['\"]?xcontrast_txt['\"]?[^>]*href=['\"]?/u/\\d+[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(top)?.let { Html.text(it.groupValues[1]) }
+            ?: Regex("<a[^>]*href=['\"]?/u/\\d+[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(top)?.let { Html.text(it.groupValues[1]) }
+        val summary = Regex("<div[^>]*class=['\"]?xcontrast_txt['\"]?[^>]*>(.*?)</div>", RegexOption.DOT_MATCHES_ALL).find(top)?.let { Html.text(it.groupValues[1]) }
+        val stats = Regex("<span[^>]*class=['\"]?xgray[^>]*>(.*?)</span>", RegexOption.DOT_MATCHES_ALL).find(top)?.let { Html.text(it.groupValues[1]) } ?: ""
+        fun num(label: String) = Regex("$label:\\s*([\\d,]+)").find(stats)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        val chapters = num("Chapters") ?: 1
+        val status = if (Regex("Status:\\s*Complete").containsMatchIn(stats)) "Completed" else "Ongoing"
+        // "Rated: T - English - Adventure/Drama - …": the language and genres after the rating.
+        val parts = stats.split(" - ").map { it.trim() }
+        val language = parts.getOrNull(1)?.takeIf { it.isNotBlank() && ':' !in it }
+        val genres = parts.getOrNull(2)?.takeIf { ':' !in it }?.split("/")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        val fandom = Regex("<div[^>]*id=['\"]?pre_story_links['\"]?[^>]*>(.*?)</div>", RegexOption.DOT_MATCHES_ALL).find(html)?.let { d ->
+            Regex("<a[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(d.groupValues[1]).map { Html.text(it.groupValues[1]) }.lastOrNull()
+        }
+        val tags = listOfNotNull(fandom) + genres
+        val web = WebNovel(canonical(url) ?: url, "FanFiction.Net", status, chapters, null, num("Words"), fanfic = true, tags = tags, checkedAt = now())
+        return details(web, title, author, summary, null, null, null, language, tags)
+    }
+
+    // ---- SpaceBattles, Sufficient Velocity (XenForo threadmarks) ----
+
+    internal fun parseThreadmarks(html: String, url: String, site: String): BookDetails? {
+        val title = Regex("<h1[^>]*class=\"[^\"]*p-title-value[^\"]*\"[^>]*>(.*?)</h1>", RegexOption.DOT_MATCHES_ALL).find(html)?.let { Html.text(it.groupValues[1]) }
+            ?.replace(Regex("^Threadmarks for:?\\s*", RegexOption.IGNORE_CASE), "")
+            ?: meta(html, "og:title")?.replace(Regex("^Threadmarks for:?\\s*", RegexOption.IGNORE_CASE), "") ?: return null
+        val author = Regex("<a[^>]*class=\"[^\"]*username[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).find(html)?.let { Html.text(it.groupValues[1]) }
+        val marks = WebChapters.parseThreadmarks(html, url)
+        // "Threadmarks 120 · Words 1.2m" in the header's stats.
+        fun pair(label: String): String? = Regex("<dt>\\s*$label\\s*</dt>\\s*<dd>(.*?)</dd>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)?.let { Html.text(it.groupValues[1]) }
+        val count = pair("Threadmarks")?.replace(",", "")?.toIntOrNull() ?: marks.size.takeIf { it > 0 }
+        val words = pair("Words")?.let { w ->
+            val m = Regex("([\\d.,]+)\\s*([km]?)", RegexOption.IGNORE_CASE).find(w) ?: return@let null
+            val n = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: return@let null
+            (n * when (m.groupValues[2].lowercase()) { "k" -> 1_000; "m" -> 1_000_000; else -> 1 }).toInt()
+        }
+        val tags = Regex("<a[^>]*class=\"[^\"]*tagItem[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { Html.text(it.groupValues[1]) }.filter { it.isNotBlank() }.toList()
+        val status = Regex("(?i)\\b(Completed|Complete|Hiatus|Abandoned|Ongoing)\\b").find(pair("Status") ?: "")?.value?.replaceFirstChar { it.uppercase() }
+        val web = WebNovel(canonical(url) ?: url, site, status, count, null, words, fanfic = true, tags = tags, checkedAt = now())
+        return details(web, Html.decode(title), author, meta(html, "og:description"), null, null, null, "English", tags)
     }
 
     // ---- anything else: the page's own tags ----

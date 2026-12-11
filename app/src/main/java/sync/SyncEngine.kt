@@ -214,10 +214,12 @@ class SyncEngine(internal val store: Store) {
             extra("CrossPoint days") { crossPointDays() }
             // When you read, from the sessions your device measures (every six hours).
             extra("Reading sessions") { pullReadingSessions() }
+            // The time you read on your CrossPoint, day by day, to Seekquel (hourly, changed days only).
+            extra("Reading time") { sendReadingTime() }
             // Highlights out to Readwise, Notion and Obsidian, where set up.
             extra("Exports") { Exports.run(store) }
             extra("Stories from books") { storiesFromEpubs() }
-            extra("Serials") { refreshSerials(); publishedSerials(); findWebNovels() }
+            extra("Serials") { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
             extra("Past books") { fillPastBooks() }
@@ -811,7 +813,11 @@ class SyncEngine(internal val store: Store) {
 
         val remote = tracker.state(session, link)
         // A jump still waiting to be confirmed goes out as where you were before it.
-        val percent = Jumps.before(store.snapshot.extras[Jumps.key(book.document)]) ?: book.percent
+        val filePercent = Jumps.before(store.snapshot.extras[Jumps.key(book.document)]) ?: book.percent
+        // A web novel whose story has more chapters than your copy: how far through the whole story
+        // you are (chapter 412 of 530), so the percentage doesn't jump about as chapters come out.
+        val storyAt = WebProgress.of(store.snapshot.webNovels[book.document], filePercent)
+        val percent = storyAt?.percent ?: filePercent
         val cp = book.status
         // An ongoing web novel read to its latest chapter is caught up, not finished.
         val ongoing = store.snapshot.webNovels[book.document]?.ongoing == true
@@ -896,9 +902,16 @@ class SyncEngine(internal val store: Store) {
                             // (StoryGraph: one journal entry, not a second "0 pages read" one).
                             val carry = if (tracker.progressCarriesHighlights) newHighlights(tracker, book.document) else emptyList()
                             val carried = carry.isNotEmpty() && tracker.pushProgressWithHighlights(session, link, percent, visibility, carry)
-                            if (!carried) tracker.pushProgress(session, link, percent, visibility)
+                            // Read on an earlier day (the reader offline, a held jump let go): dated that day where the tracker takes it.
+                            val readDay = day(book.timestamp)
+                            val earlier = readDay != null && readDay.isBefore(java.time.LocalDate.now())
+                            if (!carried) {
+                                if (earlier && tracker.datesProgress) tracker.pushProgressOn(session, link, percent, visibility, book.timestamp)
+                                else tracker.pushProgress(session, link, percent, visibility)
+                            }
                             progressSent = true
-                            did = (did?.let { "$it, " } ?: "") + "$percent%"
+                            did = (did?.let { "$it, " } ?: "") + "$percent%" + (storyAt?.let { " (${it.line})" } ?: "") +
+                                (if (earlier && tracker.datesProgress && !carried) ", dated $readDay" else "")
                             if (carried) {
                                 store.update { s -> s.copy(sentClippings = s.sentClippings + carry.map { "${tracker.id}|${it.id}" }) }
                                 stampSent(tracker.id, carry)
@@ -951,7 +964,10 @@ class SyncEngine(internal val store: Store) {
             val key = "${started ?: link.datesSent?.substringBefore('|').orEmpty()}|${finished ?: ""}"
             if ((started != null || finished != null) && key != link.datesSent) {
                 try {
-                    tracker.setDates(session, link, started, finished)
+                    // What was sent before (start|finish) tells a tracker which of its reads is this
+                    // one; after "Read again" it belongs to the earlier read, so it isn't passed on.
+                    val reread = rereadAt > 0 && (startSentAt == null || rereadAt > startSentAt)
+                    tracker.setDates(session, if (reread) link.copy(datesSent = null) else link, started, finished)
                     datesSent = key
                     did = (did?.let { "$it, " } ?: "") + listOfNotNull(started?.let { "started $it" }, finished?.let { "finished $it" }).joinToString(", ")
                     extras += listOfNotNull(started?.let { "started $it" }, finished?.let { "finished $it" }).joinToString(", ")
@@ -1366,6 +1382,11 @@ class SyncEngine(internal val store: Store) {
         const val DEVICE_ID = "tracker-sync-android"
         /** EPUBs read from a WebDAV books folder per sync (each once; the rest follow on later syncs). */
         const val DAV_BOOKS_PER_SYNC = 15
+        /** When the KOReader plugin's storage was last looked through for its folders, and how often (11 Dec). */
+        const val KOHL_LOOKED = "koHl.lookedAt"
+        const val KOHL_LOOK_EVERY_S = 6 * 3600L
+        /** Notes about KOReader places already put in the log. */
+        const val KOHL_SAID = "koHl.said"
         /** EPUBs in KOReader's folder on this phone looked inside for a web novel's story link, per sync. */
         const val STORY_LOOKS_PER_SYNC = 10
         internal const val SENT_KEEP = 15
@@ -1487,17 +1508,24 @@ class SyncEngine(internal val store: Store) {
         /** Facts are looked up again after this long (and a lookup that found nothing, after a day). */
         const val FACTS_DAYS = 30L
 
+        /** When the free sources joined (11 Dec 2026, unix seconds): facts looked up before then are asked once more. */
+        const val PUBLIC_FACTS_FROM = 1_796_947_200L
+
         /** The sites facts come from, in the order they're preferred. */
         internal val FACT_SOURCES = listOf("hardcover", "storygraph", "seekquel")
 
         fun needsFacts(s: Snapshot, document: String, now: Long = System.currentTimeMillis() / 1000): Boolean {
-            val linked = FACT_SOURCES.any { id -> s.service(id).let { it.linked && !it.needsReauth } }
-            if (!linked || s.books[document]?.title == null) return false
+            // Open Library and Google Books need no account (11 Dec), so every book is looked up, linked or not.
+            if (s.books[document]?.title == null) return false
             val f = s.facts[document] ?: return true
             if (f.version < io.github.prithirajn.readync.data.BookFacts.VERSION) return true
             // A linked source that gave nothing last time is asked again after a couple of days.
             val missing = FACT_SOURCES.any { id -> s.service(id).let { it.linked && !it.needsReauth } && f.sources.none { src -> src.equals(Trackers.byId(id)?.name ?: id, true) } }
             if (missing && now - f.at >= 2 * DAY) return true
+            // Looked up before the free sources were asked: once more, for its year, ratings and genres.
+            val publicGap = (f.year == null || f.ratingsCount == null || f.genres.isEmpty()) &&
+                f.sources.none { it == io.github.prithirajn.readync.source.PublicFacts.OPEN_LIBRARY || it == io.github.prithirajn.readync.source.PublicFacts.GOOGLE_BOOKS }
+            if (publicGap && now - f.at >= (if (f.at < PUBLIC_FACTS_FROM) 0L else 7 * DAY)) return true
             return now - f.at >= (if (f.isEmpty) 1L else FACTS_DAYS) * DAY
         }
 
@@ -1530,7 +1558,9 @@ class SyncEngine(internal val store: Store) {
                     }
                 }.getOrNull()
             }
-            val f = Facts.merge(parts, now)
+            // What the linked sites didn't give (or everything, with none linked): from Open Library and Google Books.
+            val f = runCatching { io.github.prithirajn.readync.source.PublicFacts.fill(Facts.merge(parts, now), title, book.author, book.isbn) }
+                .getOrElse { Facts.merge(parts, now) }.copy(at = now)
             store.update { s -> s.copy(facts = s.facts + (document to f)) }
             runCatching { adoptTrackerNames(store) }
         }

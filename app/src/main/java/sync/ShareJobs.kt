@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import io.github.prithirajn.readync.ReadyncApp
+import io.github.prithirajn.readync.source.ReelVideo
 import io.github.prithirajn.readync.source.BookPrices
 import io.github.prithirajn.readync.source.PostBooks
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ object ShareJobs {
 
     private fun enqueue(context: Context, kind: String, url: String, target: Double?) {
         val key = "$kind:$url"
+        stopped.remove(key)
         running.update { if (key in it) it else it + (key to "Waiting for the network") }
         val req = OneTimeWorkRequestBuilder<ShareWorker>()
             .setInputData(workDataOf("kind" to kind, "url" to url, "target" to (target ?: -1.0)))
@@ -52,11 +54,19 @@ object ShareJobs {
     fun stop(context: Context, key: String) {
         val kind = key.substringBefore(':')
         val url = key.substringAfter(':')
+        stopped.add(key)
         WorkManager.getInstance(context).cancelUniqueWork(workName(kind, url))
+        // A post's video downloads in a process of its own, which cancelling the job doesn't end.
+        if (kind == "post") ReelVideo.stop()
         running.update { it - key }
     }
 
-    internal fun progress(key: String, text: String) = running.update { it + (key to text) }
+    /** Jobs you stopped: what they still report as they wind down isn't shown (it put them back). */
+    private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun wasStopped(key: String) = key in stopped
+
+    internal fun progress(key: String, text: String) { if (key !in stopped) running.update { it + (key to text) } }
 
     /** The job's name: one per post however its link was shared (a shop page by its whole link). */
     private fun workName(kind: String, url: String) =
@@ -107,7 +117,7 @@ class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         live.handlers["post.stop:$key"] = { ShareJobs.stop(app, key) }
         live.postReading(app, key, "Reading the post", 0, 0)
         val r = try {
-            kotlin.Result.success(PostBooks.find(app, url, { ShareJobs.progress(key, it); live.postReading(app, key, it, 0, 0) },
+            kotlin.Result.success(PostBooks.find(app, url, { if (!ShareJobs.wasStopped(key)) { ShareJobs.progress(key, it); live.postReading(app, key, it, 0, 0) } },
                 { text, done, total -> ShareJobs.progress(key, text); live.postReading(app, key, text, done, total) }))
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Stopped (by you, or by Android after too long): not an error with the post.

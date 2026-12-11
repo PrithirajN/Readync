@@ -59,7 +59,7 @@ private val pages = listOf(
  * (sign in) or a look around the sample library first. Swiping moves between the pages.
  */
 @Composable
-internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit) {
+internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit, onBackup: (() -> Unit)? = null) {
     val c = Cp.colors
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -109,6 +109,12 @@ internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit) {
             Text(
                 "Look around with a sample library first", style = CpType.bodyStrong, color = c.accentText,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).bouncyClickable(RoundedCornerShape(12.dp), onClickLabel = "Open the sample library", onClick = onSample).padding(vertical = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            // A new phone: straight to bringing back the old one's backup (11 Dec).
+            if (onBackup != null && pager.currentPage == pages.lastIndex) Text(
+                "Carry on from another phone's backup", style = CpType.bodyStrong, color = c.textMid,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).bouncyClickable(RoundedCornerShape(12.dp), onClickLabel = "Bring back a backup", onClick = onBackup).padding(vertical = 10.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }

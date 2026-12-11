@@ -238,7 +238,16 @@ object PageboundTracker : Tracker {
     override fun setDates(session: Session, link: Link, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
         val ub = book(session, link).obj("user_book") ?: return
         val status = systemStatus.entries.firstOrNull { it.value == ub.str("status") }?.key ?: return
+        // The days already there: nothing sent (each status write is a chance for Pagebound to start
+        // another read). Pagebound keeps the current read's days on the book; there's no second read to pick.
+        val read = currentRead(ub)
+        val hasStart = formDate(read?.str("started_reading_at_date") ?: read?.str("started_reading_at") ?: ub.str("started_reading_at"))
+        val hasEnd = formDate(read?.str("finished_reading_at_date") ?: read?.str("finished_reading_at") ?: ub.str("finished_reading_at"))
+        if ((started == null || hasStart == formDay(started)) && (finished == null || hasEnd == formDay(finished))) return
+        val before = ub.arr("reading_instances")?.length() ?: 0
         putStatus(session, link, status, started, finished, force = true)
+        val after = book(session, link).obj("user_book")?.arr("reading_instances")?.length() ?: before
+        if (after > before) throw ServiceException("Pagebound added a read when its days were set (it now has $after); check the book there")
     }
 
     /** Pagebound's own review form: overall rating (to the quarter star) and text. */
@@ -513,7 +522,17 @@ object PageboundTracker : Tracker {
         if (!r.ok) throw ServiceException("Pagebound didn't accept the status (HTTP ${r.code})")
     }
 
-    override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
+    override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) = progressOn(session, link, percent, visibility, today())
+
+    /** A reading update carries its day (Pagebound's own date picker), so yesterday's reading lands on yesterday. */
+    override val datesProgress = true
+
+    override fun pushProgressOn(session: Session, link: Link, percent: Int, visibility: Visibility, readAt: Long) {
+        val d = java.time.Instant.ofEpochSecond(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        progressOn(session, link, percent, visibility, if (d.isBefore(java.time.LocalDate.now())) formDay(d) else today())
+    }
+
+    private fun progressOn(session: Session, link: Link, percent: Int, visibility: Visibility, day: String) {
         var book = book(session, link)
         var ub = book.obj("user_book")
         if (ub == null || currentRead(ub) == null) {
@@ -531,7 +550,7 @@ object PageboundTracker : Tracker {
         val ownTotal = (userBook.num("total_page_count") ?: read.num("total_page_count"))?.toInt()?.takeIf { it > 0 }
         val total = ownTotal ?: book.num("page_count")?.toInt()?.takeIf { it > 0 }
         val pct = percent.coerceIn(0, 100)
-        send(session, userBookId, read, pct, total, visibility)
+        send(session, userBookId, read, pct, total, visibility, day)
 
         // Pagebound shows page / (its own page count), rounded down. If that count turned out
         // different from the one used above (563 vs 592 gave "21% (124/592)"), resend the page
@@ -541,18 +560,18 @@ object PageboundTracker : Tracker {
         val shown = after.num("progress")?.toInt()
         if (shownTotal != null && shownTotal != total && shown != null && shown != pct) {
             val read2 = currentRead(after) ?: read
-            send(session, read2.long("user_book_id") ?: userBookId, read2, pct, shownTotal, visibility)
+            send(session, read2.long("user_book_id") ?: userBookId, read2, pct, shownTotal, visibility, day)
         }
     }
 
-    private fun send(session: Session, userBookId: Long, read: JSONObject, pct: Int, total: Int?, visibility: Visibility) {
+    private fun send(session: Session, userBookId: Long, read: JSONObject, pct: Int, total: Int?, visibility: Visibility, day: String = today()) {
         // Round the page up so Pagebound's rounded-down display matches: 22% of 592 is page
         // 131 (22.1%, shown as 22%), not page 130 (21.96%, shown as 21%).
         val page = total?.let { Math.ceil(pct * it / 100.0).toInt().coerceIn(0, it) }
         val payload = JSONObject()
             .put("reading_update", JSONObject()
                 .put("user_book_id", userBookId)
-                .put("date", today())
+                .put("date", day)
                 .put("reading_instance_id", read.opt("id"))
                 .put("total_progress", pct)
                 .put("total_pages_read", page?.toString() ?: JSONObject.NULL))

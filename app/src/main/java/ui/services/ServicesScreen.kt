@@ -133,12 +133,13 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     var addingApps by remember { mutableStateOf(false) }
     var addingSource by remember { mutableStateOf(false) }
     var servicesTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var showLog by remember { mutableStateOf(false) }
     // Opened from elsewhere (the KOReader card on Reading, a book's page).
     val pendingAction by AppActions.pending.collectAsState()
     LaunchedEffect(pendingAction) {
         (pendingAction as? AppAction.ServicePage)?.let {
-            // "share" and "log" are tabs of this page; the rest are its screens.
-            when (it.page) { "share" -> servicesTab = 2; "log" -> servicesTab = 3; "add-source" -> { servicesTab = 1; addingSource = true }; else -> page = it.page }
+            // "share" and "devices" are tabs of this page, "log" a sheet on it; the rest are its screens.
+            when (it.page) { "share" -> servicesTab = 2; "devices" -> servicesTab = 3; "log" -> showLog = true; "add-source" -> { servicesTab = 1; addingSource = true }; else -> page = it.page }
             AppActions.pending.value = null
         }
     }
@@ -240,7 +241,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         onOpenPost = { openPost = it },
                     )
                 }
-                PageTabs(listOf("Trackers", "Sources", "Sharing", "Log"), servicesTab) { servicesTab = it }
+                PageTabs(listOf("Trackers", "Sources", "Sharing", "Devices"), servicesTab) { servicesTab = it }
                 // The tab's page slides in from the side you moved toward.
                 androidx.compose.animation.AnimatedContent(
                     servicesTab,
@@ -401,7 +402,8 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     if (addingSource) AddSourceSheet(choices, onClose = { addingSource = false })
                     }
                     // The sync log (moved here from Activity): what each tracker and source did, and what went wrong.
-                    3 -> { VSpace(12); SyncLogPanel(state) }
+                    // Send to CrossPoint, all in one place (8 Dec, his call: where the log was).
+                    3 -> { VSpace(12); DevicesPage(vm, state) }
                     else -> {
                         VSpace(16)
                         // Social networks, as connectors: the connected ones, each with its own page; the rest under "Add".
@@ -433,6 +435,10 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     }
                 }
                 } }
+                // Under every tab: the log and the diagnostics file, for when something doesn't go through.
+                VSpace(20)
+                DiagnosticsRow(onLog = { showLog = true })
+                if (showLog) SyncLogSheet(state) { showLog = false }
             }
         }
     }
@@ -544,7 +550,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                 "moon" -> MoonCard(vm, state, onAdd = { addingMoon = true }, onGuide = { moonGuide = true }, onRemove = { page = null; removingMoon = true })
                 "sync" -> SyncSettingsCard(vm, state)
                 "ai" -> OnDeviceAiCard(vm, state)
-                "backup" -> { BackupCard(vm); VSpace(16); HistoryImportCard(vm); VSpace(16); WebFollowsCard(vm) }
+                "backup" -> { AutoBackupCard(vm); VSpace(16); BackupCard(vm); VSpace(16); HistoryImportCard(vm); VSpace(16); WebFollowsCard(vm) }
                 "storage" -> StorageCard(vm, onAi = { page = "ai" })
                 else -> AppUpdateCard(vm, state, appVersion)
             }

@@ -54,6 +54,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val result = engine.run()
         Notices.after(applicationContext, app.store.snapshot.settings, result, app.store)
         if (!isStopped) runCatching { Notices.priceDrops(applicationContext, app.store) }
+        // Web novels kept on the reader: new chapters queued, and waiting sends tried again.
+        if (!isStopped) runCatching { DeviceSends.newChapters(applicationContext, app.store) }
         // New highlights out to Threads, when you've turned that on (with time left; else its own check does it).
         if (!isStopped && System.currentTimeMillis() - began < THREADS_BEFORE_MS) runCatching { io.github.prithirajn.readync.ui.ThreadsAuto.run(applicationContext, app.store) }
         // Everything written out before the system may close the app.
@@ -243,8 +245,11 @@ object Notices {
         store.update { it.copy(sffSky = SffChart.markNotified(it.sffSky, news.map { n -> n.id }, now)) }
     }
 
+    private const val PRICE_GROUP = "readync.prices"
+
     /** A watched book's price under what you'd pay, or well under what it was. */
     fun priceDrops(context: Context, store: io.github.prithirajn.readync.data.Store) {
+        fun cur(doc: String) = store.snapshot.priceWatch[doc]?.currency ?: io.github.prithirajn.readync.data.Regions.current.currency
         if (!allowed(context)) return
         val nm = NotificationManagerCompat.from(context)
         // On sale at a shop again (sold out there last time) or for the first time (not listed there last time).
@@ -258,10 +263,13 @@ object Notices {
                     io.github.prithirajn.readync.source.PriceAlerts.Alert(doc, book.displayTitle, if (w?.target?.let { t -> (p.price ?: Double.MAX_VALUE) <= t } == true) "target" else "drop", p.store, p.price, p.mrp, p.format, p.at)
                 })
         if (back.isNotEmpty() || drops.isNotEmpty()) channel(context, PRICES, "Price drops")
+        // A book's drop says it all: no second "Now at" notice for the same book in the same check.
+        val dropped = drops.map { it.third }.toSet()
+        val backShown = back.filter { it.watch !in dropped }
         // Each notice opens its own book on Deals: a request code of its own, or Android hands every
         // notice the last one's intent (they differ only in the book, which it doesn't compare).
-        for ((book, p, firstTime, doc) in back.take(5)) {
-            val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
+        for ((book, p, firstTime, doc) in backShown.take(5)) {
+            val shop = io.github.prithirajn.readync.source.BookPrices.shopName(p.store, store.snapshot.priceWatch[doc])
             val id = 900 + ((book.document + p.store).hashCode() and 0xFFFF)
             nm.notify(
                 id,
@@ -269,31 +277,48 @@ object Notices {
                     .setSmallIcon(R.drawable.lucide_bell)
                     .setContentTitle((if (firstTime) "Now at $shop: " else "Back in stock at $shop: ") + book.displayTitle)
                     .setContentText(listOfNotNull(
-                        io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0), p.format,
+                        io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0, cur(doc)), p.format,
                         // Under the price it started at (otherwise it's back after being sold out everywhere).
-                        store.snapshot.priceWatch[doc]?.start?.takeIf { b -> (p.price ?: b) < b }?.let { b -> "under the ${io.github.prithirajn.readync.util.Format.wholeRupees(b)} it started at" },
+                        store.snapshot.priceWatch[doc]?.start?.takeIf { b -> (p.price ?: b) < b }?.let { b -> "under the ${io.github.prithirajn.readync.util.Format.wholeRupees(b, cur(doc))} it started at" },
                     ).joinToString(" · "))
                     .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, doc, 100_000 + id))
+                    .setGroup(PRICE_GROUP)
                     .setAutoCancel(true)
                     .build(),
             )
         }
         for ((book, p, doc) in drops.take(3)) {
-            val shop = io.github.prithirajn.readync.source.BookPrices.shop(p.store)?.name ?: p.store
-            val price = io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0)
+            val shop = io.github.prithirajn.readync.source.BookPrices.shopName(p.store, store.snapshot.priceWatch[doc])
+            val price = io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0, cur(doc))
             val id = 700 + (book.document.hashCode() and 0xFFFF)
             nm.notify(
                 id,
                 NotificationCompat.Builder(context, PRICES)
                     .setSmallIcon(R.drawable.lucide_bell)
                     .setContentTitle("${book.displayTitle} is $price")
-                    .setContentText(listOfNotNull(shop, p.format, p.mrp?.let { m -> "was ₹${Math.round(m)}" }).joinToString(" · "))
+                    // "was": the lowest it had been before (what the drop is measured from), not the cover price.
+                    .setContentText(listOfNotNull(shop, p.format, store.snapshot.priceWatch[doc]?.history?.filter { it.at < p.at && it.inStock }?.mapNotNull { it.price }?.minOrNull()
+                        ?.takeIf { it > (p.price ?: 0.0) }?.let { e -> "was ${io.github.prithirajn.readync.util.Format.wholeRupees(e, cur(doc))}" }).joinToString(" · "))
                     .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, doc, 100_000 + id))
+                    .setGroup(PRICE_GROUP)
                     .setAutoCancel(true)
                     .build(),
             )
         }
-        val more = (back.size - 5).coerceAtLeast(0) + (drops.size - 3).coerceAtLeast(0)
+        val more = (backShown.size - 5).coerceAtLeast(0) + (drops.size - 3).coerceAtLeast(0)
+        // One stack for them all (Android folds a group of 4 or more by itself; this folds 2 or more).
+        val shown = backShown.size.coerceAtMost(5) + drops.size.coerceAtMost(3)
+        if (shown >= 2) nm.notify(
+            898,
+            NotificationCompat.Builder(context, PRICES)
+                .setSmallIcon(R.drawable.lucide_bell)
+                .setContentTitle("$shown price alerts")
+                .setContentText("Deals › Alerts has them all")
+                .setGroup(PRICE_GROUP).setGroupSummary(true)
+                .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, ALERTS_DOC, 898))
+                .setAutoCancel(true)
+                .build(),
+        )
         if (more > 0) nm.notify(
             899,
             NotificationCompat.Builder(context, PRICES)
@@ -309,7 +334,7 @@ object Notices {
     /** In a Deals notification's document: open Deals › Alerts instead of one book. */
     const val ALERTS_DOC = "alerts"
 
-    private fun rupeesText(v: Double) = io.github.prithirajn.readync.util.Format.wholeRupees(v)
+    private fun rupeesText(v: Double, currency: String = io.github.prithirajn.readync.data.Regions.current.currency) = io.github.prithirajn.readync.util.Format.wholeRupees(v, currency)
 
     /** The books found in a post you shared or pasted (or that none were). Tapping opens Catalogs › Posts. */
     fun postBooks(context: Context, t: io.github.prithirajn.readync.source.PostBooks.Trap) {
@@ -340,9 +365,9 @@ object Notices {
         val w = r.document?.let { store.snapshot.priceWatch[it] }
         val best = w?.best
         val now = best?.price?.let { p ->
-            "Now ${rupeesText(p)} at " + (io.github.prithirajn.readync.source.BookPrices.shop(best.store)?.name ?: best.store) + (best.format?.let { " · $it" } ?: "")
+            "Now ${rupeesText(p, w.currency)} at " + io.github.prithirajn.readync.source.BookPrices.shopName(best.store, w) + (best.format?.let { " · $it" } ?: "")
         } ?: "No price read yet; looked at again with each sync"
-        val after = w?.target?.let { "You'll get a notice when it's ${rupeesText(it)} or less." } ?: "You'll get a notice when it drops."
+        val after = w?.target?.let { "You'll get a notice when it's ${rupeesText(it, w.currency)} or less." } ?: "You'll get a notice when it drops."
         NotificationManagerCompat.from(context).notify(
             950 + ((r.document ?: r.message).hashCode() and 0x3FF),
             NotificationCompat.Builder(context, SHARED)

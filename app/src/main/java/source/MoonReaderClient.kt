@@ -63,14 +63,17 @@ class MoonReaderClient(private val account: Account) {
     ) + extra
 
     /** One entry of a folder listing: its path (decoded, from the server root) and whether it's a folder. */
-    data class Entry(val path: String, val folder: Boolean, val modified: String?)
+    data class Entry(val path: String, val folder: Boolean, val modified: String?, val size: Long? = null, val etag: String? = null) {
+        /** What tells a changed file apart: its date, size and tag together (11 Dec: a date alone can stay put). */
+        val stamp: String? get() = listOfNotNull(modified, size?.toString(), etag).takeIf { it.isNotEmpty() }?.joinToString("|")
+    }
 
     /** A folder's entries (not the folder itself). */
     fun list(url: String): List<Entry> {
         val r = Http.request(
             "PROPFIND", url,
             headers(mapOf("Depth" to "1", "Content-Type" to "application/xml; charset=utf-8")),
-            """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/></d:prop></d:propfind>""",
+            """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getlastmodified/><d:getcontentlength/><d:getetag/></d:prop></d:propfind>""",
         )
         if (r.code == 401 || r.code == 403) throw AuthException("The WebDAV server rejected the email or app password")
         if (r.code == 404) return emptyList()
@@ -173,13 +176,14 @@ class MoonReaderClient(private val account: Account) {
             val name = f.path.substringAfterLast('/').dropLast(3)
             val an = byName["$name.an"]
             val anRel = an?.let { relative(it.path) }
-            val poChanged = f.modified == null || known[rel] != f.modified
-            val anChanged = an != null && (an.modified == null || known[anRel] != an.modified)
-            if (!poChanged && !anChanged) { f.modified.let { seen[rel] = it }; an?.modified?.let { seen[anRel!!] = it }; continue }
+            // Date, size and tag together (11 Dec): a date alone can stay put when a file is rewritten.
+            val poChanged = f.stamp == null || known[rel] != f.stamp
+            val anChanged = an != null && (an.stamp == null || known[anRel] != an.stamp)
+            if (!poChanged && !anChanged) { f.stamp?.let { seen[rel] = it }; an?.stamp?.let { seen[anRel!!] = it }; continue }
             val po = fetch(rel)?.let { parsePo(String(it, Charsets.UTF_8)) } ?: continue
-            f.modified?.let { seen[rel] = it }
+            f.stamp?.let { seen[rel] = it }
             val notes = if (anChanged) anRel?.let { fetch(it) }?.let { parseAn(it) } else null
-            if (notes != null) an?.modified?.let { seen[anRel!!] = it } else an?.modified?.takeIf { !anChanged }?.let { seen[anRel!!] = it }
+            if (notes != null) an?.stamp?.let { seen[anRel!!] = it } else an?.stamp?.takeIf { !anChanged }?.let { seen[anRel!!] = it }
             out += MoonPosition(rel, name, po.first, po.second, po.third, title = notes?.first, highlights = notes?.second)
         }
         return out
@@ -229,7 +233,9 @@ class MoonReaderClient(private val account: Account) {
                     val path = decode(runCatching { URI(raw).rawPath ?: raw }.getOrDefault(raw))
                     val folder = Regex("<${tag}collection\\b", RegexOption.IGNORE_CASE).containsMatchIn(body)
                     val modified = Regex("<${tag}getlastmodified[^>]*>(.*?)</", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)
-                    Entry(path, folder, modified)
+                    val size = Regex("<${tag}getcontentlength[^>]*>\\s*(\\d+)\\s*</", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.toLongOrNull()
+                    val etag = Regex("<${tag}getetag[^>]*>(.*?)</", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.trim()?.replace("&quot;", "")?.trim('"')?.ifBlank { null }
+                    Entry(path, folder, modified, size, etag)
                 }.toList()
         }
 

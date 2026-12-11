@@ -56,7 +56,7 @@ import java.util.Locale
 private fun openBook(document: String) { AppActions.pending.value = AppAction.OpenBook(document) }
 
 /** The reading half of the Activity page, as list items. */
-internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, recapOpen: Boolean, onRecapOpened: () -> Unit, onReviewClosed: () -> Unit) {
+internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, recapOpen: Boolean, onRecapOpened: () -> Unit, views: ReadingViewsData? = null, onReviewClosed: () -> Unit) {
     // Worked out in the background (a moment, the first time only): until then just the header.
     if (data == null) return
     val m = data.more
@@ -66,6 +66,9 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
     fun LazyListScope.section(k: String, title: String, line: String) = item(key = "s-$k", contentType = "section") { StatsSection(title, line, k in folded) { toggle(k) } }
     // ---- Now: today and this week, when your books will be done, the week's recap, this day in other years.
     item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { TodayPanel(data) } } }
+    // Today hour by hour, and the timeline of days (from your reading days and your CrossPoint's sessions).
+    if (views != null && views.today.isNotEmpty()) item(key = "today-hours", contentType = "today-hours") { TodayHoursCard(views) }
+    if (views != null && views.timeline.isNotEmpty()) item(key = "timeline", contentType = "timeline") { TimelineCard(views) }
     if (m.forecasts.isNotEmpty()) item(key = "forecasts", contentType = "forecasts") { ForecastsCard(vm, m.forecasts) }
     item(key = "recap", contentType = "recap") { RecapCard(vm, state, m.recap, recapOpen, onRecapOpened) }
     if (m.onThisDay.isNotEmpty()) item(key = "onthisday", contentType = "onthisday") { OnThisDayCard(m.onThisDay) }
@@ -79,12 +82,14 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
         item(key = "when", contentType = "when") { DebugTimed("when") { WhenCard(state, w) } }
     }
     item(key = "heat", contentType = "heat") { DebugTimed("heat") { HeatmapCard(state, data) } }
+    if (views != null && views.timeline.isNotEmpty()) item(key = "calendar", contentType = "calendar") { MonthCalendarCard(views) }
     m.speed?.let { item(key = "speed", contentType = "speed") { SpeedCard(it) } }
     }
     // ---- You: your taste, your stars against others', where you stop.
-    if (m.drift != null || m.crowd != null || m.dnf != null || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
+    if (m.drift != null || m.crowd != null || m.dnf != null || views?.ratings != null || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
         section("you", "You", "Your taste, your stars, where you stop")
         if ("you" !in folded) {
+        if (views?.ratings != null) item(key = "ratings", contentType = "ratings") { RatingsCard(views) }
         m.drift?.let { item(key = "drift", contentType = "drift") { DriftCard(it) } }
         m.crowd?.let { item(key = "crowd", contentType = "crowd") { CrowdCard(it) } }
         if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
@@ -208,7 +213,10 @@ private fun YearCard(vm: AppViewModel, state: Snapshot, y: Insights.Year) {
     var editing by remember { mutableStateOf(false) }
     val tick = rememberTick()
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
-        Text("${y.year} so far", style = CpType.bodyStrong, color = c.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${y.year} so far", style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+            if (y.goal > 0) ShareLink(ShareCards.Kind.GOAL)
+        }
         VSpace(8)
         CpCard {
             Column(Modifier.padding(16.dp)) {

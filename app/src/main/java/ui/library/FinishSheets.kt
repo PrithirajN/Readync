@@ -788,9 +788,40 @@ fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book) {
             PillButton("Share ${picked.size}", { if (picked.isNotEmpty()) sharingMany = true }, outlined = false)
         }
     }
-    // Every highlight in full, in order through the book.
+    // Every highlight in full, in order through the book; a web novel's under their chapter's name,
+    // which opens that chapter on the story's site.
     VSpace(18)
+    val web = state.webNovels[book.document]
+    val chapterOf = remember(items, web) {
+        if (web == null) emptyMap() else items.associate { it.clip.id to io.github.prithirajn.readync.source.WebChapters.forClip(web, it.clip) }
+    }
+    val perChapter = remember(chapterOf) { chapterOf.values.filterNotNull().groupingBy { it.url }.eachCount() }
+    var lastChapter: String? = null
     items.forEachIndexed { i, item ->
+        chapterOf[item.clip.id]?.let { ch ->
+            if (ch.url != lastChapter) {
+                lastChapter = ch.url
+                if (i > 0) VSpace(6)
+                Row(
+                    Modifier.fillMaxWidth().clip(CpShapes.control)
+                        .clickable(onClickLabel = "Open this chapter") {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(ch.url))) }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        DeviceLabel("Chapter ${ch.no}", color = c.accentText)
+                        Text(io.github.prithirajn.readync.source.WebChapters.label(ch), style = CpType.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    val n = perChapter[ch.url] ?: 0
+                    Quiet("$n highlight${if (n == 1) "" else "s"}", color = c.faint)
+                    HSpace(6)
+                    LucideIcon(R.drawable.lucide_chevron_right, Modifier.size(16.dp), c.quiet)
+                }
+                VSpace(6)
+            }
+        }
         val on = item.clip.id in picked
         Box(if (selecting && on) Modifier.border(2.dp, c.accent, RoundedCornerShape(22.dp)) else Modifier) {
             HighlightCard(

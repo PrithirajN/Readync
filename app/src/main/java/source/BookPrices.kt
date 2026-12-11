@@ -67,15 +67,18 @@ private val RX_53 = Regex("""(?i)\b(Paperback|Hardcover|Hardback|Board book|Mass
 private val RX_54 = Regex("""id="productTitle"[^>]*>\s*([^<]+)<""")
 private val RX_55 = Regex("/(?:dp|gp/product|d)/([A-Z0-9]{10})")
 private val RX_56 = Regex("""(?s)<div[^>]+data-asin="([A-Z0-9]{10})"[^>]*data-component-type="s-search-result"(.{0,1500})""")
-private val RX_57 = Regex("""(?s)Kindle Edition.{0,600}?₹\s*([\d,]+(?:\.\d+)?)""")
+// Amazon's money in any country: the symbol before ("₹1,299", "$12.99", "£8.49") or after ("12,99 €").
+private const val CUR = """(?:₹|Rs\.?|US\$|CDN\$|CA\$|AU?\$|S\$|R\$|MX\$|\$|£|€|¥|￥|AED|EUR|USD|GBP)"""
+private val RX_57 = Regex("""(?s)(?:Kindle Edition|Kindle Ausgabe|Format Kindle|Edición Kindle|Versione Kindle|Kindle editie|Kindle版|eBook Kindle).{0,600}?(?:$CUR\s*([\d][\d.,]*)|([\d][\d.,]*)\s*(?:&nbsp;|\u00a0)?$CUR)""")
 private val RX_58 = Regex("""(?s)twister-plus-buying-options-price-data[^>]*>\s*(\{.*?\}|\[.*?\])\s*</""")
 private val RX_59 = Regex(""""displayPrice"\s*:\s*"[^"\d]*([\d,]+(?:\.\d+)?)"[^}]*"buyingOptionType"\s*:\s*"NEW"""")
 private val RX_60 = Regex(""""priceAmount"\s*:\s*([\d.]+)""")
 private val RX_61 = Regex("""id="(?:attach-base-product-price|twister-plus-price-data-price)"[^>]*value="([\d.]+)"""")
-private val RX_62 = Regex("""(?s)class="[^"]*(?:priceToPay|apexPriceToPay)[^"]*".{0,600}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""")
-private val RX_63 = Regex("""(?s)class="a-price-whole">\s*([\d,]+)""")
-private val RX_64 = Regex("""id="(?:price|newBuyBoxPrice|price_inside_buybox)"[^>]*>\s*₹\s*([\d,]+(?:\.\d+)?)""")
-private val RX_65 = Regex("""(?s)M\.R\.P\.?:?.{0,300}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""")
+private val RX_62 = Regex("""(?s)class="[^"]*(?:priceToPay|apexPriceToPay)[^"]*".{0,600}?a-offscreen">\s*(?:$CUR)?\s*([\d][\d.,]*)""")
+private val RX_63 = Regex("""(?s)class="a-price-whole">\s*([\d.,]+)(?:<span class="a-price-decimal">[.,]?</span>)?\s*(?:</span>)?\s*(?:<span class="a-price-fraction">(\d+)</span>)?""")
+private val RX_64 = Regex("""id="(?:price|newBuyBoxPrice|price_inside_buybox)"[^>]*>\s*(?:$CUR)?\s*([\d][\d.,]*)""")
+// The printed price, by its name in each Amazon: M.R.P. (India), List Price (US), RRP (UK, Australia), UVP (Germany)…
+private val RX_65 = Regex("""(?s)(?:M\.R\.P\.?|List Price|RRP|Print List Price|UVP|Prix conseillé|Precio recomendado|Prezzo consigliato|Adviesprijs|参考価格):?.{0,300}?a-offscreen">\s*(?:$CUR)?\s*([\d][\d.,]*)""")
 private val RX_66 = Regex("""(?s)id="productSubtitle"[^>]*>\s*([A-Za-z ]+)""")
 private val RX_67 = Regex("""(?s)Format:\s*(?:</[^>]+>\s*)*(?:<[^>]+>\s*)*([A-Za-z][A-Za-z ]{2,28})""")
 private val RX_68 = Regex("""id="tmm-grid-swatch-([A-Z_]+)"[^>]*class="[^"]*\bselected""")
@@ -110,10 +113,13 @@ private val RX_96 = Regex("/dp/([A-Z0-9]{10})")
 private val RX_97 = Regex("""\(([^)]*)\)\s*$""")
 private val RX_98 = Regex("(?i)paperback|hardcover|hardback|kindle|mass market|board book|audible|audiobook|library binding|flexibound")
 private val RX_99 = Regex("""\._[A-Z0-9_,]+_\.""")
+private val RX_ESD = Regex("""(?s)product-block--ESD.{0,800}?<p[^>]*>\s*([^<]{3,120}?)\s*</p>""")
+private val RX_DAYS = Regex("""(\d+)\s*-\s*(\d+)\s*Days""", RegexOption.IGNORE_CASE)
 private val RX_100 = Regex(""""showMoreUrl"\s*:\s*"([^"]+)"""")
 
 /**
- * Book prices at the stores you buy from: Amazon.in, Bookswagon and Atlantic Books, read the way a
+ * Book prices at the stores you buy from: Amazon.in, Bookswagon, Atlantic Books, Crossword, Champaca and
+ * Kitabay (used copies), read the way a
  * browser sees them. A book is found by its ISBN where it has one (else its title and author), or at
  * the exact page you pointed it to, which always wins. Atlantic runs on Shopify, so its prices come
  * from the store's own product data; Amazon and Bookswagon are read from their pages, and a change
@@ -122,10 +128,19 @@ private val RX_100 = Regex(""""showMoreUrl"\s*:\s*"([^"]+)"""")
 object BookPrices {
     data class Shop(val id: String, val name: String, val home: String)
 
-    val shops = listOf(
-        Shop("amazon", "Amazon.in", "https://www.amazon.in"),
+    /** The Indian shops, as they've always been. */
+    val shops get() = shopsIn(io.github.prithirajn.readync.data.Regions.INDIA)
+
+    /** A country's shops: India's six, or that country's Amazon and the shops listed for it. */
+    fun shopsIn(r: io.github.prithirajn.readync.data.Region): List<Shop> =
+        if (r.code != "IN") listOf(Shop("amazon", r.amazonName, "https://" + r.amazonHost), waterstones, blackwells).filter { it.id in r.shops }
+        else listOf(
+        Shop("amazon", r.amazonName, "https://" + r.amazonHost),
         Shop("bookswagon", "Bookswagon", "https://www.bookswagon.com"),
         Shop("atlantic", "Atlantic Books", "https://atlanticbooks.com"),
+        Shop("crossword", "Crossword", "https://www.crossword.in"),
+        Shop("champaca", "Champaca", "https://champaca.in"),
+        Shop("kitabay", "Kitabay", "https://kitabay.com"),
     )
 
     /** Bengali books' shop: asked only for a Bengali book (its title or author in Bengali script, or found there by ISBN) or one you've pointed at it. */
@@ -134,12 +149,41 @@ object BookPrices {
     /** Whether [book] is a Bengali book: its title or author written in Bengali script. */
     fun bengali(book: Book): Boolean = listOfNotNull(book.title, book.author).any { s -> s.any { it in '\u0980'..'\u09FF' } }
 
-    /** The shops to ask for [book]: the three, and Boichitro for a Bengali book or one already followed there. */
-    fun shopsFor(book: Book, watch: PriceWatch?): List<Shop> =
-        if (bengali(book) || watch?.links?.containsKey("boichitro") == true || watch?.history?.any { it.store == "boichitro" && it.price != null } == true ||
-            (watch?.title?.let { t -> t.any { it in '\u0980'..'\u09FF' } } == true)) shops + boichitro else shops
+    /** Shops outside India, read by the book's ISBN (11 Dec). Blackwell's ships worldwide and prices in your money. */
+    val waterstones = Shop("waterstones", "Waterstones", "https://www.waterstones.com")
+    val blackwells = Shop("blackwells", "Blackwell's", "https://blackwells.co.uk")
 
-    fun shop(id: String): Shop? = shops.firstOrNull { it.id == id } ?: boichitro.takeIf { it.id == id }
+    /**
+     * The shops to ask for [book]: the country's (India: the six, and Boichitro for a Bengali book or
+     * one already followed there; elsewhere that country's Amazon and the shops listed for it).
+     */
+    fun shopsFor(book: Book, watch: PriceWatch?): List<Shop> {
+        val r = watch?.let { io.github.prithirajn.readync.data.Regions.byCode(it.region) } ?: region
+        if (r.code != "IN") return shopsIn(r)
+        val shops = shopsIn(r)
+        return if (bengali(book) || watch?.links?.containsKey("boichitro") == true || watch?.history?.any { it.store == "boichitro" && it.price != null } == true ||
+            (watch?.title?.let { t -> t.any { it in '\u0980'..'\u09FF' } } == true)) shops + boichitro else shops
+    }
+
+    /** The shops a new book is looked for at, by name: "Amazon.in, Bookswagon and Atlantic Books", "Amazon.co.uk, Waterstones and Blackwell's". */
+    fun lookedAt(r: io.github.prithirajn.readync.data.Region = region): String {
+        val names = if (r.code == "IN") listOf(r.amazonName, "Bookswagon", "Atlantic Books")
+            else r.shops.mapNotNull { id -> if (id == "amazon") r.amazonName else shop(id)?.name }
+        return if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
+    }
+
+    /** Examples of shops whose pages can be pasted, for the words on Deals. */
+    fun pasteExamples(r: io.github.prithirajn.readync.data.Region = region): String =
+        if (r.code == "IN") "${r.amazonName}, Flipkart, Bookswagon, Atlantic Books, Crossword…"
+        else (listOf(r.amazonName) + r.shops.filter { it != "amazon" }.mapNotNull { shop(it)?.name }).joinToString(", ") + "…"
+
+    /** A shop's name for one tracked book: its Amazon is its own country's ("Amazon.in" for one tracked in India). */
+    fun shopName(id: String, w: PriceWatch?): String =
+        if (id == "amazon") (w?.let { io.github.prithirajn.readync.data.Regions.byCode(it.region) } ?: region).amazonName else shop(id)?.name ?: id
+
+    fun shop(id: String): Shop? = (if (id == "amazon") Shop("amazon", region.amazonName, "https://" + region.amazonHost) else shops.firstOrNull { it.id == id })
+        ?: boichitro.takeIf { it.id == id }
+        ?: waterstones.takeIf { it.id == id } ?: blackwells.takeIf { it.id == id }
         ?: id.takeIf { it.startsWith("site:") }?.removePrefix("site:")?.let { h -> Shop(id, siteName(h), "https://$h") }
 
     /** Other bookshops' own names, by address (any shop's page works; these are just named nicely). */
@@ -148,6 +192,7 @@ object BookPrices {
         "bookchor.com" to "Bookchor", "notionpress.com" to "Notion Press", "harpercollins.co.in" to "HarperCollins India",
         "bookishsanta.com" to "Bookish Santa", "pothi.com" to "Pothi", "panmacmillan.co.in" to "Pan Macmillan India",
         "kitabay.com" to "Kitabay", "booksbywords.com" to "Books by Words", "blinkit.com" to "Blinkit",
+        "ubuy.co.in" to "Ubuy (imported)",
     )
 
     /** Addresses that aren't shops (reading sites, social posts, link shorteners): never tracked as one. */
@@ -182,6 +227,19 @@ object BookPrices {
     /** A browser for shops that turn plain requests away (set by the app). */
     @Volatile var browser: ((String) -> String?)? = null
 
+    /** The country being priced in (the watch's own, during its check). */
+    private val regionNow = ThreadLocal<io.github.prithirajn.readync.data.Region>()
+    private val region: io.github.prithirajn.readync.data.Region get() = regionNow.get() ?: io.github.prithirajn.readync.data.Regions.current
+    /** That country's Amazon: "https://www.amazon.co.uk" + [path]. */
+    private fun amz(path: String) = "https://" + region.amazonHost + path
+
+    /** Runs [block] priced in [r] (a wish list or a pasted page from another country's Amazon). */
+    fun <T> inRegion(r: io.github.prithirajn.readync.data.Region?, block: () -> T): T {
+        val was = regionNow.get()
+        if (r != null) regionNow.set(r)
+        try { return block() } finally { if (was == null) regionNow.remove() else regionNow.set(was) }
+    }
+
     /** The same unseen browser, waiting until the page shows what's wanted (results a shop's script fills in). */
     @Volatile var browserUntil: ((String, Regex?) -> String?)? = null
 
@@ -189,23 +247,38 @@ object BookPrices {
     fun shopOf(url: String): String? {
         val u = url.lowercase()
         return when {
-            "amazon.in" in u || "amzn.in" in u || "amzn.to" in u -> "amazon"
+            Regions_isAmazon(u) -> "amazon"
+            "waterstones.com" in u -> "waterstones"
+            "blackwells.co.uk" in u -> "blackwells"
             "bookswagon.com" in u -> "bookswagon"
             "atlanticbooks.com" in u -> "atlantic"
+            "crossword.in" in u -> "crossword"
+            "champaca.in" in u -> "champaca"
+            "kitabay.com" in u -> "kitabay"
             "boichitro.in" in u -> "boichitro"
             else -> null
         }
     }
 
+    private fun Regions_isAmazon(u: String) = Regex("""(^|[/.])amazon\.(in|com|co\.uk|ca|com\.au|de|fr|es|it|nl|co\.jp|sg|ae|com\.br|com\.mx)(/|$)""").containsMatchIn(u) ||
+        "amzn.in" in u || "amzn.to" in u || "amzn.eu" in u || "amzn.asia" in u
+
     class PriceException(message: String) : Exception(message)
 
     private fun get(url: String): String = fetch(url).body
 
+    /**
+     * Amazon shows a visitor abroad its prices converted to their money (Amazon.co.uk opened in India
+     * read "INR 665.10" for a £6.29 book, 11 Dec); its own money is asked for, as its currency setting does.
+     */
+    private fun amazonMoney(url: String): Map<String, String> =
+        if (Regions_isAmazon(url.lowercase())) mapOf("Cookie" to "i18n-prefs=${region.currency}") else emptyMap()
+
     private fun fetch(url: String): io.github.prithirajn.readync.net.HttpResponse {
         val r = Http.request("GET", url, mapOf(
             "Accept" to "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-            "Accept-Language" to "en-IN,en;q=0.9",
-        ), timeoutMs = 20_000)
+            "Accept-Language" to "${region.locale.toLanguageTag()},en;q=0.9",
+        ) + amazonMoney(url), timeoutMs = 20_000)
         if (r.code == 503 || r.body.contains("api-services-support@amazon.com") || r.body.contains("Type the characters you see")) {
             throw PriceException("the store asked to check this isn't a robot; tried again later")
         }
@@ -213,7 +286,20 @@ object BookPrices {
         return r
     }
 
-    private fun money(s: String?): Double? = s?.replace(",", "")?.replace(Regex("[^0-9.]"), "")?.trim('.')?.toDoubleOrNull()?.takeIf { it > 0 }
+    private fun money(s: String?): Double? = amount(s)
+
+    /**
+     * An amount as shops write it anywhere: "1,299" and "1,23,456" (commas between thousands),
+     * "12.99", "12,99" and "1.234,56" (a comma before the cents, as in Europe). The last separator
+     * with one or two digits after it is the decimal point; any other is a thousands mark.
+     */
+    internal fun amount(s: String?): Double? {
+        val t = s?.replace(Regex("[^0-9.,]"), "")?.trim('.', ',')?.ifEmpty { null } ?: return null
+        val last = maxOf(t.lastIndexOf('.'), t.lastIndexOf(','))
+        val clean = if (last >= 0 && t.length - last - 1 in 1..2) t.substring(0, last).replace(Regex("[.,]"), "") + "." + t.substring(last + 1)
+            else t.replace(Regex("[.,]"), "")
+        return clean.toDoubleOrNull()?.takeIf { it > 0 }
+    }
 
     private fun query(book: Book): String =
         book.isbn?.filter { it.isDigit() || it == 'X' }?.takeIf { it.length == 13 || it.length == 10 }
@@ -393,9 +479,9 @@ object BookPrices {
     /** The book's picture on a store page it's followed at: Atlantic's product data, else Bookswagon's or Amazon's page. */
     private fun storeCover(w: PriceWatch): String? {
         fun abs(u: String?) = u?.trim()?.ifBlank { null }?.let { if (it.startsWith("//")) "https:$it" else it }?.takeIf { it.startsWith("https://") }
-        w.links["atlantic"]?.let { link ->
+        for ((id, base) in SHOPIFY) w.links[id]?.let { link ->
             RX_9.find(link)?.groupValues?.get(1)?.let { handle ->
-                runCatching { abs(JSONObject(get("https://atlanticbooks.com/products/$handle.js")).optString("featured_image")) }.getOrNull()?.let { return it }
+                runCatching { abs(JSONObject(get("$base/products/$handle.js")).optString("featured_image")) }.getOrNull()?.let { return it }
             }
         }
         w.links["bookswagon"]?.let { link -> runCatching { abs(bwCover(meta(fetch(link).body, "og:image"))) }.getOrNull()?.let { return it } }
@@ -410,6 +496,62 @@ object BookPrices {
         }
         return null
     }
+
+    /**
+     * The picture of exactly the edition followed: from the page you followed it from, else from a
+     * shop's page at its ISBN (Bookswagon's addresses end in it). (store, picture) or null.
+     */
+    private fun exactCover(w: PriceWatch): Pair<String, String>? {
+        fun abs(u: String?) = u?.trim()?.ifBlank { null }?.let { if (it.startsWith("//")) "https:$it" else it }?.takeIf { it.startsWith("https://") }
+        val isbn = w.isbn?.filter { it.isDigit() }?.takeIf { it.length == 13 }
+        val anchor = anchorOf(w, emptyList())
+        val bw = w.latest.firstOrNull { it.store == "bookswagon" && it.price != null && it.url != null }
+        val bwSame = w.links["bookswagon"] != null && ((isbn != null && w.links["bookswagon"]!!.endsWith("/$isbn")) || (bw != null && anchor != null && !outOfBand(bw, anchor)))
+        val order = w.pinned.toList() + listOfNotNull("bookswagon".takeIf { bwSame })
+        for (id in order.distinct()) {
+            val link = w.links[id] ?: continue
+            val pic = when (id) {
+                "bookswagon" -> runCatching { abs(bwCover(meta(fetch(link).body, "og:image"))) }.getOrNull()
+                "amazon" -> runCatching {
+                    val html = get(link)
+                    abs(RX_10.find(html)?.groupValues?.get(1)) ?: abs(RX_11.find(html)?.groupValues?.get(1)) ?: abs(RX_12.find(html)?.groupValues?.get(1)) ?: abs(meta(html, "og:image"))
+                }.getOrNull()
+                in SHOPIFY.keys -> RX_9.find(link)?.groupValues?.get(1)?.let { h -> runCatching { abs(JSONObject(get("${SHOPIFY.getValue(id)}/products/$h.js")).optString("featured_image")) }.getOrNull() }
+                // Both keep the jacket at an address made from the ISBN in the page's own address.
+                "waterstones", "blackwells" -> jacket(id, Regex("""(97[89]\d{10})""").find(link)?.value)
+                else -> null
+            }
+            if (pic != null) return id to pic
+        }
+        return null
+    }
+
+    /**
+     * Where a jacket for an ISBN can be shown from, best first (11 Dec). Waterstones keeps it at
+     * cdn.waterstones.com/bookjackets/large/9781/4059/9781405989411.jpg, open to anyone. Blackwell's
+     * own (blackwells.co.uk/jacket/…) sit behind a browser check and answer the app 403, so a
+     * Blackwell's book takes the same ISBN's jacket from Waterstones, else from Open Library.
+     */
+    internal fun jackets(shop: String, isbn: String?): List<String> {
+        val i = isbn?.filter { it.isDigit() }?.takeIf { it.length == 13 } ?: return emptyList()
+        val waterstones = "https://cdn.waterstones.com/bookjackets/large/${i.take(4)}/${i.substring(4, 8)}/$i.jpg"
+        return when (shop) {
+            "waterstones" -> listOf(waterstones)
+            "blackwells" -> listOf(waterstones, "https://covers.openlibrary.org/b/isbn/$i-L.jpg?default=false")
+            else -> emptyList()
+        }
+    }
+
+    /** The first of [jackets] that really is a picture. Blocking. */
+    private fun jacket(shop: String, isbn: String?): String? = jackets(shop, isbn).firstOrNull { u ->
+        runCatching {
+            val r = Http.request("GET", u, mapOf("Accept" to "image/*"), timeoutMs = 10_000)
+            r.ok && r.header("Content-Type")?.startsWith("image/") == true
+        }.getOrDefault(false)
+    }
+
+    /** A picture the app can load: not one at Blackwell's (403 to anything but a browser). */
+    private fun showable(u: String?): String? = u?.takeUnless { it.contains("blackwells.co.uk") }
 
     /** "Deluxe edition", "Special edition"… when the title says so. */
     fun editionOf(title: String?): String? = title?.let { EDITION.find(it)?.groupValues?.get(1) }
@@ -438,14 +580,64 @@ object BookPrices {
      * several listings, where the shop's title alone can't ("A Knight of the Seven Kingdoms" is the
      * paperback, the illustrated one and the collector's hardcover alike).
      */
-    private data class Clue(val formatRank: Int?, val price: Double?, val edition: String?)
+    private data class Clue(val formatRank: Int?, val price: Double?, val edition: String?, val anchored: Boolean = false)
     private val clue = ThreadLocal<Clue?>()
 
+    /** The stores whose page you followed the book from (or chose), for this check: the edition is theirs. */
+    private val anchors = ThreadLocal<Set<String>>()
+    /** The followed page's last good read, for when it can't be read this time (Amazon's robot page). */
+    private val anchorBefore = ThreadLocal<PricePoint?>()
+
+    /** The followed page's print price now, else its last one: what a book followed from a page is matched to. */
+    internal fun anchorOf(w: PriceWatch, now: List<PricePoint>): PricePoint? {
+        // Any page you chose counts, a library book's too (11 Dec: Dungeon Crawler Carl came in from the
+        // Amazon wish list, keyed by the library book, so 4.84.2–4.84.3's anchor never applied to it).
+        if (w.pinned.isEmpty()) return null
+        fun ok(p: PricePoint) = p.store in w.pinned && p.price != null && p.format != "Kindle"
+        return now.firstOrNull(::ok) ?: w.history.lastOrNull(::ok)
+    }
+
+    /** A print price far from the followed page's (40%–220% of its list price): another edition's. */
+    internal fun outOfBand(p: PricePoint, anchor: PricePoint?): Boolean {
+        val ref = anchor?.let { it.mrp ?: it.price } ?: return false
+        val q = p.price ?: return false
+        return p.store != anchor.store && p.format != "Kindle" && (q < ref * 0.4 || q > ref * 2.2)
+    }
+
     private fun clueFrom(book: Book, so: List<PricePoint>): Clue {
+        // Followed from a shop's page: that page is the edition (its binding, its list price, its
+        // edition word), not what most shops happen to list (11 Dec: "Dungeon Crawler Carl" deluxe
+        // hardcover from Amazon, ₹7,169, was matched to ₹999 and ₹1,235 paperbacks and hardcovers elsewhere).
+        if (strictEdition.get() == true || anchoredEdition.get() == true) {
+            val a = so.firstOrNull { it.store in anchors.get().orEmpty() && it.price != null && it.format != "Kindle" } ?: anchorBefore.get()
+            if (a != null) return Clue(formatRank(a.format).takeIf { it < 2 }, a.mrp ?: a.price, (editionOf(book.displayTitle) ?: editionOf(a.title))?.lowercase(), anchored = true)
+        }
         val print = so.filter { it.price != null && it.format != "Kindle" }
         val rank = print.mapNotNull { pp -> formatRank(pp.format).takeIf { it < 2 } }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         val prices = print.mapNotNull { it.price }.sorted()
         return Clue(rank, prices.getOrNull(prices.size / 2), editionOf(book.displayTitle)?.lowercase())
+    }
+
+    /**
+     * For a book followed from a shop's page: whether [l] is plainly another edition than that page's:
+     * another edition word (or one where the page has none), another binding, or a price far from
+     * its (40%–220% of its list price; shops discount, but not a deluxe hardcover to a paperback's price).
+     */
+    private fun offEdition(l: PriceListing, c: Clue): Boolean {
+        if (!c.anchored) return false
+        // An edition word on the followed page must be on the listing too (one without isn't told apart by words alone).
+        if (c.edition != null && l.edition?.lowercase() != c.edition) return true
+        val r = c.formatRank; val mine = formatRank(l.format)
+        if (r != null && mine < 2 && mine != r) return true
+        val p = c.price; val q = l.price
+        if (p != null && q != null && p > 0 && (q < p * 0.4 || q > p * 2.2)) return true
+        return false
+    }
+
+    /** For tests: [pick] for a book followed from a page of [format] at [price] with [edition]. */
+    internal fun pickAnchored(found: List<PriceListing>, format: String?, price: Double, edition: String?): PriceListing? {
+        strictEdition.set(true); clue.set(Clue(formatRank(format).takeIf { it < 2 }, price, edition?.lowercase(), anchored = true))
+        return try { pick("test", found) } finally { strictEdition.remove(); clue.remove() }
     }
 
     /** How well [l] fits the [clue]: lower is better (the same edition, then binding, then price nearest). */
@@ -468,13 +660,23 @@ object BookPrices {
         val c = clue.get()
         // One the shop can sell you comes before one it can't, unless you're following one exact edition.
         val strict = strictEdition.get() == true
-        return found.withIndex().minWith(
+        // Followed from a shop's page: only that edition, or nothing (the shop's editions stay to choose from).
+        val pool = if (c?.anchored == true) found.filter { !offEdition(it, c) } else found
+        if (pool.isEmpty()) return null
+        return pool.withIndex().minWith(
             compareBy<IndexedValue<PriceListing>>({ if (!strict && it.value.inStock == false) 1 else 0 }, { fit(it.value, c).first }, { fit(it.value, c).second }, { fit(it.value, c).third }, { it.index })
         ).value
     }
 
     /** Whether the book being checked is one exact edition (it was added from a store's page). */
     private val strictEdition = ThreadLocal<Boolean>()
+
+    /**
+     * Whether a page you chose (or followed it from) sets the edition for the other shops. A library
+     * book with a chosen page is anchored to it too, but isn't [strictEdition]: its own ISBN is
+     * whichever printing the library has, so another ISBN isn't ruled out by that.
+     */
+    private val anchoredEdition = ThreadLocal<Boolean>()
 
     /** What to search a store for: the ISBN, then the title (without its subtitle) and the author's surname. */
     private fun queries(book: Book, titleOnly: Boolean = false): List<String> {
@@ -495,12 +697,19 @@ object BookPrices {
     }
 
     /** Every store's price for [book] now (one point per store, and Kindle beside print on Amazon). Stores that fail are left out. */
-    fun check(book: Book, watch: PriceWatch, now: Long = System.currentTimeMillis() / 1000): Pair<List<PricePoint>, List<String>> {
+    fun check(book: Book, watch: PriceWatch, now: Long = System.currentTimeMillis() / 1000): Pair<List<PricePoint>, List<String>> =
+        inRegion(io.github.prithirajn.readync.data.Regions.byCode(watch.region)) { checkHere(book, watch, now) }
+
+    private fun checkHere(book: Book, watch: PriceWatch, now: Long): Pair<List<PricePoint>, List<String>> {
         val out = ArrayList<PricePoint>()
         val problems = ArrayList<String>()
         strictEdition.set(watch.document.startsWith("price:"))
+        anchoredEdition.set(watch.pinned.isNotEmpty())
+        anchors.set(watch.pinned)
+        anchorBefore.set(anchorOf(watch, emptyList()))
         listings.set(HashMap())
-        for (s in shopsFor(book, watch)) {
+        // The page you followed it from is read first, so the others are matched to its edition.
+        for (s in shopsFor(book, watch).sortedBy { if (it.id in watch.pinned) 0 else 1 }) {
             try {
                 // What the stores read so far found, to tell this store's right listing (see Clue).
                 clue.set(clueFrom(book, out))
@@ -508,7 +717,8 @@ object BookPrices {
                     "amazon" -> amazon(book, watch.links["amazon"], now, "amazon" in watch.pinned)
                     "bookswagon" -> bookswagon(book, watch.links["bookswagon"], now, "bookswagon" in watch.pinned)
                     "boichitro" -> boichitro(book, watch.links["boichitro"], now, "boichitro" in watch.pinned)
-                    else -> atlantic(book, watch.links["atlantic"], now, "atlantic" in watch.pinned)
+                    "waterstones", "blackwells" -> byIsbn(s.id, book, watch.links[s.id], now, s.id in watch.pinned)
+                    else -> shopify(s.id, book, watch.links[s.id], now, s.id in watch.pinned)
                 }
             } catch (e: Exception) {
                 problems += "${s.name}: ${e.message ?: "couldn't read it"}"
@@ -520,7 +730,7 @@ object BookPrices {
             try {
                 val p = sitePage(link)
                 if (p.title == null && p.price == null) throw PriceException("couldn't read the page")
-                out += PricePoint(id, now, p.price, null, p.inStock && p.price != null, p.format, link, p.title)
+                out += PricePoint(id, now, p.price, null, p.inStock && p.price != null, p.format, link, p.title, note = siteNote(id))
             } catch (e: Exception) {
                 problems += "${shop(id)?.name ?: id}: ${e.message ?: "couldn't read it"}"
             }
@@ -641,6 +851,7 @@ object BookPrices {
      */
     private fun wrongEdition(l: PriceListing): Boolean {
         val c = clue.get() ?: return false
+        if (c.anchored) return offEdition(l, c)
         if (c.edition != null && l.edition?.lowercase() != c.edition) return true
         val r = c.formatRank ?: return false
         val mine = formatRank(l.format)
@@ -670,44 +881,112 @@ object BookPrices {
         return a.any { it in b }
     }
 
-    private fun atlantic(book: Book, link: String?, now: Long, pinned: Boolean = false): List<PricePoint> {
+    /** Shops that only import: what their price leaves out. */
+    internal fun siteNote(id: String): String? = when (id.removePrefix("site:")) {
+        "ubuy.co.in" -> "Imported from abroad · shipping and customs at checkout"
+        else -> null
+    }
+
+    /** Bookshops on Shopify, read from each shop's own product data (search/suggest.json, products/<handle>.js): id to address. */
+    internal val SHOPIFY = linkedMapOf(
+        "atlantic" to "https://atlanticbooks.com",
+        "crossword" to "https://www.crossword.in",
+        "champaca" to "https://champaca.in",
+        "kitabay" to "https://kitabay.com",
+    )
+
+    private fun tags(p: JSONObject): List<String> = p.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty()
+
+    /**
+     * Who a shop says wrote it: Atlantic in its description; Champaca and Kitabay among the tags
+     * (the author's name is one of them, so the tags are matched as a whole); Crossword doesn't say
+     * in its product data (its ISBN and title decide).
+     */
+    private fun shopAuthor(id: String, p: JSONObject): String? = when (id) {
+        "atlantic" -> atlanticAuthor(p)
+        "champaca", "kitabay" -> tags(p).filter { t -> t.firstOrNull()?.isUpperCase() == true && !RX_30.containsMatchIn(t) }.joinToString(", ").ifBlank { null }
+        else -> null
+    }
+
+    /** What its tags say about the copy: Champaca marks imported books "international"; Kitabay sells used ones ("Gently Used", "Used"). */
+    internal fun shopTagNote(id: String, p: JSONObject): String? {
+        val t = tags(p).map { it.lowercase().trim() }
+        return when {
+            id == "kitabay" && "gently used" in t -> "Used, gently"
+            id == "kitabay" && ("used" in t || "preloved" in t || "pre-loved" in t) -> "Used"
+            id == "champaca" && "international" in t -> "Imported"
+            else -> null
+        }
+    }
+
+    /**
+     * Whether the copy is imported and how long it takes: Atlantic says so on the book's page
+     * ("Imported Edition - Ships in 18-21 Days"; a local one "Ships in 7-10 Days"), not in its
+     * product data, so the page is read for the copy being followed. Others from their tags.
+     */
+    private fun shopNote(id: String, base: String, handle: String, p: JSONObject): String? {
+        shopTagNote(id, p)?.let { return it }
+        if (id != "atlantic") return null
+        val html = runCatching { get("$base/products/$handle") }.getOrNull() ?: return null
+        return importNote(html)
+    }
+
+    /** "Imported · ships in 18–21 days" from an Atlantic page's shipping line; null for a copy in India. */
+    internal fun importNote(html: String): String? {
+        val line = RX_ESD.find(html)?.groupValues?.get(1)?.replace(RX_1, " ")?.trim() ?: return null
+        if (!line.contains("import", ignoreCase = true)) return null
+        val days = RX_DAYS.find(line)?.let { "${it.groupValues[1]}–${it.groupValues[2]}" }
+        return if (days != null) "Imported · ships in $days days" else "Imported"
+    }
+
+    private fun shopify(id: String, book: Book, link: String?, now: Long, pinned: Boolean = false): List<PricePoint> {
+        val base = SHOPIFY.getValue(id)
+        val mineIsbn = isbn13(book)
         val linked = link?.let { RX_9.find(it)?.groupValues?.get(1) }
             ?.takeIf { h ->
-                // A followed page by another author (a different book of the same name) is searched again.
-                pinned || runCatching { JSONObject(get("https://atlanticbooks.com/products/$h.js")) }.getOrNull()
-                    ?.let { !wrongEdition(atlanticListing(h, it)) && authorsAgree(book.author, atlanticAuthor(it)) } ?: true
+                // A followed page by another author (a different book of the same name) is searched again;
+                // so is another edition than the one followed (the same ISBN always is the one).
+                pinned || runCatching { JSONObject(get("$base/products/$h.js")) }.getOrNull()
+                    ?.let { (mineIsbn != null && atlanticIsbn(it) == mineIsbn) || (!wrongEdition(shopifyListing(id, base, h, it)) && authorsAgree(book.author, shopAuthor(id, it))) } ?: true
             }
         val handle = linked
             ?: run {
                 // Every listing of it (each edition read for its format, publisher and pages); a hardcover is followed first.
                 val found = ArrayList<PriceListing>()
+                var exactHandle: String? = null
                 for (qRaw in queries(book, titleOnly = true)) {
                     val q = URLEncoder.encode(qRaw, "UTF-8")
-                    val o = runCatching { JSONObject(get("https://atlanticbooks.com/search/suggest.json?q=$q&resources[type]=product&resources[limit]=10")) }.getOrNull() ?: continue
+                    val o = runCatching { JSONObject(get("$base/search/suggest.json?q=$q&resources[type]=product&resources[limit]=10")) }.getOrNull() ?: continue
                     val products = o.optJSONObject("resources")?.optJSONObject("results")?.optJSONArray("products") ?: continue
                     val handles = (0 until products.length()).map { products.getJSONObject(it) }
-                        .filter { matches(book, it.optString("title")) && authorsAgree(book.author, atlanticAuthor(it)) }
+                        .filter { matches(book, it.optString("title")) && authorsAgree(book.author, shopAuthor(id, it)) }
                         .mapNotNull { it.optString("handle").takeIf { h -> h.isNotBlank() } }
                         .filter { h -> found.none { it.url.endsWith("/$h") } }
                         .take(6)
                     for (h in handles) {
                         if (found.size >= 10) break
-                        val pj = runCatching { JSONObject(get("https://atlanticbooks.com/products/$h.js")) }.getOrNull() ?: continue
-                        if (!authorsAgree(book.author, atlanticAuthor(pj))) continue
+                        val pj = runCatching { JSONObject(get("$base/products/$h.js")) }.getOrNull() ?: continue
+                        if (!authorsAgree(book.author, shopAuthor(id, pj))) continue
                         // Its ISBN read too: another one with a title only like this book's isn't it.
                         if (!matches(book, pj.optString("title"), atlanticIsbn(pj))) continue
-                        found += atlanticListing(h, pj)
+                        found += shopifyListing(id, base, h, pj)
+                        if (mineIsbn != null && atlanticIsbn(pj) == mineIsbn) exactHandle = h
                     }
                     // Enough once one fits what the other stores found (its edition and binding); otherwise
                     // the next search (without the edition words, say) may turn up the right one.
                     val c = clue.get()
+                    if (exactHandle != null) break
                     if (found.isNotEmpty() && (c == null || found.any { fit(it, c).let { f -> f.first == 0 && f.second == 0 } })) break
                 }
-                pick("atlantic", found)?.url?.substringAfterLast("/products/") ?: return listOf(PricePoint("atlantic", now, null, inStock = false))
+                // The same ISBN is the edition; otherwise the best fit, or none. A page followed before and
+                // let go now ("drop") takes its prices with it, so another edition's don't linger.
+                exactHandle?.also { listings.get()?.put(id, found) }
+                    ?: pick(id, found)?.url?.substringAfterLast("/products/")
+                    ?: return listOf(PricePoint(id, now, null, inStock = false, url = if (link != null && !pinned) "drop" else null))
             }
-        val p = JSONObject(get("https://atlanticbooks.com/products/$handle.js"))
-        if (!pinned && (!matches(book, p.optString("title"), atlanticIsbn(p)) || !authorsAgree(book.author, atlanticAuthor(p))))
-            return listOf(PricePoint("atlantic", now, null, inStock = false, url = if (link != null) "drop" else null))
+        val p = JSONObject(get("$base/products/$handle.js"))
+        if (!pinned && (!matches(book, p.optString("title"), atlanticIsbn(p)) || !authorsAgree(book.author, shopAuthor(id, p))))
+            return listOf(PricePoint(id, now, null, inStock = false, url = if (link != null) "drop" else null))
         // The variant the shop itself shows: the cheapest one in stock (the first was read before, and when it
         // was sold out the book read as out of stock while the shop sold it).
         val v = atlanticVariant(p)
@@ -717,7 +996,8 @@ object BookPrices {
         val mrp = (v?.optLong("compare_at_price") ?: p.optLong("compare_at_price")).takeIf { it > 0 }?.let { it / 100.0 }
         val available = if (variants != null && variants.length() > 0) (0 until variants.length()).any { variants.optJSONObject(it)?.optBoolean("available") == true }
             else p.optBoolean("available", true)
-        return listOf(PricePoint("atlantic", now, price, mrp?.takeIf { price == null || it > price }, available, atlanticListing(handle, p).format, "https://atlanticbooks.com/products/$handle", p.optString("title").ifBlank { null }))
+        return listOf(PricePoint(id, now, price, mrp?.takeIf { price == null || it > price }, available, shopifyListing(id, base, handle, p).format, "$base/products/$handle", p.optString("title").ifBlank { null },
+            note = shopNote(id, base, handle, p)))
     }
 
     /** An Atlantic product (Shopify's .js) as a listing: its binding from the variant, type or tags; its publisher (the vendor); pages from its description. */
@@ -740,7 +1020,7 @@ object BookPrices {
         return null
     }
 
-    private fun atlanticListing(handle: String, p: JSONObject): PriceListing {
+    private fun shopifyListing(id: String, base: String, handle: String, p: JSONObject): PriceListing {
         val v = atlanticVariant(p)
         val tags = p.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) } }.orEmpty()
         val body = p.optString("description").ifBlank { p.optString("body_html") }
@@ -754,7 +1034,7 @@ object BookPrices {
         val variants = p.optJSONArray("variants")
         val available = if (variants != null && variants.length() > 0) (0 until variants.length()).any { variants.optJSONObject(it)?.optBoolean("available") == true }
             else p.optBoolean("available", true)
-        return PriceListing("atlantic", "https://atlanticbooks.com/products/$handle", title, format, p.optString("vendor").ifBlank { null }, pages, editionOf(title), price, available)
+        return PriceListing(id, "$base/products/$handle", title, format, p.optString("vendor").ifBlank { null }.takeIf { id == "atlantic" || id == "champaca" }, pages, editionOf(title), price, available, note = shopTagNote(id, p))
     }
 
     // ---- Bookswagon ----
@@ -779,7 +1059,7 @@ object BookPrices {
             // Sold out there: another edition the shop has in stock is looked for (this one stays if none is).
             else if (!pinned && strictEdition.get() != true && linkData?.inStock == false) { url = null; page0 = null }
             // This book, but another edition or binding than the one followed: looked for again below.
-            else if (!pinned && wrongEdition(bookswagonListing(url, page0))) { url = null; page0 = null }
+            else if (!pinned && (isbn == null || linkIsbn != isbn) && wrongEdition(bookswagonListing(url, page0))) { url = null; page0 = null }
         }
         // Bookswagon's own search first (/search-books/leviathan-wakes): one page lists every edition it
         // has, each with its price, so nothing more needs opening to compare them.
@@ -1062,7 +1342,7 @@ object BookPrices {
         var title: String? = null
         if (linked != null) {
             asin = linked
-            html = get("https://www.amazon.in/dp/$linked")
+            html = get(amz("/dp/$linked"))
             title = titleOf(html)
             if (!pinned && !matches(book, title, isbnIn(html))) {
                 // The saved page is no longer this book: look again below, and drop the old one.
@@ -1079,7 +1359,7 @@ object BookPrices {
             // reading the first few results (sponsored ones left out) until one is this book.
             for (qRaw in (listOfNotNull(isbn13(book)) + queries(book)).distinct()) {
                 if (candidates.size >= 6) break
-                val page = runCatching { get("https://www.amazon.in/s?k=${URLEncoder.encode(qRaw, "UTF-8")}&i=stripbooks") }
+                val page = runCatching { get(amz("/s?k=${URLEncoder.encode(qRaw, "UTF-8")}&i=stripbooks")) }
                     .onFailure { if (it is PriceException) refused = it }.getOrNull() ?: continue
                 candidates += RX_56
                     .findAll(page).filter { !it.groupValues[2].contains("AdHolder") && !it.groupValues[2].contains("Sponsored") }
@@ -1090,7 +1370,7 @@ object BookPrices {
             val pages = HashMap<String, String>()
             val found = ArrayList<PriceListing>()
             for (a in candidates.distinct().take(6)) {
-                val h = runCatching { get("https://www.amazon.in/dp/$a") }.onFailure { if (it is PriceException && it.message?.contains("robot") == true) refused = it }.getOrNull() ?: continue
+                val h = runCatching { get(amz("/dp/$a")) }.onFailure { if (it is PriceException && it.message?.contains("robot") == true) refused = it }.getOrNull() ?: continue
                 val t = titleOf(h)
                 if (pinned || matches(book, t, isbnIn(h))) {
                     val l = amazonListing(a, h, t)
@@ -1106,7 +1386,7 @@ object BookPrices {
                 return listOf(PricePoint("amazon", now, null, inStock = false, url = if (link != null) "drop" else null))
             }
         }
-        val url = "https://www.amazon.in/dp/$asin"
+        val url = amz("/dp/$asin")
         html!!
         val price = amazonPrice(html)
         val mrp = amazonMrp(html)
@@ -1114,7 +1394,7 @@ object BookPrices {
         val format = amazonFormat(html)
         val out = arrayListOf(PricePoint("amazon", now, price, mrp?.takeIf { price == null || it > price }, !unavailable && price != null, format ?: "Print", url, title))
         // The Kindle edition's price, from the formats offered beside it.
-        RX_57.find(html)?.groupValues?.get(1)?.let(::money)
+        RX_57.find(html)?.let { m -> m.groupValues[1].ifEmpty { m.groupValues[2] } }?.let(::money)
             ?.takeIf { format?.contains("Kindle", true) != true }
             ?.let { out += PricePoint("amazon", now, it, null, true, "Kindle", url, title) }
         return out
@@ -1136,7 +1416,7 @@ object BookPrices {
             }
             RX_61.find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
             RX_62.find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
-            RX_63.find(buyBox)?.groupValues?.get(1)?.let { yield(money(it)) }
+            RX_63.find(buyBox)?.let { m -> yield(money(m.groupValues[1].trimEnd('.', ',') + (m.groupValues[2].takeIf { it.isNotEmpty() }?.let { ".$it" } ?: ""))) }
             RX_64.find(html)?.groupValues?.get(1)?.let { yield(money(it)) }
         }
         return candidates.filterNotNull().firstOrNull { mrp == null || it >= mrp * 0.25 }
@@ -1148,8 +1428,8 @@ object BookPrices {
 
     /** The format the Amazon page is for: its subtitle, the "Format:" line, the selected format swatch, or the binding in its data. */
     private fun amazonFormat(html: String): String? =
-        RX_66.find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..29 }
-            ?: RX_67.find(html)?.groupValues?.get(1)?.trim()
+        RX_66.find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..29 && !it.startsWith("Select", ignoreCase = true) }
+            ?: RX_67.find(html)?.groupValues?.get(1)?.trim()?.takeIf { !it.startsWith("Select", ignoreCase = true) }
             ?: RX_68.find(html)?.groupValues?.get(1)?.let(::swatchName)
             ?: RX_69.find(html)?.groupValues?.get(1)?.let(::swatchName)
             ?: RX_70.find(html)?.groupValues?.get(1)?.trim()
@@ -1161,7 +1441,7 @@ object BookPrices {
     private fun amazonListing(asin: String, html: String, title: String?): PriceListing {
         val format = amazonFormat(html)
         val price = amazonPrice(html)
-        return PriceListing("amazon", "https://www.amazon.in/dp/$asin", title, format, publisherIn(html)?.substringBefore(";")?.trim(), pagesIn(html), editionOf(title), price)
+        return PriceListing("amazon", amz("/dp/$asin"), title, format, publisherIn(html)?.substringBefore(";")?.trim(), pagesIn(html), editionOf(title), price)
     }
 
     // ---- a book from a store's page ----
@@ -1189,18 +1469,27 @@ object BookPrices {
     fun identify(link: String, now: Long = System.currentTimeMillis() / 1000): Found {
         val shop = shopOf(link) ?: if (trackable(link) != null) return identifySite(link, now) else throw PriceException("That isn't a bookshop's page")
         return when (shop) {
-            "atlantic" -> {
-                val handle = Regex("/products/([^/?#]+)").find(link)?.groupValues?.get(1) ?: throw PriceException("That Atlantic Books address isn't a book's page")
-                val p = JSONObject(get("https://atlanticbooks.com/products/$handle.js"))
+            // Waterstones and Blackwell's (11 Dec): the page read as any shop's, then priced at it as their check does.
+            "waterstones", "blackwells" -> {
+                val f = identifySite(link, now)
+                val fake = Book(document = "x", title = f.title, author = f.author, percentage = 0.0, status = null, timestamp = 0, isbn = f.isbn)
+                // Its picture: the page's own, else the shop's jacket for the ISBN in its address.
+                val pageIsbn = Regex("""(97[89]\d{10})""").find(f.url)?.value ?: f.isbn
+                f.copy(store = shop, points = byIsbn(shop, fake, f.url, now, pinned = true), cover = showable(f.cover) ?: jacket(shop, pageIsbn))
+            }
+            in SHOPIFY.keys -> {
+                val base = SHOPIFY.getValue(shop)
+                val handle = Regex("/products/([^/?#]+)").find(link)?.groupValues?.get(1) ?: throw PriceException("That ${shops.first { it.id == shop }.name} address isn't a book's page")
+                val p = JSONObject(get("$base/products/$handle.js"))
                 val v = p.optJSONArray("variants")?.optJSONObject(0)
                 val barcode = v?.optString("barcode")?.filter { it.isDigit() }?.takeIf { it.length == 13 || it.length == 10 }
                     ?: v?.optString("sku")?.filter { it.isDigit() }?.takeIf { it.length == 13 && it.startsWith("97") }
                 val author = p.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.optString(it) }.firstOrNull { it.startsWith("author:", true) || it.startsWith("Author_", true) } }
-                    ?.substringAfter(':')?.substringAfter('_')?.trim() ?: atlanticAuthor(p)
+                    ?.substringAfter(':')?.substringAfter('_')?.trim() ?: shopAuthor(shop, p)
                 val cover = p.optString("featured_image").ifBlank { null }?.let { if (it.startsWith("//")) "https:$it" else it }
                 val title = p.optString("title").ifBlank { throw PriceException("No book on that page") }
                 val fake = Book(document = "x", title = title, author = author, percentage = 0.0, status = null, timestamp = 0, isbn = barcode)
-                Found("atlantic", "https://atlanticbooks.com/products/$handle", title, author, barcode, cover, atlantic(fake, link, now, pinned = true))
+                Found(shop, "$base/products/$handle", title, author, barcode, cover, shopify(shop, fake, link, now, pinned = true))
             }
             "bookswagon" -> {
                 val r = fetch(link)
@@ -1227,17 +1516,17 @@ object BookPrices {
                 // A short link (amzn.in/d/…, amzn.to/…): its redirects followed one by one, so the
                 // product's ASIN is read from the address even when the page itself is a robot check.
                 val asin = amazonAsin(link) ?: throw PriceException("That Amazon address isn't a product's page")
-                val url = "https://www.amazon.in/dp/$asin"
+                val url = amz("/dp/$asin")
                 fun titleIn(html: String): String? =
                     RX_54.find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
                         ?: RX_75.find(html)?.groupValues?.get(1)?.let(::unescape)?.takeIf { it.isNotBlank() }
-                        ?: meta(html, "title")?.let(::unescape)?.substringBefore(" : ")?.substringBefore(": Amazon")?.takeIf { it.isNotBlank() && !it.contains("Amazon.in", true) }
+                        ?: meta(html, "title")?.let(::unescape)?.substringBefore(" : ")?.substringBefore(": Amazon")?.takeIf { it.isNotBlank() && !it.startsWith("Amazon.", true) }
                         ?: RX_76.find(html)?.groupValues?.get(1)
-                            ?.let(::unescape)?.takeIf { it.isNotBlank() && !it.contains("Robot", true) && !it.equals("Amazon.in", true) }
+                            ?.let(::unescape)?.takeIf { it.isNotBlank() && !it.contains("Robot", true) && !it.startsWith("Amazon.", true) }
                 // The product page, then its mobile page (a robot check on one often lets the other through).
                 var html = ""
                 var title: String? = null
-                for (u in listOf(url, "https://www.amazon.in/gp/aw/d/$asin")) {
+                for (u in listOf(url, amz("/gp/aw/d/$asin"))) {
                     val h = runCatching { get(u) }.getOrNull() ?: continue
                     titleIn(h)?.let { html = h; title = it }
                     if (title != null) break
@@ -1261,7 +1550,7 @@ object BookPrices {
                     cover = v?.optJSONObject("imageLinks")?.optString("thumbnail")?.ifBlank { null }?.replace("http://", "https://")
                     isbn = asin
                 }
-                val t = title ?: throw PriceException("Amazon asked to check this isn't a robot, so the page couldn't be read. Try again in a minute, or paste the book's Bookswagon or Atlantic page.")
+                val t = title ?: throw PriceException("Amazon asked to check this isn't a robot, so the page couldn't be read. Try again in a minute, or paste the book's page from " + (if (region.code == "IN") "Bookswagon or Atlantic Books" else region.shops.filter { it != "amazon" }.mapNotNull { shop(it)?.name }.joinToString(" or ").ifBlank { "another shop" }) + ".")
                 val fake = Book(document = "x", title = t, author = author, percentage = 0.0, status = null, timestamp = 0, isbn = isbn)
                 // Its price now when Amazon shows it; otherwise on the next check.
                 val points = runCatching { amazon(fake, url, now, pinned = true) }.getOrDefault(emptyList())
@@ -1271,6 +1560,49 @@ object BookPrices {
     }
 
     // ---- any other bookshop's page ----
+
+    private val RX_BW_PRICE = Regex("""(?s)product-price--current">\s*([^\d<]{0,8})([\d][\d.,]*)""")
+    private val RX_BW_RRP = Regex("""(?s)product-price--(?:rrp|old|was)[^>]*>\s*[^\d<]{0,8}([\d][\d.,]*)""")
+    private val RX_BW_FORMAT = Regex("""itemprop="bookFormat"[^>]*>\s*([A-Za-z ]{3,20})""")
+
+    /**
+     * Waterstones and Blackwell's (11 Dec), read at the book's own page by its ISBN (the address
+     * both use), or the page you pasted. Waterstones gives schema.org data like most shops; Blackwell's
+     * price is read from its page. A page for another book (Waterstones sends an ISBN it doesn't sell
+     * to its own nearest edition) is taken only when it's still this book by title.
+     */
+    private fun byIsbn(id: String, book: Book, link: String?, now: Long, pinned: Boolean): List<PricePoint> {
+        val isbn = isbn13(book)
+        val url = link ?: isbn?.let { if (id == "waterstones") "https://www.waterstones.com/book/x/x/x/$it" else "https://blackwells.co.uk/bookshop/product/$it" }
+            ?: return listOf(PricePoint(id, now, null, inStock = false))
+        val r = runCatching { fetch(url) }.getOrElse { e ->
+            if (e is PriceException && e.message?.startsWith("HTTP 404") == true) return listOf(PricePoint(id, now, null, inStock = false))
+            null
+        }
+        // Turned away (Waterstones answers an app's request with 403): read in the unseen browser, as a visit.
+        val html = r?.body ?: browser?.invoke(url) ?: throw PriceException("the shop turned the app away; tried again later")
+        val page = r?.url?.ifBlank { null } ?: Regex("""<link rel="canonical" href="([^"]+)"""").find(html)?.groupValues?.get(1) ?: url
+        val ld = products(html)
+        val title = (ld.firstOrNull { it.optString("name").isNotBlank() }?.optString("name") ?: meta(html, "og:title"))?.let(::unescape)?.let(::cleanTitle)
+        val pageIsbn = (ld.firstNotNullOfOrNull { o -> o.optString("isbn").ifBlank { o.optString("gtin13") }.ifBlank { null } } ?: meta(html, "book:isbn"))
+            ?.filter { it.isDigit() }?.takeIf { it.length == 13 } ?: isbnIn(html)
+        if (title == null || (!pinned && pageIsbn != isbn && !matches(book, title, pageIsbn))) return listOf(PricePoint(id, now, null, inStock = false, url = if (link != null) "drop" else null))
+        val offer = ld.firstNotNullOfOrNull { offerOf(it.opt("offers")) }
+        // Blackwell's shows prices in the visitor's money (pounds, dollars or euros, by where they are):
+        // one in another money than the country's isn't this country's price, so it isn't taken.
+        val bw = RX_BW_PRICE.find(html)
+        val bwCur = when (bw?.groupValues?.get(1)?.trim()) { "£" -> "GBP"; "$", "US$" -> "USD"; "€" -> "EUR"; else -> null }
+        val price = offer?.let { o -> money(o.optString("price")).takeIf { o.optString("priceCurrency").ifBlank { region.currency } == region.currency } }
+            ?: bw?.groupValues?.get(2)?.let(::money)?.takeIf { bwCur == null || bwCur == region.currency }
+        val mrp = RX_BW_RRP.find(html)?.groupValues?.get(1)?.let(::money)?.takeIf { price == null || it > price }
+        val availability = offer?.optString("availability")?.ifBlank { null }
+        val inStock = price != null && (availability?.let { a -> !RX_82.containsMatchIn(a) } ?: !Regex("(?i)out of stock|currently unavailable|not available").containsMatchIn(html.take(200_000)))
+        val format = ld.firstNotNullOfOrNull { it.optString("bookFormat").substringAfterLast('/').ifBlank { null } }
+            ?: RX_BW_FORMAT.find(html)?.groupValues?.get(1)?.trim() ?: meta(html, "book:format")
+        val otherMoney = price == null && bwCur != null && bwCur != region.currency
+        return listOf(PricePoint(id, now, price, mrp, inStock, format?.replace("Hardback", "Hardcover"), page, title,
+            note = if (otherMoney) "priced in $bwCur from where you are, not ${region.currency}" else null))
+    }
 
     /** What a shop's page says of its book. */
     private data class SitePage(val url: String, val title: String?, val author: String?, val isbn: String?, val cover: String?, val price: Double?, val inStock: Boolean, val format: String?)
@@ -1285,7 +1617,7 @@ object BookPrices {
         var cover = p.cover
         // The address names it when the page wouldn't show (flipkart.com/last-song-of-ash-paperback-adrian-tchaikovsky/p/itm…).
         if (title == null) slugBook(p.url)?.let { (t, a) -> title = t; if (author == null) author = a }
-        val t = title ?: throw PriceException("Couldn't read the book on that page (the shop may have turned the app away). Try its page on Amazon.in, Bookswagon or Atlantic Books.")
+        val t = title ?: throw PriceException("Couldn't read the book on that page (the shop may have turned the app away). Try its page on ${lookedAt().replace(" and ", " or ")}.")
         if (isbn == null || author == null) {
             runCatching { PostBooks.lookUp(t, author) }.getOrNull()?.takeIf { it.from != "typed" }?.let { f ->
                 if (isbn == null) isbn = f.isbn
@@ -1379,6 +1711,8 @@ object BookPrices {
         .replace(RX_87, "")
         .replace(RX_88, "")
         .replace(RX_89, "")
+        // Waterstones names the series after the title: "Dungeon Crawler Carl - Dungeon Crawler Carl Series".
+        .replace(Regex("""\s+[-–]\s+[^-–]{2,60}\s+Series$"""), "")
         .trim().trim('-', '|', ':').trim()
 
     /** A book named by a shop's address: "last-song-of-ash-paperback-adrian-tchaikovsky" -> Last Song of Ash, Adrian Tchaikovsky. */
@@ -1430,7 +1764,9 @@ object BookPrices {
      * The books on a public Amazon.in wish list (other things on it left out: a book is one whose
      * line says Paperback, Hardcover, Kindle and the like). Follows its pages, up to a few hundred items.
      */
-    fun wishList(link: String): List<Wished> {
+    fun wishList(link: String): List<Wished> = inRegion(io.github.prithirajn.readync.data.Regions.ofAmazon(link)) { wishListHere(link) }
+
+    private fun wishListHere(link: String): List<Wished> {
         // Amazon now shows a list as a grid of pictures (no format, no author) unless asked for its list
         // view, and gives the list view only to a desktop browser: so the list view, as a desktop asks.
         // (On a phone's user agent the shared list came back as a grid and read as "private".)
@@ -1438,8 +1774,8 @@ object BookPrices {
             val r = Http.request("GET", u, mapOf(
                 "User-Agent" to DESKTOP_UA,
                 "Accept" to "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-                "Accept-Language" to "en-IN,en;q=0.9",
-            ), timeoutMs = 20_000)
+                "Accept-Language" to "${region.locale.toLanguageTag()},en;q=0.9",
+            ) + amazonMoney(u), timeoutMs = 20_000)
             if (r.code == 503 || r.body.contains("api-services-support@amazon.com") || r.body.contains("Type the characters you see")) {
                 throw PriceException("Amazon asked to check this isn't a robot; try again in a minute")
             }
@@ -1450,7 +1786,7 @@ object BookPrices {
         val listId = Regex("/(?:hz/)?wishlist/(?:ls/|genericItemsPage/)?([A-Z0-9]{10,16})").find(link)?.groupValues?.get(1)
             ?: RX_93.find(runCatching { page(link).url }.getOrDefault(""))?.groupValues?.get(1)
             ?: throw PriceException("That isn't a wish list's address (open the list, then Share › Copy link)")
-        val first = page("https://www.amazon.in/hz/wishlist/ls/$listId?viewType=list")
+        val first = page(amz("/hz/wishlist/ls/$listId?viewType=list"))
         val out = LinkedHashMap<String, Wished>()
         var html = first.body
         var pages = 0
@@ -1465,7 +1801,7 @@ object BookPrices {
                     val asin = Regex("/dp/([A-Z0-9]{10})").find(body)?.groupValues?.get(1) ?: return@mapNotNull null
                     if (!RX_79.matches(asin)) return@mapNotNull null
                     val title = Regex("""(?:aria-label|title)="([^"]{2,})"""").find(body)?.groupValues?.get(1)?.let(::unescape) ?: return@mapNotNull null
-                    val price = Regex("""a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(body)?.groupValues?.get(1)?.let(::money)
+                    val price = Regex("""a-offscreen">\s*(?:$CUR)?\s*([\d][\d.,]*)""").find(body)?.groupValues?.get(1)?.let(::money)
                     val cover = Regex("""<img[^>]+src="(https[^"]+)"""").find(body)?.groupValues?.get(1)
                     Wished(asin, title, null, null, price, cover)
                 }.toList()
@@ -1485,7 +1821,7 @@ object BookPrices {
                 val bookish = format?.let { RX_98.containsMatchIn(it) } == true
                 if (!bookish) continue
                 val author = byline.removePrefix("by ")?.substringBefore(" (")?.trim()?.takeIf { it.isNotBlank() }
-                val price = Regex("""(?s)id="itemPrice_$id".{0,300}?a-offscreen">\s*₹\s*([\d,]+(?:\.\d+)?)""").find(html)?.groupValues?.get(1)?.let(::money)
+                val price = Regex("""(?s)id="itemPrice_$id".{0,300}?a-offscreen">\s*(?:$CUR)?\s*([\d][\d.,]*)""").find(html)?.groupValues?.get(1)?.let(::money)
                     ?: Regex("""data-price="([\d.]+)"[^>]*data-itemid="$id"""").find(html)?.groupValues?.get(1)?.let(::money)
                 // The item's picture: in its own block (list view puts it before the name), full size.
                 val cover = (Regex("""(?s)id="itemImage_$id".{0,400}?src="(https[^"]+)"""").find(html)?.groupValues?.get(1)
@@ -1497,7 +1833,7 @@ object BookPrices {
             val more = Regex("""name="showMoreUrl"[^>]*value="([^"]+)"""").find(html)?.groupValues?.get(1)
                 ?: RX_100.find(html)?.groupValues?.get(1)
             if (more.isNullOrBlank() || ++pages >= 15) break
-            html = runCatching { page(if (more.startsWith("/")) "https://www.amazon.in" + unescape(more) else unescape(more)).body }.getOrNull() ?: break
+            html = runCatching { page(if (more.startsWith("/")) amz(unescape(more)) else unescape(more)).body }.getOrNull() ?: break
             Thread.sleep(500)
         }
         return out.values.toList()
@@ -1519,7 +1855,9 @@ object BookPrices {
      * are looked for after, by [lookElsewhere] (so the sheet can close as soon as the book's known).
      */
     fun trackPage(store: Store, url: String, target: Double?): Tracked = runCatching {
-        val f = identify(url.trim())
+        // An Amazon page from another country is read, and tracked, in that country (its money, its shops).
+        val pageRegion = io.github.prithirajn.readync.data.Regions.ofAmazon(url.trim())
+        val f = inRegion(pageRegion) { identify(url.trim()) }
         val s0 = store.snapshot
         val inLibrary = s0.books.values.firstOrNull { b ->
             (f.isbn != null && b.isbn?.filter { it.isDigit() } == f.isbn) || io.github.prithirajn.readync.sync.Matcher.sameBook(f.title, f.author, b.title ?: "", b.author)
@@ -1530,10 +1868,13 @@ object BookPrices {
         val already = key in s0.priceWatch
         val now = System.currentTimeMillis() / 1000
         store.update { s ->
-            val old = s.priceWatch[key]
-            val w = (old ?: PriceWatch(key, since = now)).copy(
+            val here = (pageRegion ?: io.github.prithirajn.readync.data.Regions.current).code
+            // Tracked before in another country: started again in this one (two moneys can't be compared).
+            val old = s.priceWatch[key]?.let { o -> if (o.region == here) o else o.copy(region = here, history = emptyList(), links = emptyMap(), pinned = emptySet(), choices = emptyMap(), base = null, told = null) }
+            val w = (old ?: PriceWatch(key, since = now, region = here)).copy(
                 title = old?.title ?: inLibrary?.displayTitle ?: f.title, author = old?.author ?: inLibrary?.author ?: f.author,
-                isbn = old?.isbn ?: inLibrary?.isbn ?: f.isbn, cover = old?.cover ?: inLibrary?.coverUrl ?: f.cover,
+                // The page's ISBN is the edition you're after (a library book may be another printing).
+                isbn = f.isbn ?: old?.isbn ?: inLibrary?.isbn, cover = old?.cover ?: inLibrary?.coverUrl ?: f.cover,
                 links = (old?.links ?: emptyMap()) + (f.store to f.url), pinned = (old?.pinned ?: emptySet()) + f.store,
                 history = ((old?.history ?: emptyList()).filter { it.store != f.store } + f.points).takeLast(400),
                 target = target ?: old?.target, told = null,
@@ -1575,16 +1916,21 @@ object BookPrices {
             // A print price under 40% of every other store's is a misread (another product's price,
             // an EMI…), not a deal: kept without a price, so it neither leads nor sets off an alert.
             val others = points.filter { it.price != null && it.inStock && it.format != "Kindle" }
+            // Followed from a shop's page: another shop's price far from that page's is another edition's,
+            // shown as not found there (its editions stay to choose from) and its page let go.
+            val anchor = anchorOf(w, points)
+            val offBand = points.filter { it.store !in w.pinned && outOfBand(it, anchor) }.map { it.store }.toSet()
             val points2 = points.map { p ->
                 val rest = others.filter { it.store != p.store }.mapNotNull { it.price }
-                if (p.price != null && p.format != "Kindle" && rest.isNotEmpty() && p.price < rest.min() * 0.4) p.copy(price = null, inStock = false) else p
+                if (p.store in offBand && p.format != "Kindle") p.copy(price = null, mrp = null, inStock = false, url = null, title = null)
+                else if (p.price != null && p.format != "Kindle" && rest.isNotEmpty() && p.price < rest.min() * 0.4 && anchor == null) p.copy(price = null, inStock = false) else p
             }
             store.update { s ->
                 val cur = s.priceWatch[w.document] ?: return@update s
                 // Pages the stores were found at are kept, so next time goes straight there; a kept page
                 // that turned out to be another book is let go, with the prices read from it.
-                val wrong = points.filter { it.url == "drop" }.map { it.store }.toSet()
-                val found = points.filter { it.url != null && it.url != "drop" && it.price != null && it.format != "Kindle" }
+                val wrong = points.filter { it.url == "drop" }.map { it.store }.toSet() + offBand
+                val found = points2.filter { it.url != null && it.url != "drop" && it.price != null && it.format != "Kindle" }
                 val links = (cur.links - wrong) + found.filter { it.store !in cur.pinned }.associate { it.store to it.url!! }
                 // A store now followed at another page (the right edition found, in place of the one followed
                 // before): what the old page's prices were aren't this book's, so they go ("lowest seen ₹360"
@@ -1596,7 +1942,7 @@ object BookPrices {
                     val rest = byCheck[h.at].orEmpty().filter { it.store != h.store && it.price != null && it.inStock && it.format != "Kindle" }.mapNotNull { it.price }
                     h.price == null || h.format == "Kindle" || rest.isEmpty() || h.price >= rest.min() * 0.4
                 }.filter { h ->
-                    h.store !in wrong && !(h.store in moved && h.url != null && h.url != moved[h.store]) && (h.store in cur.pinned || h.title == null || (if (h.store == "bookswagon") loose { matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) }) } else matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) })))
+                    h.store !in wrong && !(h.store !in cur.pinned && outOfBand(h, anchor)) && !(h.store in moved && h.url != null && h.url != moved[h.store]) && (h.store in cur.pinned || h.title == null || (if (h.store == "bookswagon") loose { matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) }) } else matches(book, h.title, h.url?.let { u -> RX_33.find(u)?.groupValues?.get(1) })))
                 }
                 val history = (keep + points2.map { if (it.url == "drop") it.copy(url = null) else it }).takeLast(400)
                 // Prices let go as another book's: the starting price worked out again without them.
@@ -1606,6 +1952,13 @@ object BookPrices {
                     checkedAt = now, links = links, choices = cur.choices + found2,
                     error = problems.takeIf { it.isNotEmpty() && points.none { p -> p.price != null } }?.joinToString("; "),
                 )))
+            }
+            // Followed from a shop's page: the picture from that edition's own page (the page followed,
+            // else a shop at the same ISBN), not Google Books' (often another edition's) or another shop's.
+            store.snapshot.priceWatch[w.document]?.takeIf { it.pinned.isNotEmpty() && (it.coverFrom == null || it.cover?.contains("blackwells.co.uk") == true) }?.let { cur ->
+                runCatching { exactCover(cur) }.getOrNull()?.let { (from, pic) ->
+                    store.update { s -> s.priceWatch[w.document]?.let { c -> s.copy(priceWatch = s.priceWatch + (w.document to c.copy(cover = pic, coverFrom = from))) } ?: s }
+                }
             }
             // Still no picture (none on Google Books or Open Library): the one on the store pages just found.
             if (store.snapshot.books[w.document]?.coverUrl == null) store.snapshot.priceWatch[w.document]?.takeIf { it.cover == null }?.let { cur ->
@@ -1645,6 +1998,8 @@ object BookPrices {
      * its old price, while others had it all along, isn't news. Each check is told once.
      */
     fun newRestocks(store: Store): List<Restock> {
+        // (11 Dec: "back" needs it gone from every shop for the last checks; a shop's first listing
+        // needs to be 10% under the starting price, not any amount.)
         val s = store.snapshot
         val out = ArrayList<Restock>()
         val told = HashMap<String, String>()
@@ -1661,8 +2016,13 @@ object BookPrices {
             val inStockBefore = before.filterValues { ps -> ps.any { it.inStock && it.price != null } }.keys
             val now = nowPts.filter { it.inStock && it.price != null }
             val book = w.book(s) ?: continue
-            val pick = if (inStockBefore.isEmpty()) now.minByOrNull { it.price!! }
-                else w.start?.let { base -> now.filter { it.store !in inStockBefore && it.price!! < base }.minByOrNull { it.price!! } }
+            // "Back" only if it really was gone: no shop in stock at any of the last three checks (one
+            // failed read of a shop's page isn't the book disappearing), with two checks at least.
+            val earlierChecks = pts.map { it.at }.filter { it < last }.distinct().sortedDescending().take(3)
+            val goneEverywhere = earlierChecks.size >= 2 && pts.none { it.at in earlierChecks && it.inStock && it.price != null }
+            val pick = if (inStockBefore.isEmpty()) (if (goneEverywhere) now.minByOrNull { it.price!! } else null)
+                // A shop newly selling it is news only well under (10%) the price it started at.
+                else w.start?.let { base -> now.filter { it.store !in inStockBefore && it.price!! <= base * 0.9 }.minByOrNull { it.price!! } }
             if (pick == null) continue
             // Sold out there before (its page known) or not listed there at all (looked for, not found).
             val firstTime = before[pick.store].orEmpty().none { it.url != null || it.title != null }

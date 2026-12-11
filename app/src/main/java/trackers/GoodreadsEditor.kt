@@ -218,6 +218,30 @@ internal object GoodreadsEditor {
         return o.optInt("year") == d.year && o.optInt("month") == d.monthValue && o.optInt("day") == d.dayOfMonth
     }
 
+    /** Days between a Goodreads date object and [d]; null when the object has no whole date. */
+    private fun daysApart(v: Any?, d: LocalDate): Long? {
+        val o = v as? JSONObject ?: return null
+        val y = o.optInt("year", 0); val m = o.optInt("month", 0); val day = o.optInt("day", 0)
+        if (y == 0 || m == 0 || day == 0) return null
+        return kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(LocalDate.of(y, m, day), d))
+    }
+
+    /** A whole Goodreads date object as a day; null when part of it is missing. */
+    private fun whole(v: Any?): LocalDate? {
+        val o = v as? JSONObject ?: return null
+        return runCatching { LocalDate.of(o.optInt("year", 0), o.optInt("month", 0), o.optInt("day", 0)) }.getOrNull()
+    }
+
+    /** A date with only its year (or year and month) set, agreeing with [d] as far as it goes. */
+    private fun partOf(v: Any?, d: LocalDate): Boolean {
+        val o = v as? JSONObject ?: return false
+        val y = o.optInt("year", 0); val m = o.optInt("month", 0); val day = o.optInt("day", 0)
+        return y == d.year && day == 0 && (m == 0 || m == d.monthValue)
+    }
+
+    /** A finish this close to an existing one is the same read, its day off a little (see [finishedSessions]). */
+    const val NEAR_DAYS = 3L
+
     private fun after(v: Any?, d: LocalDate): Boolean {
         val o = v as? JSONObject ?: return false
         val y = o.optInt("year", 0); val m = o.optInt("month", 0); val day = o.optInt("day", 0)
@@ -228,47 +252,61 @@ internal object GoodreadsEditor {
     fun hasEnd(session: JSONObject): Boolean = (session.opt("endedDate") as? JSONObject)?.optInt("year", 0)?.let { it > 0 } == true
 
     /**
-     * The reading sessions with this finish day: closes the open read if there is one,
-     * else adds a completed read on that day. Null when it's already there.
+     * The reading sessions with this finish day, or null when nothing needs to change. One reading
+     * of a book is one read on Goodreads, always: the read it belongs to gets the day, and a new read
+     * is added only when none of yours can be it (a reread). The read it belongs to, in this order:
+     * the open read; the one started that day ([started], or [sentStart], the start sent before for
+     * this same read); the one finishing on the day sent before ([sentFinish]: the date corrected
+     * here since); one marked read with no date, or only a year/month that agrees; one finishing
+     * within [NEAR_DAYS] (a time zone, a day corrected). A read of another edition of yours that
+     * finishes that day, or within [NEAR_DAYS], is the same reading: nothing changes.
+     * [sentStart]/[sentFinish] are only passed within the same read (no "Read again" since).
      */
-    fun finishedSessions(state: State, finished: LocalDate, started: LocalDate?, nowMs: Long): JSONArray? {
+    fun finishedSessions(
+        state: State, finished: LocalDate, started: LocalDate?, nowMs: Long,
+        sentStart: LocalDate? = null, sentFinish: LocalDate? = null,
+    ): JSONArray? {
         val src = state.sessions
         for (i in 0 until src.length()) if (sameDay(src.optJSONObject(i)?.opt("endedDate"), finished)) return null
-        // A read finished that day on another edition of yours (the page lists those too) is the same read.
         if (state.everyRead.any { sameDay(it.opt("endedDate"), finished) }) return null
+        if (state.everyRead.any { s -> s.str("bookId") != state.bookId && daysApart(s.opt("endedDate"), finished)?.let { it <= NEAR_DAYS } == true }) return null
         val out = JSONArray()
-        var closed = false
-        for (i in 0 until src.length()) {
-            val s = src.optJSONObject(i)
-            if (s == null) { out.put(src.opt(i)); continue }
-            if (!closed && s.str("bookId") == state.bookId && s.str("state") == "READING" && !hasEnd(s) && !after(s.opt("startedDate"), finished)) {
-                val copy = JSONObject(s.toString()).put("endedDate", dateObj(finished))
-                if (started != null) copy.put("startedDate", dateObj(started))
-                out.put(copy)
-                closed = true
-            } else {
-                out.put(s)
+        for (i in 0 until src.length()) out.put(src.opt(i))
+        fun mine(i: Int): JSONObject? = out.optJSONObject(i)?.takeIf { it.str("bookId") == state.bookId }
+        fun put(i: Int, keepStart: Boolean = false) {
+            val copy = JSONObject(out.getJSONObject(i).toString()).put("endedDate", dateObj(finished))
+            if (started != null && !keepStart) copy.put("startedDate", dateObj(started))
+            out.put(i, copy)
+        }
+        val pick: Int? = run {
+            // The open read.
+            (0 until out.length()).firstOrNull { i -> mine(i)?.let { it.str("state") == "READING" && !hasEnd(it) && !after(it.opt("startedDate"), finished) } == true }?.let { return@run it }
+            // Started that day.
+            (started ?: sentStart)?.let { st -> (out.length() - 1 downTo 0).firstOrNull { i -> mine(i)?.let { sameDay(it.opt("startedDate"), st) } == true } }?.let { return@run it }
+            // Finishing on the day sent before (since corrected here).
+            sentFinish?.let { sf -> (out.length() - 1 downTo 0).firstOrNull { i -> mine(i)?.let { sameDay(it.opt("endedDate"), sf) } == true } }?.let { return@run it }
+            // Marked read with no date, or only a year/month that agrees.
+            (out.length() - 1 downTo 0).firstOrNull { i -> mine(i)?.let { !hasEnd(it) && it.str("state") != "READING" } == true }?.let { return@run it }
+            (out.length() - 1 downTo 0).firstOrNull { i -> mine(i)?.let { partOf(it.opt("endedDate"), finished) } == true }?.let { return@run it }
+            // Finished after this reading began (Goodreads dated it itself, e.g. marked read today).
+            (started ?: sentStart)?.let { st ->
+                val idx = (0 until out.length()).filter { mine(it) != null }
+                val days = idx.map { i -> mine(i)!!.let { whole(it.opt("startedDate")) to whole(it.opt("endedDate")) } }
+                ReadPick.overlapping(days, st, finished)?.let { return@run idx[it] }
             }
+            // Finishing a few days off.
+            (0 until out.length()).mapNotNull { i -> mine(i)?.let { s -> daysApart(s.opt("endedDate"), finished)?.takeIf { it <= NEAR_DAYS }?.let { i to it } } }
+                .minByOrNull { it.second }?.first
         }
-        // The same read with its finish day changed here (a corrected date): that read's day moved,
-        // not a second read added beside it.
-        if (!closed && started != null) {
-            for (i in out.length() - 1 downTo 0) {
-                val s = out.optJSONObject(i) ?: continue
-                if (s.str("bookId") == state.bookId && hasEnd(s) && sameDay(s.opt("startedDate"), started)) {
-                    out.put(i, JSONObject(s.toString()).put("endedDate", dateObj(finished)))
-                    closed = true
-                    break
-                }
-            }
+        if (pick != null) {
+            put(pick)
+            return out
         }
-        if (!closed) {
-            if (src.length() >= 25) throw IllegalStateException("Goodreads already has the most reading sessions it allows")
-            out.put(
-                JSONObject().put("__typename", "ReadingSession").put("id", "new-$nowMs").put("bookId", state.bookId)
-                    .put("state", "COMPLETED").put("startedDate", dateObj(started ?: finished)).put("endedDate", dateObj(finished))
-            )
-        }
+        if (src.length() >= 25) throw IllegalStateException("Goodreads already has the most reading sessions it allows")
+        out.put(
+            JSONObject().put("__typename", "ReadingSession").put("id", "new-$nowMs").put("bookId", state.bookId)
+                .put("state", "COMPLETED").put("startedDate", dateObj(started ?: finished)).put("endedDate", dateObj(finished))
+        )
         return out
     }
 

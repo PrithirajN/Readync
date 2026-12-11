@@ -720,9 +720,10 @@ object Opds {
      * /api/opds…). Quick to give up on a server that doesn't answer. Throws when none answers.
      */
     fun discover(raw: String, user: String? = null, password: String? = null, timeoutMs: Int = 9_000): Server {
-        val base = raw.trimEnd('/')
-        val path = runCatching { URI(base).path.orEmpty() }.getOrDefault("")
-        val tries = if (path.length > 1) listOf(base) else listOf(base, "$base/opds", "$base/opds/v1.2/catalog", "$base/feed.php", "$base/api/opds", "$base/catalog", "$base/opds-catalog")
+        // A server's web page copied from the browser (Calibre's /mobile or /browse, Calibre-Web's
+        // /book/12…) is turned back into the server's address, so its catalog is looked for there.
+        val tries = catalogTries(raw)
+        val base = tries.first()
         val probe = Server("probe", runCatching { URI(base).host }.getOrNull() ?: base, base, user, password)
         var last: Exception? = null
         for ((i, u) in tries.withIndex()) {
@@ -746,6 +747,52 @@ object Opds {
             last is OpdsException -> last.message ?: "no catalog there"
             else -> "no catalog there"
         })
+    }
+
+    /**
+     * Where to look for the catalog at [raw], in order. What follows a # is only for the browser
+     * (Calibre's "#library_id=…&panel=book_list") and never reaches the server, so it's dropped
+     * first; else the usual paths were added after it and every try fetched the home page.
+     */
+    internal fun catalogTries(raw: String): List<String> {
+        val clean = raw.substringBefore('#').trimEnd('/')
+        val base = webPageRoot(clean) ?: clean
+        val path = runCatching { URI(base).path.orEmpty() }.getOrDefault("")
+        return if (path.length > 1) listOf(base) else listOf(base, "$base/opds", "$base/opds/v1.2/catalog", "$base/feed.php", "$base/api/opds", "$base/catalog", "$base/opds-catalog")
+    }
+
+    /**
+     * A catalog's name tidied for showing: a name kept from a link pasted in Markdown
+     * ("calibre Library (http://1.2.3.4:8080/](http://1.2.3.4:8080/opds…") becomes
+     * "calibre Library (1.2.3.4:8080)".
+     */
+    fun shortServer(name: String): String {
+        var n = name.substringBefore("](")
+        n = n.replace("https://", "").replace("http://", "")
+        n = n.replace(Regex("/+(?=\\)|$)"), "")
+        if (n.count { it == '(' } > n.count { it == ')' }) n += ")"
+        return n.trim()
+    }
+
+    /** The first part of a path that means "a page of the server's website", not its catalog. */
+    private val WEB_PAGES = setOf(
+        // Calibre's content server
+        "mobile", "browse", "book", "books", "read", "get", "show", "interface-data", "view",
+        // Calibre-Web
+        "shelf", "login", "discover", "search", "advsearch", "category", "series", "author", "publisher", "language", "rated", "hot", "me", "admin", "stats", "unreadbooks", "readbooks",
+    )
+
+    /**
+     * The server's own address when [address] is one of its web pages (Calibre's
+     * http://1.2.3.4:8080/mobile or /browse/…, Calibre-Web's /book/12): what comes before the page,
+     * which keeps a server set up under a prefix (/calibre/mobile → /calibre). Null when it isn't one.
+     */
+    internal fun webPageRoot(address: String): String? {
+        val u = runCatching { URI(address) }.getOrNull() ?: return null
+        val parts = u.path.orEmpty().split('/').filter { it.isNotEmpty() }
+        val at = parts.indexOfFirst { it.lowercase() in WEB_PAGES }.takeIf { it >= 0 } ?: return null
+        val port = if (u.port > 0) ":${u.port}" else ""
+        return "${u.scheme}://${u.host}$port" + parts.take(at).joinToString("") { "/$it" }
     }
 
     /** Known catalogs to start from: their name and OPDS address. */

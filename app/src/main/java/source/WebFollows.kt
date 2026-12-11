@@ -14,9 +14,23 @@ import io.github.prithirajn.readync.util.Html
  * so new chapters are followed like any other web novel.
  */
 object WebFollows {
-    enum class Site(val title: String, val start: String, val list: String) {
+    enum class Site(val title: String, val start: String, val list: String, val spec: SiteReading.Spec? = null) {
         ROYAL_ROAD("Royal Road", "https://www.royalroad.com/account/login?returnurl=%2Fmy%2Ffollows", "https://www.royalroad.com/my/follows"),
-        NOVEL_UPDATES("Novel Updates", "https://www.novelupdates.com/login/", "https://www.novelupdates.com/reading-list/"),
+        NOVEL_UPDATES("Novel Updates", "https://www.novelupdates.com/login/", "https://www.novelupdates.com/reading-list/", SiteReading.Spec.NOVEL_UPDATES),
+        // Beta (8 Dec): built without an account on these sites.
+        SCRIBBLE_HUB("Scribble Hub", "https://www.scribblehub.com/login/", "https://www.scribblehub.com/reading-list/", SiteReading.Spec.SCRIBBLE_HUB),
+        AO3("AO3", "https://archiveofourown.org/users/login", "https://archiveofourown.org/", SiteReading.Spec.AO3),
+        WATTPAD("Wattpad", "https://www.wattpad.com/login?nextUrl=%2Flibrary", "https://www.wattpad.com/library", SiteReading.Spec.WATTPAD),
+        ;
+        /** The two-way sync's key for this site (Sync › Backup › Keep … in step). */
+        val key: String get() = spec?.key ?: "royalroad"
+        val beta: Boolean get() = this != ROYAL_ROAD
+    }
+
+    /** The list page to read, once signed in: AO3's is under your own name (your reading history). */
+    fun listUrl(site: Site, html: String): String? = when (site) {
+        Site.AO3 -> SiteReading.ao3User(html)?.let { "https://archiveofourown.org/users/$it/readings" }
+        else -> site.list
     }
 
     data class Story(val title: String, val url: String, val author: String? = null)
@@ -31,14 +45,21 @@ object WebFollows {
         return when (site) {
             Site.ROYAL_ROAD -> "/my/follows" in u && "account/login" !in u
             Site.NOVEL_UPDATES -> "/reading-list" in u && !html.contains("name=\"log\"") && !html.contains("id=\"loginform\"")
+            Site.SCRIBBLE_HUB -> "/reading-list" in u && !SiteReading.signedOut(html)
+            Site.AO3 -> "/readings" in u && !SiteReading.signedOut(html)
+            Site.WATTPAD -> "/library" in u && !SiteReading.signedOut(html)
         }
     }
 
     fun parse(site: Site, html: String): List<Story> = when (site) {
-        Site.ROYAL_ROAD -> RR_ITEM.findAll(html).mapNotNull { m ->
-            val title = Html.text(m.groupValues[2]).trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            Story(title, "https://www.royalroad.com" + m.groupValues[1].substringBefore('?'))
-        }.distinctBy { it.url }.toList()
+        // The list's newer layout (Dec 2026) dropped the "fiction-title" class: read by the headings' story links.
+        Site.ROYAL_ROAD -> SiteReading.royalRoadFollows(html).map { Story(it.title, it.storyUrl) }.ifEmpty {
+            RR_ITEM.findAll(html).mapNotNull { m ->
+                val title = Html.text(m.groupValues[2]).trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                Story(title, "https://www.royalroad.com" + m.groupValues[1].substringBefore('?'))
+            }.distinctBy { it.url }.toList()
+        }
+        Site.SCRIBBLE_HUB, Site.AO3, Site.WATTPAD -> SiteReading.followed(site.spec!!, html).map { Story(it.title, it.storyUrl) }
         Site.NOVEL_UPDATES -> NU_SERIES.findAll(html).mapNotNull { m ->
             val title = Html.text(m.groupValues[2]).trim().takeIf { it.length > 1 } ?: return@mapNotNull null
             Story(title, m.groupValues[1].let { if (it.endsWith("/")) it else "$it/" }.replace("http://", "https://"))
@@ -62,8 +83,9 @@ object WebFollows {
             if (canon != null && s.webNovels.values.any { WebNovels.canonical(it.url) == canon }) continue
             if (s.books.values.any { it.title != null && Matcher.baseTitle(it.title) == base }) continue
             val doc = runCatching { ManualBooks.add(store, ManualBooks.Pick(title = st.title, author = st.author, status = ReadStatus.TO_READ, fraction = 0.0)) }.getOrNull() ?: continue
-            if (site == Site.ROYAL_ROAD && canon != null) {
-                store.update { x -> x.copy(webNovels = x.webNovels + (doc to WebNovel(url = canon, site = "Royal Road"))) }
+            // A story on a site that hosts it gets its story page (Novel Updates only lists novels hosted elsewhere).
+            if (site != Site.NOVEL_UPDATES && canon != null) {
+                store.update { x -> x.copy(webNovels = x.webNovels + (doc to WebNovel(url = canon, site = WebNovels.site(canon) ?: site.title))) }
             }
             added++
         }

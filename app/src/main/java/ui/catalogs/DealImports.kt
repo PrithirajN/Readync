@@ -57,10 +57,11 @@ internal fun ImportListSheet(vm: AppViewModel, onClose: () -> Unit) {
             .onFailure { said = it.message ?: "Couldn't read that file" }
     }
     PlainSheet("Import a list", onClose) {
-        Quiet("Every book on it is tracked here, looked for at Amazon.in, Bookswagon and Atlantic Books, and you're told when one drops.")
+        Quiet("Every book on it is tracked here, looked for at ${io.github.prithirajn.readync.source.BookPrices.lookedAt()}, and you're told when one drops.")
         VSpace(14)
         ImportChoice("Amazon wish list", "Paste its link (the list has to be Public or Shared)") { amazon = true }
-        for (s in ListImport.wishShops) ImportChoice("${s.name} wishlist", "Sign in to ${s.name} in here and open your wishlist") { shop = s }
+        // Bookswagon's and Atlantic Books' wishlists are Indian shops'.
+        if (io.github.prithirajn.readync.data.Regions.current.code == "IN") for (s in ListImport.wishShops) ImportChoice("${s.name} wishlist", "Sign in to ${s.name} in here and open your wishlist") { shop = s }
         ImportChoice("CSV file", "Columns Title, Author, ISBN, and Link or Target price if you have them. A Goodreads or StoryGraph export works as it is (its to-read books).") {
             said = null
             pick.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))

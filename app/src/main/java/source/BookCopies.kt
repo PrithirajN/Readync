@@ -104,10 +104,29 @@ object BookCopies {
                 if (File(dir(context), c.file).isFile) out[c.document] = c
             }
         }
+        // Entries for the same book used to get a file each (the same download copied, or fetched
+        // again): those that are the same file (same catalog entry, server and size) now share one,
+        // and the spare files go.
+        val firstOf = HashMap<String, String>()
+        var merged = false
+        for ((doc, c) in out.entries.toList()) {
+            val k = "${c.server}|${c.title.lowercase()}|${c.size}"
+            val keep = firstOf[k]
+            if (keep == null) { firstOf[k] = c.file; continue }
+            if (keep != c.file) {
+                runCatching { File(dir(context), c.file).delete() }
+                out[doc] = c.copy(file = keep)
+                merged = true
+            }
+        }
         _copies.value = out
         loaded = true
+        if (merged) save(context, out)
         return out
     }
+
+    /** Whether any entry other than [document] still uses [file]. */
+    private fun shared(all: Map<String, Copy>, file: String, document: String): Boolean = all.any { (d, c) -> d != document && c.file == file }
 
     @Synchronized
     private fun save(context: Context, all: Map<String, Copy>) {
@@ -126,15 +145,21 @@ object BookCopies {
 
     fun has(context: Context, document: String): Boolean = get(context, document) != null
 
-    fun totalSize(context: Context): Long = load(context).values.sumOf { it.size }
+    /** What the copies take up (a file shared by several entries for the same book counted once). */
+    fun totalSize(context: Context): Long = load(context).values.distinctBy { it.file }.sumOf { it.size }
 
     fun remove(context: Context, document: String) {
         val all = LinkedHashMap(load(context))
         val c = all.remove(document) ?: return
-        File(dir(context), c.file).delete()
+        if (!shared(all, c.file, document)) File(dir(context), c.file).delete()
         synchronized(opened) { opened.remove(document) }
         setStatus(document, null)
         save(context, all)
+    }
+
+    /** Removes the file [file] and every entry using it (the same book under several entries). */
+    fun removeFile(context: Context, file: String) {
+        for ((d, c) in load(context).entries.toList()) if (c.file == file) remove(context, d)
     }
 
     fun removeAll(context: Context) {
@@ -416,7 +441,7 @@ object BookCopies {
         if (wrong != null && !trust) { file.delete(); throw WrongBook("${found.server.name}: $wrong") }
         val checked = ok ?: "⚠ $wrong (kept because you chose it)"
         val all = LinkedHashMap(load(context))
-        all[book.document]?.let { old -> File(dir(context), old.file).delete() }
+        all[book.document]?.let { old -> if (!shared(all, old.file, book.document)) File(dir(context), old.file).delete() }
         val c = Copy(book.document, name, found.server.name, found.entry.title, size, System.currentTimeMillis() / 1000, checked)
         all[book.document] = c
         synchronized(opened) { opened.remove(book.document) }
@@ -485,6 +510,19 @@ object BookCopies {
      * For a sync: one book you're reading without a copy (not tried in the last few days) is looked
      * for and kept. Does nothing when it's turned off or there are no catalogs.
      */
+    /** A copy kept for another entry of the same book as [book], if there is one. */
+    internal fun sameBookCopy(have: Map<String, Copy>, books: Collection<Book>, book: Book): Copy? {
+        fun key(t: String?) = t.orEmpty().substringBefore(':').substringBefore(" (").lowercase().filter { it.isLetterOrDigit() }
+        fun who(a: String?) = a.orEmpty().lowercase().filter { it.isLetter() }.takeLast(8)
+        val byDoc = books.associateBy { it.document }
+        val k = key(book.displayTitle).takeIf { it.isNotEmpty() } ?: return null
+        return have.values.firstOrNull { c ->
+            val other = byDoc[c.document]
+            (other != null && key(other.displayTitle) == k && (who(other.author).isEmpty() || who(book.author).isEmpty() || who(other.author) == who(book.author))) ||
+                key(c.title) == k
+        }
+    }
+
     fun refresh(books: Collection<Book>) {
         val context = appContext ?: return
         if (!auto(context) || Opds.load(context).isEmpty()) return
@@ -495,18 +533,15 @@ object BookCopies {
             .maxByOrNull { it.timestamp }
             ?: return
         // The same book under another entry (another file of it on the device, say) already has a
-        // copy: that file serves this one too, with no second download.
-        fun key(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
-        have.values.firstOrNull { c -> key(c.title).isNotEmpty() && key(c.title) == key(next.displayTitle) }?.let { c ->
-            val made = runCatching {
-                val name = "copy-" + Integer.toHexString(next.document.hashCode()) + "-" + System.currentTimeMillis() / 1000 + ".epub"
-                File(dir(context), c.file).copyTo(File(dir(context), name))
-                val all = LinkedHashMap(load(context))
-                all[next.document] = c.copy(document = next.document, file = name, at = System.currentTimeMillis() / 1000)
-                save(context, all)
-            }.isSuccess
+        // copy: that file serves this one too, with no second download and no second file. The same
+        // book is judged by its own title (without a subtitle) and author, or the catalog's title.
+        val c0 = sameBookCopy(have, books, next)
+        if (c0 != null) {
+            val all = LinkedHashMap(load(context))
+            all[next.document] = c0.copy(document = next.document, at = System.currentTimeMillis() / 1000)
+            save(context, all)
             noteTried(context, next.document)
-            if (made) return
+            return
         }
         val r = runCatching { get(context, next) }
         runCatching { onBackground?.invoke(next, r.getOrNull(), r.exceptionOrNull()?.message) }

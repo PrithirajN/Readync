@@ -43,15 +43,23 @@ object AppVisibility {
 class BusyWorker(context: android.content.Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val end = System.currentTimeMillis() + 9 * 60_000L
-        while (System.currentTimeMillis() < end && busy() && AppVisibility.awayFor(0)) kotlinx.coroutines.delay(2_000)
+        while (System.currentTimeMillis() < end && busy(applicationContext) && AppVisibility.awayFor(0)) kotlinx.coroutines.delay(2_000)
         return Result.success()
     }
 
     companion object {
-        fun busy() = ShareJobs.running.value.isNotEmpty() || io.github.prithirajn.readync.ui.Webs.reading()
+        /**
+         * Work still going in the app itself: a shared link, an unseen page, a sync you started (its
+         * step in hand finishes after you leave), or a book going to your reader. While any is, a job
+         * holds the app, since a cached app working is closed for "excessive CPU".
+         */
+        fun busy(context: android.content.Context): Boolean =
+            ShareJobs.running.value.isNotEmpty() || io.github.prithirajn.readync.ui.Webs.reading() ||
+                DeviceSends.live.value.isNotEmpty() ||
+                runCatching { (context.applicationContext as io.github.prithirajn.readync.ReadyncApp).store.snapshot.running }.getOrDefault(false)
 
         fun holdIfBusy(context: android.content.Context) {
-            if (!busy()) return
+            if (!busy(context)) return
             val req = androidx.work.OneTimeWorkRequestBuilder<BusyWorker>().build()
             androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("busy-hold", androidx.work.ExistingWorkPolicy.KEEP, req)
         }

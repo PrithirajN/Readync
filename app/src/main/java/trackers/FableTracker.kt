@@ -345,7 +345,23 @@ object FableTracker : Tracker {
         return find(root, 0, false) ?: anywhere(root, 0)
     }
 
+    /** The progress itself has no day, but the day you read goes into Fable's streak log (its "Edit streaks"). */
+    override val datesProgress = true
+
+    override fun pushProgressOn(session: Session, link: Link, percent: Int, visibility: Visibility, readAt: Long) {
+        val day = java.time.Instant.ofEpochSecond(readAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        if (!day.isBefore(java.time.LocalDate.now())) return pushProgress(session, link, percent, visibility)
+        val id = sendProgress(session, link, percent)
+        // Read on that day, not today: that day's streak gets the book; today's is left alone.
+        runCatching { addToStreakLog(session, id, day.toString()) }
+    }
+
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
+        // Progress alone doesn't count toward Fable's reading streak; "I read today" does.
+        recordStreak(session, sendProgress(session, link, percent))
+    }
+
+    private fun sendProgress(session: Session, link: Link, percent: Int): String {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         // social_accounts must be an empty array; {} is rejected with a 400.
         val body = jsonOf(
@@ -356,8 +372,7 @@ object FableTracker : Tracker {
         )
         val r = request(session, "POST", "/api/books/$id/reading_progress", body)
         if (r.code != 200 && r.code != 201) throw ServiceException("Fable didn't accept the progress (HTTP ${r.code})")
-        // Progress alone doesn't count toward Fable's reading streak; "I read today" does.
-        recordStreak(session, id)
+        return id
     }
 
     // ---- highlights, as posts ----

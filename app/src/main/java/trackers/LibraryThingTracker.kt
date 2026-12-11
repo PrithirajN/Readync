@@ -334,18 +334,10 @@ object LibraryThingTracker : Tracker {
         val work = link.externalId ?: return
         val copy = findCopy(session, work) ?: return
         val rows = dateRows(session, work, copy)
-        val last = rows.lastOrNull()
-        if (last != null && last.second.isEmpty()) {
-            rows[rows.lastIndex] = (started?.toString() ?: last.first) to (finished?.toString() ?: "")
-        } else if (finished != null && last != null && last.second == finished.toString()) {
-            if (started != null && last.first.isEmpty()) rows[rows.lastIndex] = started.toString() to last.second else return
-        } else if (finished != null && started != null && last != null && last.first == started.toString()) {
-            // The same read with its finish day corrected here: moved, not a second read added.
-            rows[rows.lastIndex] = last.first to finished.toString()
-        } else {
-            rows += (started?.toString() ?: "") to (finished?.toString() ?: "")
-        }
-        saveRows(session, work, copy, rows)
+        // What went before for this read (start|finish), when no new read has begun since.
+        val sent = link.datesSent.takeIf { started == null }?.split('|')
+        val next = ReadDates.rows(rows, started?.toString(), finished?.toString(), sent?.getOrNull(0)?.ifBlank { null }, sent?.getOrNull(1)?.ifBlank { null }) ?: return
+        saveRows(session, work, copy, next.toMutableList())
     }
 
     override fun setReview(session: Session, link: Link, rating: Double?, text: String?) {
@@ -371,5 +363,46 @@ object LibraryThingTracker : Tracker {
         ))
         ok(r, "review")
         if (!r.body.contains("edit_field_review")) throw ServiceException("LibraryThing didn't save the review")
+    }
+}
+
+/**
+ * LibraryThing's reading-date rows (start to finish, "yyyy-MM-dd" or "") with a read's days put in.
+ * One reading is one row, always: a row is added only when none of yours can be this read (a
+ * reread). The row it belongs to: one already finishing that day (its start filled in if missing);
+ * the open row (no finish); the row started that day ([started], else [sentStart], the start sent
+ * before for this read); the row finishing on the day sent before ([sentFinish], since corrected
+ * here); a row finishing within [NEAR_DAYS] days. Null when nothing changes.
+ */
+internal object ReadDates {
+    const val NEAR_DAYS = 3L
+
+    fun rows(rows: List<Pair<String, String>>, started: String?, finished: String?, sentStart: String?, sentFinish: String?): List<Pair<String, String>>? {
+        val out = rows.toMutableList()
+        fun date(s: String) = runCatching { java.time.LocalDate.parse(s) }.getOrNull()
+        if (finished != null) {
+            out.indexOfLast { it.second == finished }.takeIf { it >= 0 }?.let { i ->
+                if (started == null || out[i].first.isNotEmpty()) return null
+                out[i] = started to finished
+                return out
+            }
+        }
+        val fin = finished?.let(::date)
+        val i = out.indexOfLast { it.second.isEmpty() }.takeIf { it >= 0 }
+            ?: (started ?: sentStart)?.let { st -> out.indexOfLast { it.first == st }.takeIf { it >= 0 } }
+            ?: sentFinish?.let { sf -> out.indexOfLast { it.second == sf }.takeIf { it >= 0 } }
+            ?: (started ?: sentStart)?.let(::date)?.let { st -> fin?.let { f -> ReadPick.overlapping(out.map { date(it.first) to date(it.second) }, st, f) } }
+            ?: fin?.let { f -> out.indices.mapNotNull { k -> date(out[k].second)?.let { d -> k to kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(d, f)) } }
+                .filter { it.second <= NEAR_DAYS }.minByOrNull { it.second }?.first }
+        if (i != null) {
+            val (s0, f0) = out[i]
+            val next = (started ?: s0) to (finished ?: f0)
+            if (next == out[i]) return null
+            out[i] = next
+            return out
+        }
+        if (started == null && finished == null) return null
+        out += (started ?: "") to (finished ?: "")
+        return out
     }
 }

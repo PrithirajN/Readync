@@ -302,6 +302,13 @@ object Isbn {
      */
     fun printedPrice(text: String): Double? {
         val t = text.replace('\n', ' ')
+        val r = io.github.prithirajn.readync.data.Regions.current
+        // Outside India (11 Dec) the cover's own money counts instead: "$18.99", "£9.99", "€14,99", "CAN $24.99".
+        if (r.code != "IN") {
+            val sym = when (r.currency) { "GBP" -> "£"; "EUR" -> "€"; "JPY" -> "[¥￥]"; else -> "\\$" }
+            val m = Regex("(?i)(?:$sym|${r.currency})\\s*([0-9]{1,5}(?:[.,][0-9]{1,2})?)|([0-9]{1,5}[.,][0-9]{2})\\s*$sym")
+            return m.findAll(t).mapNotNull { (it.groupValues[1].ifEmpty { it.groupValues[2] }).replace(',', '.').toDoubleOrNull() }.firstOrNull { it in 1.0..5000.0 }
+        }
         val money = "(?:₹|rs\\.?|inr|r\\.)\\s*([0-9]{1,5}(?:,[0-9]{2,3})*(?:\\.[0-9]{1,2})?)"
         fun read(r: Regex) = r.findAll(t).mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }.firstOrNull { it in 30.0..20000.0 }
         return read(Regex("(?i)(?:m\\.?\\s?r\\.?\\s?p\\.?|price)[^0-9₹]{0,12}$money"))

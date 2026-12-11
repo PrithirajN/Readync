@@ -32,7 +32,7 @@ object Demo {
 
 class Store(private val file: File, private val secrets: Secrets) {
     @Volatile
-    private var real: Snapshot = load()
+    private var real: Snapshot = load().also { Regions.current = Regions.of(it) }
 
     /**
      * The sample library, while you look around in it (4 Dec): shown in place of yours, changed
@@ -47,12 +47,14 @@ class Store(private val file: File, private val secrets: Secrets) {
     @Synchronized
     fun startDemo(sample: Snapshot) {
         demo = sample; Demo.on = true
+        Regions.current = Regions.of(sample)
         for (l in listeners) l(sample)
     }
 
     @Synchronized
     fun endDemo() {
         demo = null; Demo.on = false
+        Regions.current = Regions.of(real)
         for (l in listeners) l(real)
     }
 
@@ -66,6 +68,7 @@ class Store(private val file: File, private val secrets: Secrets) {
         demo?.let { d ->
             val next = transform(d)
             demo = next
+            if (next.extras[Regions.KEY] != d.extras[Regions.KEY]) Regions.current = Regions.of(next)
             for (l in listeners) l(next)
             return next
         }
@@ -73,6 +76,7 @@ class Store(private val file: File, private val secrets: Secrets) {
         // Changes made while a source runs pass its main-source check (sync.Primary) on the way in.
         val next = transform(before).let { n -> gate?.invoke(before, n) ?: n }.let { keepOwnCovers(before, it) }
         real = next
+        if (next.extras[Regions.KEY] != before.extras[Regions.KEY]) Regions.current = Regions.of(next)
         save(next)
         for (l in listeners) l(next)
         return next

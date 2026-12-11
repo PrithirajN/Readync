@@ -300,14 +300,9 @@ internal fun TopBooksSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Uni
         VSpace(12)
         if (books.isEmpty()) Quiet("No books finished in $year yet.", color = c.faint)
         bmp?.let { b ->
-            Image(b.asImageBitmap(), contentDescription = "Top books of $year", modifier = Modifier.fillMaxWidth().aspectRatio(b.width.toFloat() / b.height).clip(RoundedCornerShape(14.dp)))
-            VSpace(10)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Share", { runCatching { QuoteCard.share(context, b, "My top ${books.size} books of $year") } }, outlined = false)
-                PillButton("Save image", { said = if (runCatching { QuoteCard.save(context, b) }.getOrDefault(false)) "Saved to your photos" else "Couldn't save it; use Share instead." })
-                PillButton("Threads", { scope.launch { said = runCatching { QuoteCard.postToThreads(context, b, "My top ${books.size} books of $year") }.getOrNull()?.let { "Opened Threads" } ?: "Couldn't open Threads" } })
-                PillButton("X", { said = XPost.said(XPost.pictures(context, listOf(b), "My top ${books.size} books of $year"), "your top books") })
-            }
+            PictureWithCorner(b, "Top books of $year")
+            VSpace(12)
+            CardActions(context, b, "My top ${books.size} books of $year")
             said?.let { VSpace(6); AnimatedQuiet(it, color = c.textMid) }
             // A cover you don't like: tap the book here to choose another (the image is redrawn with it).
             VSpace(14)

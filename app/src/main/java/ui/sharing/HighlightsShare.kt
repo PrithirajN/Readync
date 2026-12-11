@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -261,16 +262,18 @@ fun MultiShareSheet(book: Book, facts: BookFacts?, clips: List<Clipping>, markdo
                 }
             }
             VSpace(12)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Post to X", { said = XPost.said(XPost.pictures(context, pics, caption), if (pics.size == 1) "the picture" else "the pictures") }, outlined = false)
-                PillButton("Post to Threads", {
-                    said = if (ManyPictures.threads(context, pics, SocialCaption.forPicture(book, facts, "A few lines I marked.", x = false)) != null) "Opened in Threads with the pictures. The words are copied too." else "Threads isn't installed."
-                })
-                PillButton("Share", { runCatching { ManyPictures.share(context, pics, caption) } })
+            // As everywhere: one big Share, then the rest small and side by side.
+            BigButton(if (pics.size == 1) "Share the picture" else "Share ${pics.size} pictures", { runCatching { ManyPictures.share(context, pics, caption) } })
+            VSpace(8)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Save all", {
                     val ok = pics.count { runCatching { QuoteCard.save(context, it) }.getOrDefault(false) }
                     said = if (ok == pics.size) "Saved ${pics.size} to your photos" else "Couldn't save them here; use Share instead."
-                })
+                }, Modifier.weight(1f))
+                PillButton("Threads", {
+                    said = if (ManyPictures.threads(context, pics, SocialCaption.forPicture(book, facts, "A few lines I marked.", x = false)) != null) "Opened in Threads with the pictures. The words are copied too." else "Threads isn't installed."
+                }, Modifier.weight(1f))
+                PillButton("X", { said = XPost.said(XPost.pictures(context, pics, caption), if (pics.size == 1) "the picture" else "the pictures") }, Modifier.weight(0.7f))
             }
         }
         said?.let { VSpace(8); Quiet(it, color = c.textMid) }

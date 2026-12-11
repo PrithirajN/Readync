@@ -55,16 +55,15 @@ private val RX_2 = Regex("(?i)paper")
 
 /** The cheapest price now in a line: "₹299 at Amazon", or that no shop has it in stock. */
 internal fun quoteLine(q: io.github.prithirajn.readync.source.BookPrices.Quote?): String =
-    q?.now?.let { "₹${fmtPrice(it)}" + (q.nowAt?.let { s -> " at $s" } ?: "") } ?: "not in stock online"
+    q?.now?.let { rupees(it) + (q.nowAt?.let { s -> " at $s" } ?: "") } ?: "not in stock online"
 
 /** [rupees], for other parts of the app (the reading room's bookshop). */
 fun rupeesText(v: Double): String = rupees(v)
 
 /** "₹1,299" (Indian grouping, no paise unless there are some). */
-internal fun rupees(v: Double): String {
-    val nf = java.text.NumberFormat.getNumberInstance(io.github.prithirajn.readync.util.Format.INDIA).apply { maximumFractionDigits = if (v % 1.0 == 0.0) 0 else 2 }
-    return "₹" + nf.format(v)
-}
+internal fun rupees(v: Double, currency: String = io.github.prithirajn.readync.data.Regions.current.currency): String =
+    // In the money it's priced in: "₹1,299" (Indian grouping), "$12.99", "£8.49", "12,99 €".
+    io.github.prithirajn.readync.data.Money.format(v, currency)
 
 /**
  * One tracked book, in a sheet from Deals: each store's price now (against the printed one, with
@@ -88,32 +87,32 @@ fun DealSheet(vm: AppViewModel, state: Snapshot, key: String, onClose: () -> Uni
         val best = w.best
         val lowest = w.lowest
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BookCover(book?.coverUrl ?: w.cover, book?.displayTitle ?: "", 56.dp, 84.dp)
+            BookCover((if (w.coverFrom != null) w.cover else null) ?: book?.coverUrl ?: w.cover, book?.displayTitle ?: "", 56.dp, 84.dp)
             HSpace(14)
             Column(Modifier.weight(1f)) {
                 DeviceLabel("Best price now", color = c.quiet)
-                Text(best?.price?.let { rupees(it) } ?: "–", fontFamily = Lora, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = c.text)
-                best?.let { b -> Text(listOfNotNull(BookPrices.shop(b.store)?.name, b.format).joinToString(" · "), style = CpType.small, color = c.quiet) }
+                Text(best?.price?.let { rupees(it, w.currency) } ?: "–", fontFamily = Lora, fontWeight = FontWeight.Bold, fontSize = 30.sp, color = c.text)
+                best?.let { b -> Text(listOfNotNull(BookPrices.shopName(b.store, w), b.format, b.note).joinToString(" · "), style = CpType.small, color = c.quiet) }
                 val bits = listOfNotNull(
-                    lowest?.let { "lowest seen ${rupees(it)}" },
-                    w.drop?.takeIf { it >= 0.01 }?.let { "↓ ${Math.round(it * 100)}% under ${w.start?.let { s -> rupees(s) } ?: "the start"}, the lowest when you started" },
+                    lowest?.let { "lowest seen ${rupees(it, w.currency)}" },
+                    w.drop?.takeIf { it >= 0.01 }?.let { "↓ ${Math.round(it * 100)}% under ${w.start?.let { s -> rupees(s, w.currency) } ?: "the start"}, the lowest when you started" },
                 )
                 if (bits.isNotEmpty()) Text(bits.joinToString(" · "), style = CpType.small, color = if ((w.drop ?: 0.0) >= 0.05) c.good else c.quiet)
             }
             if (checking) CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
         }
         // How the best price has moved, one point per check.
-        val line = remember(w.history) {
-            w.history.filter { it.price != null && it.inStock }.groupBy { it.at }.toSortedMap().map { (_, ps) -> ps.minOf { it.price!! } }.takeLast(60)
-        }
-        if (line.size >= 2) { VSpace(12); Sparkline(line, Modifier.fillMaxWidth().height(44.dp)) }
+        // Touch it to read any day's price and where it was.
+        if (w.history.count { it.price != null && it.inStock } >= 2) { VSpace(12); PriceChart(w.history, w.target, Modifier.fillMaxWidth(), w.currency) }
         VSpace(12)
         // Each store: its price (and Kindle beside print on Amazon), which edition it is, and ways to change it:
         // pick another edition it lists, or paste the page yourself, found or not.
         // Boichitro only for a Bengali book (or one followed or found there).
         val bengaliShop = state.books[w.document]?.let { BookPrices.bengali(it) } == true || w.links.containsKey("boichitro") || w.latest.any { it.store == "boichitro" } ||
             (w.title?.any { it in '\u0980'..'\u09FF' } == true)
-        val shopsInOrder = (BookPrices.shops + listOfNotNull(BookPrices.boichitro.takeIf { bengaliShop }) + w.links.keys.filter { it.startsWith("site:") }.mapNotNull { BookPrices.shop(it) }).sortedBy { sh ->
+        // The watch's own country's shops (a UK book: Amazon.co.uk, Waterstones, Blackwell's), and Boichitro for Bengali.
+        val home = w.book(state)?.let { BookPrices.shopsFor(it, w) } ?: BookPrices.shopsIn(io.github.prithirajn.readync.data.Regions.byCode(w.region) ?: io.github.prithirajn.readync.data.Regions.INDIA)
+        val shopsInOrder = (home.filter { it.id != "boichitro" } + listOfNotNull(BookPrices.boichitro.takeIf { bengaliShop }) + w.links.keys.filter { it.startsWith("site:") }.mapNotNull { BookPrices.shop(it) }).sortedBy { sh ->
             w.latest.filter { it.store == sh.id && it.price != null && it.inStock }.minOfOrNull { it.price!! } ?: Double.MAX_VALUE
         }
         for (sh in shopsInOrder) {
@@ -122,7 +121,7 @@ fun DealSheet(vm: AppViewModel, state: Snapshot, key: String, onClose: () -> Uni
             val shown = pts.ifEmpty { listOf(PricePoint(sh.id, 0, null, inStock = false, url = w.links[sh.id], title = if (w.links[sh.id] != null) "checking" else null)) }
             for (p in shown) {
                 val listing = w.choices[sh.id]?.firstOrNull { it.url == p.url }
-                StoreRow(p, listing) { p.url?.let { u -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
+                StoreRow(p, listing, w.currency, BookPrices.shopName(p.store, w)) { p.url?.let { u -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
             }
             StoreActions(vm, key, w, sh.id, found = pts.any { it.url != null }) { msg -> said = msg; checking = true; vm.checkPrice(key) { checking = false } }
         }
@@ -145,9 +144,9 @@ fun DealSheet(vm: AppViewModel, state: Snapshot, key: String, onClose: () -> Uni
         if (linking) {
             VSpace(10)
             var url by remember { mutableStateOf("") }
-            Quiet("Paste the book's page from any bookshop (Amazon.in, Flipkart, Bookswagon, Atlantic Books…), and that shop follows exactly that one.")
+            Quiet("Paste the book's page from any bookshop (${BookPrices.pasteExamples()}), and that shop follows exactly that one.")
             VSpace(6)
-            CpTextField(url, { url = it }, "Store page", placeholder = "https://www.amazon.in/dp/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+            CpTextField(url, { url = it }, "Store page", placeholder = "https://${io.github.prithirajn.readync.data.Regions.current.amazonHost}/dp/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
             VSpace(6)
             PillButton("Use this page", {
                 val err = vm.setPriceLink(key, url)
@@ -161,7 +160,7 @@ fun DealSheet(vm: AppViewModel, state: Snapshot, key: String, onClose: () -> Uni
 
 /** "Hardcover · Deluxe edition · Tor · 608 pages". */
 internal fun listingLine(l: PriceListing): String =
-    listOfNotNull(l.format, l.edition, l.publisher, l.pages?.let { "$it pages" }).joinToString(" · ")
+    listOfNotNull(l.format, l.edition, l.note, l.publisher, l.pages?.let { "$it pages" }).joinToString(" · ")
 
 /**
  * Under a store's price: its other editions to choose from (when it lists more than one), and a
@@ -171,7 +170,7 @@ internal fun listingLine(l: PriceListing): String =
 @Composable
 private fun StoreActions(vm: AppViewModel, key: String, w: PriceWatch, store: String, found: Boolean, onChanged: (String) -> Unit) {
     val c = Cp.colors
-    val name = BookPrices.shop(store)?.name ?: store
+    val name = BookPrices.shopName(store, w)
     val options = w.choices[store].orEmpty()
     val current = w.links[store]
     var choosing by remember(store) { mutableStateOf(false) }
@@ -207,7 +206,7 @@ private fun StoreActions(vm: AppViewModel, key: String, w: PriceWatch, store: St
                 }
                 HSpace(8)
                 if (o.inStock == false) { Text("out of stock", style = CpType.small, color = c.quiet); HSpace(6) }
-                Text(o.price?.let { rupees(it) } ?: "–", style = CpType.bodyStrong, color = if (o.inStock == false) c.quiet else c.text)
+                Text(o.price?.let { rupees(it, w.currency) } ?: "–", style = CpType.bodyStrong, color = if (o.inStock == false) c.quiet else c.text)
                 if (on) { HSpace(6); Text("tracking", style = CpType.small, color = c.accentText) }
             }
         }
@@ -215,9 +214,10 @@ private fun StoreActions(vm: AppViewModel, key: String, w: PriceWatch, store: St
     if (pasting) {
         Column(Modifier.padding(start = 40.dp, bottom = 8.dp)) {
             CpTextField(url, { url = it; err = null }, "$name page", placeholder = when (store) {
-                "amazon" -> "https://www.amazon.in/dp/… or amzn.in/d/…"
+                "amazon" -> "https://${io.github.prithirajn.readync.data.Regions.byCode(w.region)?.amazonHost ?: "www.amazon.in"}/dp/…" + if (w.region == "IN") " or amzn.in/d/…" else ""
+                "waterstones", "blackwells" -> "${BookPrices.shop(store)?.home}/…"
                 "bookswagon" -> "https://www.bookswagon.com/book/…"
-                "atlantic" -> "https://atlanticbooks.com/products/…"
+                "atlantic", "crossword", "champaca", "kitabay" -> "${BookPrices.shop(store)?.home}/products/…"
                 else -> "https://${store.removePrefix("site:")}/…"
             }, keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
             VSpace(6)
@@ -239,35 +239,37 @@ private fun StoreActions(vm: AppViewModel, key: String, w: PriceWatch, store: St
 
 /** One store's price: its name and format, the price against the printed one, or out of stock. Tap to open the page. */
 @Composable
-private fun StoreRow(p: PricePoint, listing: PriceListing? = null, onOpen: () -> Unit) {
+private fun StoreRow(p: PricePoint, listing: PriceListing? = null, currency: String = io.github.prithirajn.readync.data.Regions.current.currency, shopName: String? = null, onOpen: () -> Unit) {
     val c = Cp.colors
     Row(
         Modifier.fillMaxWidth().clip(CpShapes.control).bouncyClickable(CpShapes.control, pressedScale = 0.99f, onClickLabel = "Open the store") { onOpen() }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(c.divider), contentAlignment = Alignment.Center) {
-            Text((BookPrices.shop(p.store)?.name ?: p.store).take(1), style = CpType.label, color = c.text)
+            Text((shopName ?: BookPrices.shop(p.store)?.name ?: p.store).take(1), style = CpType.label, color = c.text)
         }
         HSpace(10)
         Column(Modifier.weight(1f)) {
-            Text(BookPrices.shop(p.store)?.name ?: p.store, style = CpType.body, color = c.text, maxLines = 1)
+            Text(shopName ?: BookPrices.shop(p.store)?.name ?: p.store, style = CpType.body, color = c.text, maxLines = 1)
             Text(
                 when {
                     p.price == null && p.title == "checking" -> "checking this page…"
                     p.price == null && p.url == null -> "not found"
+                    // Priced in another money there (Blackwell's from abroad): said so, not "out of stock".
+                    p.price == null && p.note != null -> p.note
                     !p.inStock -> "out of stock"
                     p.format == "Kindle" -> "Kindle edition"
-                    listing != null -> listingLine(listing).ifEmpty { "in stock" }
-                    else -> listOfNotNull(p.format, BookPrices.editionOf(p.title), p.title?.take(40)).joinToString(" · ").ifEmpty { "in stock" }
+                    listing != null -> listOfNotNull(listingLine(listing).ifEmpty { null }, p.note?.takeIf { it != listing.note }).joinToString(" · ").ifEmpty { "in stock" }
+                    else -> listOfNotNull(p.format, BookPrices.editionOf(p.title), p.note, p.title?.take(40)).joinToString(" · ").ifEmpty { "in stock" }
                 },
                 style = CpType.small, color = c.quiet, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(p.price?.let { rupees(it) } ?: "–", style = CpType.bodyStrong, color = if (p.inStock) c.text else c.faint)
+            Text(p.price?.let { rupees(it, currency) } ?: "–", style = CpType.bodyStrong, color = if (p.inStock) c.text else c.faint)
             p.mrp?.let { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(rupees(m), style = CpType.small.copy(textDecoration = TextDecoration.LineThrough), color = c.faint)
+                    Text(rupees(m, currency), style = CpType.small.copy(textDecoration = TextDecoration.LineThrough), color = c.faint)
                     p.price?.let { pr -> if (m > pr) { HSpace(4); Text("−${Math.round((m - pr) / m * 100)}%", style = CpType.small, color = c.good) } }
                 }
             }
@@ -283,12 +285,15 @@ internal fun TargetRow(w: PriceWatch, onSet: (Double?) -> Unit) {
     val now = w.best?.price
     Text("Tell me when it's", style = CpType.label, color = c.text)
     VSpace(6)
+    // Rupees and yen in whole amounts; pounds, dollars and euros to the penny (10% under £5.49 is £4.94, not £4).
+    val whole = w.currency == "INR" || w.currency == "JPY"
+    fun under(v: Double) = if (whole) Math.floor(v) else Math.floor(v * 100) / 100
     val picks = listOfNotNull(
         null to "Any good drop",
-        now?.let { Math.floor(it * 0.9) to "under ${rupees(Math.floor(it * 0.9))}" },
-        now?.let { Math.floor(it * 0.75) to "under ${rupees(Math.floor(it * 0.75))}" },
-        w.target?.takeIf { t -> now == null || (t != Math.floor(now * 0.9) && t != Math.floor(now * 0.75)) }?.let { it to "under ${rupees(it)}" },
-    )
+        now?.let { under(it * 0.9) to "under ${rupees(under(it * 0.9), w.currency)}" },
+        now?.let { under(it * 0.75) to "under ${rupees(under(it * 0.75), w.currency)}" },
+        w.target?.takeIf { t -> now == null || (t != under(now * 0.9) && t != under(now * 0.75)) }?.let { it to "under ${rupees(it, w.currency)}" },
+    ).distinctBy { it.second }
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((v, label) in picks) {
             val on = w.target == v
@@ -304,7 +309,7 @@ internal fun TargetRow(w: PriceWatch, onSet: (Double?) -> Unit) {
     var own by remember(w.document) { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            CpTextField(own, { v -> own = v.filter { it.isDigit() }.take(6) }, "Your price (₹)", placeholder = w.target?.let { "${Math.round(it)}" } ?: "e.g. 299", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+            CpTextField(own, { v -> own = v.replace(',', '.').filter { it.isDigit() || it == '.' }.take(8) }, "Your price (${io.github.prithirajn.readync.data.Money.symbol(w.currency)})", placeholder = w.target?.let { "${Math.round(it)}" } ?: "e.g. ${io.github.prithirajn.readync.data.Money.example(w.currency)}", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
         }
         HSpace(8)
         PillButton("Set", { own.toDoubleOrNull()?.takeIf { it > 0 }?.let { onSet(it); own = "" } }, outlined = false)
@@ -339,6 +344,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
     var adding by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var alerts by remember { mutableStateOf(false) }
+    var country by remember { mutableStateOf(false) }
     // A price notice tapped: its book (or Alerts) opened here.
     val asked by DealsGo.open.collectAsState()
     androidx.compose.runtime.LaunchedEffect(asked) {
@@ -390,6 +396,13 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
             VSpace(10)
             Text(r.message, style = CpType.small, color = if (r.ok) c.good else c.errorText)
         }
+        // Where you buy: the country's Amazon, its other shops and its money (changeable; starts as the phone's).
+        val region = io.github.prithirajn.readync.data.Regions.of(state)
+        VSpace(14)
+        CpCard {
+            NavRow(io.github.prithirajn.readync.R.drawable.lucide_globe, "Shops in ${region.name}",
+                "${BookPrices.lookedAt(region)} · prices in ${io.github.prithirajn.readync.data.Money.label(region.currency)}") { country = true }
+        }
         // Every price alert, notified or not, to look back on.
         val alertCount = remember(state.extras[io.github.prithirajn.readync.source.PriceAlerts.KEY]) { io.github.prithirajn.readync.source.PriceAlerts.list(state).size }
         if (alertCount > 0) {
@@ -410,7 +423,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
             CpCard {
                 Column(Modifier.padding(18.dp)) {
                     Text("No prices tracked yet", style = CpType.bodyStrong, color = c.text)
-                    Quiet("Share or paste a book's page from any bookshop (Amazon.in, Flipkart, Bookswagon, Atlantic Books, Crossword…), import a wish list (Amazon, Bookswagon, Atlantic Books) or a CSV file, or use Track its price in a book's ⋯ menu. Each is looked for at Amazon.in, Bookswagon and Atlantic Books too, checked twice a day, and you get a notification when one drops.")
+                    Quiet("Share or paste a book's page from any bookshop (${BookPrices.pasteExamples()}), import a wish list (" + (if (io.github.prithirajn.readync.data.Regions.current.code == "IN") "Amazon, Bookswagon, Atlantic Books" else "Amazon") + ") or a CSV file, or use Track its price in a book's ⋯ menu. Each is looked for at ${BookPrices.lookedAt()} too, checked twice a day, and you get a notification when one drops.")
                 }
             }
         }
@@ -442,7 +455,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
                 Column(Modifier.weight(1f)) {
                     Text(book.displayTitle, style = CpType.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(best?.let { BookPrices.shop(it.store)?.name }, best?.format, w.target?.let { "your price ${rupees(it)}" }, w.lowest?.let { "lowest ${rupees(it)}" })
+                        listOfNotNull(best?.let { BookPrices.shopName(it.store, w) }, best?.format, w.target?.let { "your price ${rupees(it)}" }, w.lowest?.let { "lowest ${rupees(it)}" })
                             .joinToString(" · ").ifEmpty { if (w.checkedAt == 0L) "checking…" else "not found yet" },
                         style = CpType.small, color = if (hit) c.good else c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -457,7 +470,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
                 HSpace(8)
                 // The price hangs like a tag on a string, and comes in swinging.
                 Column(Modifier.swingIn(idx), horizontalAlignment = Alignment.End) {
-                    Text(best?.price?.let { rupees(it) } ?: "–", style = CpType.bodyStrong, color = if (hit || (w.drop ?: 0.0) >= 0.05) c.good else c.text)
+                    Text(best?.price?.let { rupees(it, w.currency) } ?: "–", style = CpType.bodyStrong, color = if (hit || (w.drop ?: 0.0) >= 0.05) c.good else c.text)
                     w.drop?.takeIf { it >= 0.01 }?.let { Text("↓ ${Math.round(it * 100)}%", style = CpType.small, color = c.good) }
                 }
                 if (hit) { HSpace(6); Box(Modifier.size(8.dp).clip(CircleShape).background(c.good)) }
@@ -467,6 +480,7 @@ fun DealsList(vm: AppViewModel, state: Snapshot) {
     }
     open?.let { k -> DealSheet(vm, state, k) { open = null } }
     if (alerts) AlertsSheet(vm, state, onOpen = { k -> alerts = false; open = k }) { alerts = false }
+    if (country) CountrySheet(vm, state) { country = false }
     if (adding) AddDealSheet(vm) { adding = false }
     if (importing) ImportListSheet(vm) { importing = false }
 }
@@ -556,11 +570,11 @@ private fun AddDealSheet(vm: AppViewModel, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     PlainSheet("Add from a link", onClose) {
-        Quiet("A book's page from any bookshop: Amazon.in, Flipkart, Bookswagon, Atlantic Books, Crossword… (or share it to Readync from the shop's app). The book is read from it, followed there, found at Amazon.in, Bookswagon and Atlantic Books too, and tracked, whether or not it's in your library.")
+        Quiet("A book's page from any bookshop: ${BookPrices.pasteExamples()} (or share it to Readync from the shop's app). The book is read from it, followed there, found at ${BookPrices.lookedAt()} too, and tracked, whether or not it's in your library.")
         VSpace(14)
-        CpTextField(url, { url = it.trim() }, "Store page", placeholder = "https://www.flipkart.com/… or amazon.in/dp/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+        CpTextField(url, { url = it.trim() }, "Store page", placeholder = if (io.github.prithirajn.readync.data.Regions.current.code == "IN") "https://www.flipkart.com/… or amazon.in/dp/…" else "https://${io.github.prithirajn.readync.data.Regions.current.amazonHost}/dp/…", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
         VSpace(10)
-        CpTextField(price, { v -> price = v.filter { it.isDigit() }.take(6) }, "Tell me when it's under ₹ (optional)", placeholder = "e.g. 299", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
+        CpTextField(price, { v -> price = v.replace(',', '.').filter { it.isDigit() || it == '.' }.take(8) }, "Tell me when it's under ${io.github.prithirajn.readync.data.Money.symbol()} (optional)", placeholder = "e.g. ${io.github.prithirajn.readync.data.Money.example()}", keyboard = androidx.compose.ui.text.input.KeyboardType.Number)
         said?.let { (m, ok) -> VSpace(10); Text(m, style = CpType.small, color = if (ok) c.good else c.errorText) }
         VSpace(16)
         BigButton(if (busy) "Reading the page…" else "Track it", {
@@ -605,4 +619,38 @@ private fun DealChip(label: String, on: Boolean, onClick: () -> Unit) {
             .bouncyClickable(CpShapes.pill, pressedScale = 0.94f, onClickLabel = label, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     )
+}
+
+
+/**
+ * Where you buy books: the country whose Amazon and bookshops are read, and whose money prices are
+ * shown in. Kept on this phone; choosing one asks nothing of anyone. Books already tracked stay
+ * priced where they were (their shops, their money), so nothing tracked is lost or mixed.
+ */
+@Composable
+private fun CountrySheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) {
+    val c = Cp.colors
+    val now = io.github.prithirajn.readync.data.Regions.of(state)
+    val elsewhere = state.priceWatch.values.count { it.region != now.code }
+    PlainSheet("Where you buy books", onClose) {
+        Quiet("Deals looks for prices at this country's Amazon and bookshops, in its money. Kindle sign-in starts at its Kindle site too. It's kept on this phone; the only places it reaches are those shops, when a price is checked.")
+        if (elsewhere > 0) { VSpace(6); Quiet("$elsewhere tracked book${if (elsewhere == 1) " is" else "s are"} priced in another country and stay${if (elsewhere == 1) "s" else ""} there.", color = c.faint) }
+        VSpace(12)
+        for (r in io.github.prithirajn.readync.data.Regions.all) {
+            val on = r.code == now.code
+            Row(
+                Modifier.fillMaxWidth().clip(CpShapes.control).bouncyClickable(CpShapes.control, pressedScale = 0.99f, onClickLabel = "Buy in ${r.name}") {
+                    vm.setRegion(r.code); onClose()
+                }.padding(vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.name, style = CpType.bodyStrong, color = if (on) c.accentText else c.text)
+                    Quiet(BookPrices.lookedAt(r) + " · " + io.github.prithirajn.readync.data.Money.label(r.currency), maxLines = 1)
+                }
+                if (on) Text("✓", style = CpType.bodyStrong, color = c.accentText)
+            }
+            RowDivider()
+        }
+    }
 }

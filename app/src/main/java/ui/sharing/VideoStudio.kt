@@ -85,6 +85,9 @@ fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
     var mode by remember { mutableStateOf("Motion") }
     var making by remember { mutableStateOf<Float?>(null) }
     var made by remember { mutableStateOf<File?>(null) }
+    // The still for a photo or motion photo (the moment everything has settled), and when it is in the video.
+    var still by remember { mutableStateOf<Bitmap?>(null) }
+    var stillAt by remember { mutableStateOf(0f) }
     var said by remember { mutableStateOf<String?>(null) }
     // The scene for these choices, built off the main thread; the preview plays it.
     var scene by remember { mutableStateOf<QuoteVideo.Scene?>(null) }
@@ -105,7 +108,7 @@ fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
         var which = 0
         val startAt = System.nanoTime()
         while (isActive) {
-            val t = ((System.nanoTime() - startAt) / 1e9f) % (sc.duration + 0.6f)
+            val t = ((System.nanoTime() - startAt) / 1e9f) % sc.duration // it loops cleanly (MotionRules 8)
             val b = bufs[which]
             withContext(Dispatchers.Default) { runCatching { val cv = Canvas(b); cv.save(); cv.scale(k, k); sc.draw(cv, t.coerceAtMost(sc.duration)); cv.restore() } }
             frame = b; at = t; tick++
@@ -199,6 +202,13 @@ fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         for (b in Backdrop.entries) PillButton(b.label, { spec = spec.copy(backdrop = b) }, outlined = spec.backdrop != b)
                                     }
+                                    // The book's world: from its genres, or picked. All in the cover's colours, made from its title.
+                                    val fromBook = remember(input.genres) { Ambience.themeFor(input.genres) }
+                                    DeviceLabel("Its world", color = c.quiet, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        PillButton("From the book · ${fromBook.label}", { spec = spec.copy(air = null) }, outlined = spec.air != null)
+                                        for (th in Ambience.Theme.entries) PillButton(th.label, { spec = spec.copy(air = th) }, outlined = spec.air != th)
+                                    }
                                     StudioSwitch("Slow zoom", "The background drifts in as it plays", spec.zoom) { spec = spec.copy(zoom = it) }
                                 }
                                 "Type" -> {
@@ -240,7 +250,12 @@ fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
                                     runCatching {
                                         // A fresh scene for the recording, so the preview can keep playing.
                                         val rec = QuoteVideo.Scene(context, input, spec)
-                                        try { QuoteVideo.encode(context, rec) { p -> making = p } } finally { rec.recycle() }
+                                        try {
+                                            val file = QuoteVideo.encode(context, rec) { p -> making = p }
+                                            stillAt = rec.keyTime
+                                            still = runCatching { MotionPhoto.still(rec, rec.keyTime) }.getOrNull()
+                                            file
+                                        } finally { rec.recycle() }
                                     }.getOrNull()
                                 }
                                 making = null
@@ -249,10 +264,30 @@ fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
                             }
                         }, enabled = scene != null)
                     } else {
-                        BigButton("Edit", { made = null }, Modifier.weight(0.8f), filled = false)
+                        BigButton("Edit", { made = null; still = null }, Modifier.weight(0.8f), filled = false)
                         BigButton("Save", { said = if (QuoteVideo.save(context, file)) "Saved to Movies › ${io.github.prithirajn.readync.Edition.name}." else "Couldn't save here; use Share instead." }, Modifier.weight(0.9f), filled = false)
                         BigButton("X", { said = XPost.said(XPost.video(context, file, plain), "the video") }, Modifier.weight(0.6f), look = KeyKind.INK)
                         BigButton("Share", { runCatching { QuoteVideo.share(context, file, plain) } }, Modifier.weight(1f))
+                    }
+                }
+                // The same moment as a picture: a plain photo, or a motion photo that plays when pressed in the gallery.
+                val file = made
+                val pic = still
+                if (file != null && pic != null) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BigButton("Share photo", {
+                            scope.launch {
+                                val f = withContext(Dispatchers.IO) { runCatching { MotionPhoto.photo(context, pic) }.getOrNull() }
+                                if (f == null) said = "Couldn't make the photo." else runCatching { MotionPhoto.share(context, f, plain) }
+                            }
+                        }, Modifier.weight(1f), filled = false)
+                        BigButton("Save motion photo", {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) { runCatching { MotionPhoto.save(context, MotionPhoto.make(context, pic, file, stillAt)) }.getOrDefault(false) }
+                                said = if (ok) "Saved to Pictures › ${io.github.prithirajn.readync.Edition.name}: press it in your gallery to play." else "Couldn't save here; use Share instead."
+                                if (ok) Haptics.confirm(view)
+                            }
+                        }, Modifier.weight(1.2f), filled = false)
                     }
                 }
             }

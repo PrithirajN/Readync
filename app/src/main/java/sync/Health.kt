@@ -94,6 +94,9 @@ object Health {
             error != null -> Status(Level.BAD, "KOReader highlights had a problem", error)
             s.koHlOkAt == 0L -> Status(Level.WARN, "KOReader highlights not checked yet", "They're checked on the next sync. Tap to check now.")
             now - s.koHlOkAt > STALE_MS -> Status(Level.WARN, "KOReader highlights not reached lately", "The last good check was a while ago; the phone may have been offline. Tap to check now.")
+            // The storage hid a change (11 Dec): said, while every file is read on each sync.
+            (s.extras[KOHL_STALE]?.toLongOrNull() ?: 0L) * 1000 > now - STALE_FOR_S * 1000 -> Status(Level.WARN, "Your storage isn't reporting KOReader's changes",
+                "A KOReader file changed while your storage still gave its old date, size and tag, so Readync now reads every KOReader file on each sync (a little slower) for a week. Nothing is missed.")
             else -> Status(Level.GOOD, "KOReader highlights are healthy", "New highlights from KOReader come in on every sync.")
         }
     }

@@ -59,38 +59,7 @@ fun SyncLogPanel(state: Snapshot) {
         state.log.filter { it.error && System.currentTimeMillis() - it.time < 86_400_000L && it.message != SyncEngine.OFFLINE_NOTE }
             .distinctBy { it.service to it.message }.size
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var gathering by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        // Everything about how syncing stands (never passwords or keys) as a text file to send, for finding why something doesn't go through.
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Quiet("Something not syncing? Share a diagnostics file.", Modifier.weight(1f), color = c.faint)
-            PillButton(if (gathering) "Gathering…" else "Share diagnostics", {
-                if (!gathering) {
-                    gathering = true
-                    scope.launch {
-                        val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching {
-                                val app = context.applicationContext as io.github.prithirajn.readync.ReadyncApp
-                                io.github.prithirajn.readync.sync.Diagnostics.build(context, app.store)
-                            }.getOrElse { "Couldn't gather diagnostics: ${it.message}" }
-                        }
-                        gathering = false
-                        runCatching {
-                            val dir = java.io.File(context.cacheDir, "shares").apply { mkdirs() }
-                            val f = java.io.File(dir, "readync-diagnostics.txt").apply { writeText(text) }
-                            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".pages", f)
-                            context.startActivity(android.content.Intent.createChooser(
-                                android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                "Share diagnostics",
-                            ).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        }
-                    }
-                }
-            })
-        }
         Quiet(
             when {
                 state.log.isEmpty() -> "Nothing yet; it fills in after the first sync."
@@ -156,3 +125,51 @@ fun SyncLogPanel(state: Snapshot) {
 
 /** A line saying how long a sync or its extras took (kept out of the log's All view). */
 private fun isTiming(message: String) = message.startsWith("Sync took ") || message.startsWith("Extras took ")
+
+
+/** The sync log in a sheet of its own (from the Log button under the Sync tab). */
+@Composable
+fun SyncLogSheet(state: Snapshot, onClose: () -> Unit) {
+    PlainSheet("Sync log", onClose) { VSpace(10); SyncLogPanel(state) }
+}
+
+/**
+ * Under the Sync tab: the log, and everything about how syncing stands (never passwords or keys)
+ * as a text file to send, for finding why something doesn't go through.
+ */
+@Composable
+fun DiagnosticsRow(onLog: (() -> Unit)?) {
+    val c = Cp.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var gathering by remember { mutableStateOf(false) }
+
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Quiet("Something not syncing?", Modifier.weight(1f), color = c.faint)
+        onLog?.let { PillButton("Log", it); HSpace(8) }
+        PillButton(if (gathering) "Gathering…" else "Share diagnostics", {
+            if (!gathering) {
+                gathering = true
+                scope.launch {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            val app = context.applicationContext as io.github.prithirajn.readync.ReadyncApp
+                            io.github.prithirajn.readync.sync.Diagnostics.build(context, app.store)
+                        }.getOrElse { "Couldn't gather diagnostics: ${it.message}" }
+                    }
+                    gathering = false
+                    runCatching {
+                        val dir = java.io.File(context.cacheDir, "shares").apply { mkdirs() }
+                        val f = java.io.File(dir, "readync-diagnostics.txt").apply { writeText(text) }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".pages", f)
+                        context.startActivity(android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                            "Share diagnostics",
+                        ).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    }
+                }
+            }
+        })
+    }
+}

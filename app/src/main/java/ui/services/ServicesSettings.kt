@@ -177,6 +177,7 @@ internal fun BackupCard(vm: AppViewModel) {
     var mode by remember { mutableStateOf<String?>(null) } // "save" | "restore"
     var target by remember { mutableStateOf<Uri?>(null) }
     var incoming by remember { mutableStateOf<io.github.prithirajn.readync.sync.AccountData.Read?>(null) }
+    var sealed by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val day = remember { java.time.LocalDate.now() }
@@ -193,6 +194,7 @@ internal fun BackupCard(vm: AppViewModel) {
             busy = false
             when (kind) {
                 is AppViewModel.Incoming.FullBackup -> { target = uri; mode = "restore" }
+                is AppViewModel.Incoming.SealedBackup -> sealed = uri
                 is AppViewModel.Incoming.Data -> incoming = kind.read
                 null -> error = e
             }
@@ -201,9 +203,9 @@ internal fun BackupCard(vm: AppViewModel) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             Text("Full backup", style = CpType.label, color = c.text)
-            Quiet("Everything, tracker sign-ins included, in one file locked with a password you choose. Restoring it replaces what's on the phone.")
+            Quiet("The same as a scheduled backup, once, to a file you choose: everything, sign-ins, photos and book files included, locked with a password. Bring it back with Import a file.")
             VSpace(10)
-            PillButton("Back up to a file", { create.launch("readync-$day.tsbackup") })
+            PillButton("Back up to a file", { create.launch("readync-backup-$day.rdbk") })
             VSpace(18)
             Text("Reading data", style = CpType.label, color = c.text)
             Quiet("Your library, progress, highlights, ratings, reviews and tracker matches, without any sign-ins. Importing merges it into this phone (from any version of the app) and sends nothing to your trackers. Keep it private: it has your reading in it.")
@@ -217,6 +219,10 @@ internal fun BackupCard(vm: AppViewModel) {
             }
             error?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
         }
+    }
+    val ctxB = androidx.compose.ui.platform.LocalContext.current
+    sealed?.let { u ->
+        OpenBackupSheet(vm, "A backup file", { ctxB.contentResolver.openInputStream(u) ?: throw IllegalStateException("Couldn't read the file") }) { sealed = null }
     }
     val uri = target
     if (mode != null && uri != null) {

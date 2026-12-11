@@ -61,7 +61,7 @@ object QuoteVideo {
     }
 
     enum class Layout(val label: String) { CARD("Page"), OPEN("Scene"), SUBTITLE("Subtitle") }
-    enum class Backdrop(val label: String) { BLUR("Blurred cover"), COVER("The cover"), COLOUR("Cover colour"), NIGHT("Night"), PAPER("Paper") }
+    enum class Backdrop(val label: String) { SKETCH("Sketchbook"), WORLD("The book's world"), BLUR("Blurred cover"), COVER("The cover"), COLOUR("Cover colour"), NIGHT("Night"), PAPER("Paper") }
     enum class Face(val label: String, val res: Int, val scale: Float) {
         LORA("Lora", R.font.lora, 1f), PLEX("Plex Serif", R.font.book_plex, 0.95f), CRIMSON("Crimson", R.font.book_crimson, 1.08f),
         INSTRUMENT("Instrument", R.font.book_instrument, 1.12f), INTER("Inter", R.font.inter, 0.92f),
@@ -73,7 +73,7 @@ object QuoteVideo {
     data class Spec(
         val motion: Motion = Motion.TYPE,
         val layout: Layout = Layout.CARD,
-        val backdrop: Backdrop = Backdrop.BLUR,
+        val backdrop: Backdrop = Backdrop.SKETCH,
         val face: Face = Face.LORA,
         val pace: Pace = Pace.NORMAL,
         val shape: Shape = Shape.STORY,
@@ -82,6 +82,8 @@ object QuoteVideo {
         val title: Boolean = true,
         val zoom: Boolean = true,
         val mark: Boolean = true,
+        /** What drifts in the air; null takes it from the book's genres. */
+        val air: Ambience.Theme? = null,
     )
 
     // ---- the last choices, kept for next time ----
@@ -94,22 +96,29 @@ object QuoteVideo {
         Spec(
             motion = runCatching { Motion.valueOf(p.getString("motion", d.motion.name)!!) }.getOrDefault(d.motion),
             layout = runCatching { Layout.valueOf(p.getString("layout", d.layout.name)!!) }.getOrDefault(d.layout),
-            backdrop = runCatching { Backdrop.valueOf(p.getString("backdrop", d.backdrop.name)!!) }.getOrDefault(d.backdrop),
+            // The sketchbook arrived in 4.79: shown once even if another backdrop was kept.
+            backdrop = if (!p.getBoolean("sketchSeen", false)) Backdrop.SKETCH else runCatching { Backdrop.valueOf(p.getString("backdrop", d.backdrop.name)!!) }.getOrDefault(d.backdrop),
             face = runCatching { Face.valueOf(p.getString("face", d.face.name)!!) }.getOrDefault(d.face),
             pace = runCatching { Pace.valueOf(p.getString("pace", d.pace.name)!!) }.getOrDefault(d.pace),
             shape = runCatching { Shape.valueOf(p.getString("shape", d.shape.name)!!) }.getOrDefault(d.shape),
             cover = p.getBoolean("cover", true), note = p.getBoolean("note", true), title = p.getBoolean("title", true),
             zoom = p.getBoolean("zoom", true), mark = p.getBoolean("mark", true),
+            air = p.getString("air", null)?.let { a -> Ambience.Theme.entries.firstOrNull { it.name == a } },
         )
     }.getOrDefault(Spec())
 
     fun save(context: Context, s: Spec) {
         prefs(context).edit().putString("motion", s.motion.name).putString("layout", s.layout.name).putString("backdrop", s.backdrop.name)
             .putString("face", s.face.name).putString("pace", s.pace.name).putString("shape", s.shape.name)
-            .putBoolean("cover", s.cover).putBoolean("note", s.note).putBoolean("title", s.title).putBoolean("zoom", s.zoom).putBoolean("mark", s.mark).apply()
+            .putBoolean("cover", s.cover).putBoolean("note", s.note).putBoolean("title", s.title).putBoolean("zoom", s.zoom).putBoolean("mark", s.mark).putString("air", s.air?.name ?: "AUTO").putBoolean("worldSeen", true).putBoolean("sketchSeen", true).apply()
     }
 
-    class Input(val text: String, val note: String?, val title: String, val author: String?, val where: String?, val cover: Bitmap?)
+    class Input(val text: String, val note: String?, val title: String, val author: String?, val where: String?, val cover: Bitmap?,
+        /** The book's genres and kinds, for the theme of what drifts behind the words. */
+        val genres: List<String> = emptyList(),
+        /** The app's spot inks and whether its paper is dark, for the sketchbook. */
+        val inks: List<Int> = Sketch.DARK_INKS,
+        val dark: Boolean = true)
 
     /** Anything that can be drawn frame by frame as a video: its size, its length, and the frame at any moment. */
     interface Frames {
@@ -125,18 +134,23 @@ object QuoteVideo {
         override val w = W
         override val h = s.shape.h
         private val f = Ink.faces(context)
-        private val tint = x.cover?.let { Ink.coverColor(it) } ?: Ink.SIGNAL
+        /** The cover's colours, which everything behind the words is made of. */
+        val pal: Ambience.Palette = x.cover?.let { Ambience.palette(it) } ?: Ambience.palette(Ink.SIGNAL)
+        /** What drifts in the air: your choice, or the book's (by its genres). */
+        val theme: Ambience.Theme = s.air ?: Ambience.themeFor(x.genres)
+        private val worldSeed = (x.title.lowercase().hashCode().toLong() shl 16) xor (x.author ?: "").hashCode().toLong()
+        private val tint = pal.main
         private val face: Typeface = runCatching { ResourcesCompat.getFont(context, s.face.res) }.getOrNull() ?: f.lora
         private val backdrop = if (x.cover == null && (s.backdrop == Backdrop.BLUR || s.backdrop == Backdrop.COVER)) Backdrop.COLOUR else s.backdrop
-        private val onPaper = s.layout == Layout.CARD || backdrop == Backdrop.PAPER
+        private val onPaper = s.layout == Layout.CARD || backdrop == Backdrop.PAPER || (backdrop == Backdrop.SKETCH && !x.dark)
         private val ink = if (onPaper) 0xFF221F1C.toInt() else Ink.TEXT
         private val noteInk = if (onPaper) Ink.shade(tint, 0.55f) else Ink.lighten(tint, 0.55f)
-        private val markInk = if (onPaper) Ink.alpha(tint, 110) else Ink.alpha(Ink.lighten(tint, 0.2f), 140)
+        private val markInk = if (onPaper) Ink.alpha(pal.accent, 110) else Ink.alpha(Ink.lighten(pal.accent, 0.2f), 140)
         private val showCover = s.cover && x.cover != null && s.layout != Layout.SUBTITLE || (s.cover && x.cover == null && s.layout == Layout.CARD)
         private val words = if (s.face == Face.HAND) x.text.trim() else io.github.prithirajn.readync.trackers.quoted(x.text.trim())
         private val note = x.note?.takeIf { s.note && it.isNotBlank() }?.trim()
 
-        private val back: Bitmap = background()
+        private val back: Bitmap by lazy { background() }
         private val coverH = if (h >= 1900) 520f else if (h >= 1300) 380f else 300f
         private val coverTop = if (h >= 1900) 230f else 100f
         private val pad = 60
@@ -182,20 +196,54 @@ object QuoteVideo {
             out
         }
 
-        // The timeline, in seconds.
-        private val tIn = 0.9f
+        // The timeline, in seconds (see MotionRules for why things move as they do).
+        private val M = MotionRules
+        /** The page (or, without one, the cover) has landed: the passage may start (rule 5). */
+        private val tIn = 0.95f
+        private val wordCount = wordSpans.size.coerceAtLeast(1)
         private val reveal: Float = (when (s.motion) {
-            Motion.TYPE -> words.length / 30f
-            Motion.WORDS -> wordSpans.size * 0.2f
-            Motion.LINES -> ql.lineCount * 0.55f
-            Motion.HIGHLIGHT -> ql.lineCount * 0.65f
-            Motion.KINETIC -> chunks.size * 0.6f + 0.6f
-            Motion.FADE -> 2.4f
+            Motion.TYPE -> words.length / 28f
+            Motion.WORDS -> wordCount * 0.16f + M.MEDIUM
+            Motion.LINES -> ql.lineCount * 0.42f + M.LONG
+            Motion.HIGHLIGHT -> ql.lineCount * 0.6f
+            Motion.KINETIC -> chunks.size * 0.62f + M.LONG
+            Motion.FADE -> 2.2f
         } / s.pace.k).coerceIn(1.4f, 11f)
-        private val tTyped = tIn + 0.3f + reveal
-        private val tNote = tTyped + (if (nl != null) 1.3f else 0f)
-        private val tTitle = tNote + 0.6f
-        override val duration: Float = tTitle + 2.2f
+        private val r0 = tIn + 0.15f
+        private val tTyped = r0 + reveal
+        private val tNote = tTyped + (if (nl != null) 1.2f else 0f)
+        private val tTitle = tNote + 0.15f
+        /** Everything is there: held long enough to read it (rule 7). */
+        private val tHold = tTitle + M.LONG + M.hold(wordCount) / s.pace.k.coerceAtLeast(0.7f)
+        /** Everything leaves in reverse order (rule 8): mark and title, the words, the page, the book. */
+        private val outFor = M.exit(M.LONG)
+        private val tOut = tHold
+        override val duration: Float = tOut + 0.36f + outFor + 0.3f
+        /** The frame for a still (a photo, or a motion photo's cover picture): all there, just settled. */
+        val keyTime: Float get() = (tTitle + M.LONG + 0.4f).coerceAtMost(tOut - 0.05f)
+
+        /** How far the exit of a layer leaving [delay] seconds into the outro has got, 0–1, accelerating. */
+        private fun out(t: Float, delay: Float): Float = M.accel(M.phase(t, tOut + delay, outFor))
+
+        /**
+         * The book's world (sky, land, fog and light for the world backdrop) and what floats in it
+         * (3D things and the air), on every backdrop; solid things kept from behind words on the scene.
+         */
+        private val scrim = Paint().apply {
+            shader = LinearGradient(0f, textBox.top - 260f, 0f, h.toFloat(), intArrayOf(0x00000000, 0x8C000000.toInt(), 0xB3000000.toInt()), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
+        }
+        private val world by lazy {
+            World(theme, pal, w, h, worldSeed, full = backdrop == Backdrop.WORLD, onLight = backdrop == Backdrop.PAPER,
+                avoid = if (s.layout == Layout.CARD) null else RectF(textBox).apply { inset(-60f, -60f) })
+        }
+        /** The sketchbook: doodles kept off the words, the book and the mark, and only over the page's edges. */
+        private val sketch by lazy {
+            val keep = ArrayList<RectF>()
+            keep += RectF(textBox).apply { inset(-30f, -30f) }
+            bookSprite?.let { b -> val bw = b.width - pad * 2f; val bh = b.height - pad * 2f; keep += RectF(w / 2f - bw / 2 - 40f, coverCenterY - bh / 2 - 40f, w / 2f + bw / 2 + 40f, coverCenterY + bh / 2 + 40f) }
+            keep += RectF(w / 2f - 220f, h - 150f, w / 2f + 220f, h.toFloat())
+            Sketch(theme, x.inks, pal.accent, x.dark, w, h, worldSeed, keep, card)
+        }
 
         private fun background(): Bitmap {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -205,17 +253,30 @@ object QuoteVideo {
                 shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(top, mid, bottom), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
             })
             when (backdrop) {
+                Backdrop.SKETCH -> sketch.paintPaper(cv)
+                Backdrop.WORLD -> world.paintSky(cv)
                 Backdrop.BLUR -> { val soft = Ink.softBlur(x.cover!!); Ink.drawCover(cv, soft, full); soft.recycle(); shade(0x73000000, 0x99000000.toInt(), 0xD9000000.toInt()) }
                 Backdrop.COVER -> { Ink.drawCover(cv, x.cover!!, full); shade(0x40000000, 0x80000000.toInt(), 0xF0000000.toInt()) }
                 Backdrop.COLOUR -> {
-                    cv.drawRect(full, Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Ink.shade(tint, 0.55f), Ink.shade(tint, 0.18f), Shader.TileMode.CLAMP) })
+                    // The cover's main colour to its dark, with a glow of its accent coming up from below.
+                    cv.drawRect(full, Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Ink.shade(pal.main, 0.55f), Ambience.mix(pal.dark, Ink.shade(pal.main, 0.18f), 0.5f), Shader.TileMode.CLAMP) })
                     cv.drawCircle(w * 0.2f, h * 0.15f, w * 1.0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        shader = RadialGradient(w * 0.2f, h * 0.15f, w * 1.0f, Ink.alpha(Ink.lighten(tint, 0.25f), 150), Ink.alpha(tint, 0), Shader.TileMode.CLAMP)
+                        shader = RadialGradient(w * 0.2f, h * 0.15f, w * 1.0f, Ink.alpha(Ink.lighten(pal.main, 0.25f), 150), Ink.alpha(pal.main, 0), Shader.TileMode.CLAMP)
+                    })
+                    cv.drawCircle(w * 0.85f, h * 0.95f, w * 0.8f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(w * 0.85f, h * 0.95f, w * 0.8f, Ink.alpha(pal.accent, 90), Ink.alpha(pal.accent, 0), Shader.TileMode.CLAMP)
                     })
                 }
-                Backdrop.NIGHT -> Ink.wallpaper(cv, w, h, tint, 0.15f)
+                Backdrop.NIGHT -> {
+                    // Dark, lit by the cover's two colours.
+                    Ink.wallpaper(cv, w, h, pal.main, 0.15f)
+                    cv.drawCircle(w * 0.9f, h * 0.4f, w * 0.85f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(w * 0.9f, h * 0.4f, w * 0.85f, Ink.alpha(pal.accent, 100), Ink.alpha(pal.accent, 0), Shader.TileMode.CLAMP)
+                    })
+                }
                 Backdrop.PAPER -> {
-                    cv.drawColor(0xFFEDE6D8.toInt())
+                    // Paper with a wash of the cover's light colour, so it's this book's paper.
+                    cv.drawColor(Ambience.mix(0xFFEDE6D8.toInt(), pal.light, 0.22f))
                     // A faint grain, so it reads as paper rather than a flat colour.
                     val rnd = java.util.Random(7); val dot = Paint()
                     repeat(9000) { dot.color = if (rnd.nextBoolean()) 0x10000000 else 0x14FFFFFF; val px = rnd.nextFloat() * w; val py = rnd.nextFloat() * h; cv.drawRect(px, py, px + 2f, py + 2f, dot) }
@@ -225,144 +286,224 @@ object QuoteVideo {
             return bmp
         }
 
-        private fun ease(t: Float) = 1f - (1f - t.coerceIn(0f, 1f)).pow(3)
-        private fun settle(t: Float): Float { val v = t.coerceIn(0f, 1f); val c1 = 1.5f; val c3 = c1 + 1; return 1 + c3 * (v - 1).pow(3) + c1 * (v - 1).pow(2) }
         private fun inked(alpha: Float) = TextPaint(qp).apply { this.alpha = (255 * alpha.coerceIn(0f, 1f)).toInt() }
+        private fun lineText(line: Int) = ql.text.subSequence(ql.getLineStart(line), ql.getLineEnd(line)).toString().trimEnd('\n')
+
+        /** The book's place at [t]: dropped in on a spring, swaying with the camera, lifted away at the end. */
+        private fun bookAt(t: Float, b: Bitmap, sway: Float): Triple<Float, Float, Float> {
+            val k = M.spring(M.phase(t, 0.12f, M.LONG + 0.25f), bounce = 0.3f)
+            val o = out(t, 0.36f)
+            val y = coverCenterY - (1 - k) * (coverCenterY + b.height) - o * (coverCenterY + b.height * 0.8f) + sway * 14f * M.DEPTH_BOOK
+            val rot = (1 - k) * -16f - 2f + sway * 1.2f - o * 8f
+            return Triple(w / 2f + sway * 10f * M.DEPTH_BOOK, y, rot)
+        }
 
         /** The frame at [t] seconds, drawn in the video's own size (scale the canvas for a smaller preview). */
         override fun draw(cv: Canvas, t: Float) {
             cv.drawColor(0xFF000000.toInt())
-            // The background fades up, and drifts in slowly when zoom is on.
-            val z = if (s.zoom) 1f + 0.08f * (t / duration).coerceIn(0f, 1f) else 1f
-            cv.save(); cv.scale(z, z, w / 2f, h / 2f)
-            cv.drawBitmap(back, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (255 * ease(t / 0.6f)).toInt() })
+            val sway = M.drift(t, duration)
+            // The camera: a slow push in and back, and a gentle sway, less for far things (rule 6).
+            val z = if (s.zoom) 1f + 0.07f * M.swell(t, duration) else 1f
+            cv.save(); cv.scale(z, z, w / 2f, h / 2f); cv.translate(sway * 18f * M.DEPTH_BACK, M.drift(t, duration, phase = 1.3f) * 12f * M.DEPTH_BACK)
+            cv.drawBitmap(back, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
             cv.restore()
-            // The cover drops in and settles.
+            // Ambient light, drifting.
+            if (backdrop == Backdrop.SKETCH) sketch.draw(cv, t, duration, inEnd = tIn + 1.1f, outStart = tOut + 0.3f, outFor = outFor)
+            else world.draw(cv, t, duration, sway, M.drift(t, duration, phase = 1.3f), if (s.zoom) M.swell(t, duration) else 0f,
+                alpha = if (backdrop == Backdrop.WORLD) 1f else 0.85f)
+            // Words straight on the world get a soft shade behind them, so they read on a bright sky.
+            if (backdrop == Backdrop.WORLD && s.layout != Layout.CARD) cv.drawRect(0f, textBox.top - 260f, w.toFloat(), h.toFloat(), scrim)
+            // The book drops in and settles (with a trace of motion blur while it falls fast), and is lifted away at the end.
             bookSprite?.let { b ->
-                val k = settle(t / tIn)
-                cv.save(); cv.translate(w / 2f, coverCenterY - (1 - k) * (coverCenterY + b.height)); cv.rotate((1 - k) * -14f - 2f)
-                cv.drawBitmap(b, -b.width / 2f, -b.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+                val fall = M.phase(t, 0.12f, M.LONG + 0.25f)
+                if (fall > 0f && fall < 0.35f) for ((i, back) in listOf(2f / FPS, 1f / FPS).withIndex()) {
+                    val (gx, gy, gr) = bookAt(t - back, b, sway)
+                    cv.save(); cv.translate(gx, gy); cv.rotate(gr)
+                    cv.drawBitmap(b, -b.width / 2f, -b.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = if (i == 0) 40 else 80 })
+                    cv.restore()
+                }
+                val (bx, by, br) = bookAt(t, b, sway)
+                val o = out(t, 0.36f)
+                cv.save(); cv.translate(bx, by); cv.rotate(br)
+                cv.drawBitmap(b, -b.width / 2f, -b.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (255 * (1f - o)).toInt() })
                 cv.restore()
             }
-            // The page rises into place.
-            val pk = ease((t - 0.4f) / 0.6f)
+            // The page rises and settles, a breath after the book (rules 1 and 3); it goes before the book.
+            val pk = M.spring(M.phase(t, 0.38f, M.LONG), bounce = 0.12f)
+            val po = out(t, 0.24f)
             cv.save()
             if (card != null && cardSprite != null) {
-                if (pk <= 0f) { cv.restore(); return }
-                cv.translate(0f, (1 - pk) * 120f)
-                cv.drawBitmap(cardSprite, card.left - pad, card.top - pad, Paint().apply { alpha = (255 * pk).toInt() })
-            }
+                if (pk <= 0f || po >= 1f) { cv.restore(); drawMark(cv, t); return }
+                val lift = (1 - pk) * 140f - po * 90f + sway * 6f
+                val sc = 0.965f + 0.035f * pk
+                cv.translate(0f, lift); cv.scale(sc, sc, w / 2f, card.centerY())
+                cv.drawBitmap(cardSprite, card.left - pad, card.top - pad, Paint().apply { alpha = (255 * M.decel(pk.coerceAtMost(1f)) * (1f - po)).toInt() })
+                if (backdrop == Backdrop.SKETCH) sketch.drawTape(cv, card, M.decel(pk.coerceAtMost(1f)) * (1f - po))
+            } else cv.translate(sway * 8f * M.DEPTH_WORDS, 0f)
+            // The words leave together, rising and quickening, before the page (rule 2).
+            val wo = out(t, 0.12f)
+            if (wo > 0f) { cv.translate(0f, -46f * wo) }
+            val wa = 1f - wo
             val left = textBox.left
             val top = textBox.top
-            val r0 = tIn + 0.3f
-            val p = ((t - r0) / reveal).coerceIn(0f, 1f)
+            val p = M.phase(t, r0, reveal)
             when (s.motion) {
                 Motion.TYPE -> {
-                    val shown = (p * ql.text.length).toInt()
+                    val exact = p * ql.text.length
+                    val shown = exact.toInt()
                     for (line in 0 until ql.lineCount) {
                         val st = ql.getLineStart(line); val en = ql.getLineEnd(line)
                         if (st >= shown) break
-                        cv.drawText(ql.text.subSequence(st, min(en, shown)).toString().trimEnd('\n'), left + ql.getLineLeft(line), top + ql.getLineBaseline(line), qp)
+                        val upto = min(en, shown)
+                        val txt = ql.text.subSequence(st, upto).toString().trimEnd('\n')
+                        // The last few letters ink in rather than pop (rule 1).
+                        val settled = (upto - 3).coerceAtLeast(st)
+                        val solid = ql.text.subSequence(st, settled).toString()
+                        cv.drawText(solid, left + ql.getLineLeft(line), top + ql.getLineBaseline(line), inked(wa))
+                        for (ci in settled until upto) {
+                            val ch = ql.text[ci]; if (ch == '\n') continue
+                            val age = ((exact - ci) / 3f).coerceIn(0f, 1f)
+                            cv.drawText(ch.toString(), left + ql.getPrimaryHorizontal(ci), top + ql.getLineBaseline(line) + (1 - M.decel(age)) * 10f, inked(wa * (0.35f + 0.65f * age)))
+                        }
+                        if (txt.isEmpty()) continue
                     }
                     val blink = t < tTyped + 0.2f || ((t * 2).toInt() % 2 == 0)
-                    if (t > tIn && blink && t < tTitle + 0.5f) {
+                    if (t > tIn && blink && t < tOut) {
                         val at = shown.coerceIn(0, ql.text.length)
                         val line = ql.getLineForOffset(at)
                         val cx = left + ql.getPrimaryHorizontal(at)
-                        cv.drawRect(cx + 4f, top + ql.getLineTop(line) + 10f, cx + 9f, top + ql.getLineBottom(line) - 8f, Paint().apply { color = if (onPaper) Ink.alpha(tint, 220) else Ink.lighten(tint, 0.3f) })
+                        cv.drawRoundRect(cx + 4f, top + ql.getLineTop(line) + 10f, cx + 10f, top + ql.getLineBottom(line) - 8f, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (onPaper) Ink.alpha(tint, 220) else Ink.lighten(tint, 0.3f) })
                     }
                 }
                 Motion.WORDS -> {
-                    val step = reveal / wordSpans.size.coerceAtLeast(1)
+                    // Each word springs up into place, a cascade that quickens (rule 4).
                     wordSpans.forEachIndexed { i, rg ->
-                        val k = ease((t - r0 - i * step) / 0.35f)
-                        if (k <= 0f) return@forEachIndexed
+                        val st = r0 + M.cascade(i, wordSpans.size, reveal, M.MEDIUM)
+                        val ph = M.phase(t, st, M.MEDIUM + 0.15f)
+                        if (ph <= 0f) return@forEachIndexed
+                        val k = M.spring(ph, bounce = 0.2f)
                         val line = ql.getLineForOffset(rg.first)
-                        cv.drawText(ql.text.subSequence(rg.first, rg.last + 1).toString(), left + ql.getPrimaryHorizontal(rg.first), top + ql.getLineBaseline(line) + (1 - k) * 22f, inked(k))
+                        val word = ql.text.subSequence(rg.first, rg.last + 1).toString()
+                        val wx = left + ql.getPrimaryHorizontal(rg.first)
+                        val wy = top + ql.getLineBaseline(line)
+                        val sc = 0.9f + 0.1f * k
+                        cv.save(); cv.scale(sc, sc, wx + qp.measureText(word) / 2f, wy)
+                        cv.drawText(word, wx, wy + (1 - k) * 30f, inked(wa * M.decel((ph * 2f).coerceAtMost(1f))))
+                        cv.restore()
                     }
                 }
                 Motion.LINES -> {
-                    val step = reveal / ql.lineCount.coerceAtLeast(1)
+                    // Each line rises out of its own slot (a mask reveal), one after another.
                     for (line in 0 until ql.lineCount) {
-                        val k = ease((t - r0 - line * step) / 0.5f)
+                        val st = r0 + M.cascade(line, ql.lineCount, reveal, M.LONG)
+                        val k = M.decel(M.phase(t, st, M.LONG))
                         if (k <= 0f) continue
-                        cv.drawText(ql.text.subSequence(ql.getLineStart(line), ql.getLineEnd(line)).toString().trimEnd('\n'), left + ql.getLineLeft(line), top + ql.getLineBaseline(line) + (1 - k) * 36f, inked(k))
+                        val lt = top + ql.getLineTop(line); val lb = top + ql.getLineBottom(line)
+                        cv.save(); cv.clipRect(left - 40f, lt - 6f, textBox.right + 40f, lb + 14f)
+                        cv.drawText(lineText(line), left + ql.getLineLeft(line), top + ql.getLineBaseline(line) + (1 - k) * (lb - lt), inked(wa * (0.2f + 0.8f * k)))
+                        cv.restore()
                     }
                 }
                 Motion.HIGHLIGHT -> {
                     val step = reveal / ql.lineCount.coerceAtLeast(1)
-                    val textIn = ease((t - 0.5f) / 0.5f)
+                    val textIn = M.decel(M.phase(t, tIn - 0.4f, M.LONG))
                     for (line in 0 until ql.lineCount) {
-                        val lp = ((t - r0 - line * step) / step).coerceIn(0f, 1f)
+                        // The marker sweeps each line at reading pace, landing with a slight overshoot.
+                        val lp = M.spring(M.phase(t, r0 + line * step, step * 1.15f), bounce = 0.15f)
                         val l0 = left + ql.getLineLeft(line); val l1 = left + ql.getLineRight(line)
                         val lt = top + ql.getLineTop(line) + 8f; val lb = top + ql.getLineBottom(line) - 4f
-                        if (lp > 0f) cv.drawRoundRect(RectF(l0 - 8f, lt, l0 + (l1 - l0 + 16f) * lp - 8f, lb), 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = markInk })
-                        val txt = ql.text.subSequence(ql.getLineStart(line), ql.getLineEnd(line)).toString().trimEnd('\n')
-                        cv.drawText(txt, l0, top + ql.getLineBaseline(line), inked(0.42f * textIn))
+                        val right = l0 - 8f + (l1 - l0 + 16f) * lp
+                        if (lp > 0f) cv.drawRoundRect(RectF(l0 - 8f, lt, right, lb), 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ink.alpha(markInk, ((markInk ushr 24) * wa).toInt()) })
+                        val txt = lineText(line)
+                        cv.drawText(txt, l0, top + ql.getLineBaseline(line) + (1 - textIn) * 18f, inked(wa * 0.4f * textIn))
                         if (lp > 0f) {
-                            cv.save(); cv.clipRect(l0 - 8f, lt - 20f, l0 + (l1 - l0 + 16f) * lp, lb + 20f)
-                            cv.drawText(txt, l0, top + ql.getLineBaseline(line), inked(textIn))
+                            cv.save(); cv.clipRect(l0 - 8f, lt - 20f, right, lb + 20f)
+                            cv.drawText(txt, l0, top + ql.getLineBaseline(line) + (1 - textIn) * 18f, inked(wa * textIn))
                             cv.restore()
                         }
                     }
                 }
                 Motion.KINETIC -> {
-                    val words2 = reveal - 0.6f
+                    val words2 = reveal - M.LONG
                     val tt = t - r0
-                    if (tt < words2) {
-                        if (tt >= 0f) {
-                            val per = words2 / chunks.size.coerceAtLeast(1)
-                            val i = (tt / per).toInt().coerceIn(0, chunks.lastIndex)
-                            val k = ((tt - i * per) / (per * 0.35f)).coerceIn(0f, 1f)
-                            val big = TextPaint(qp).apply { textSize = 150f * s.face.scale; alpha = (255 * k).toInt() }
-                            val wdt = big.measureText(chunks[i])
-                            if (wdt > textBox.width()) big.textSize *= textBox.width() / wdt
-                            val sc = 0.86f + 0.14f * ease(k)
-                            cv.save(); cv.scale(sc, sc, w / 2f, textBox.centerY())
-                            big.textAlign = Paint.Align.CENTER
-                            cv.drawText(chunks[i], w / 2f, textBox.centerY() + big.textSize * 0.35f, big)
+                    if (tt in 0f..words2) {
+                        val per = words2 / chunks.size.coerceAtLeast(1)
+                        val i = (tt / per).toInt().coerceIn(0, chunks.lastIndex)
+                        val local = (tt - i * per) / per
+                        // In on a spring from a little too big; out quickly upwards, overlapping the next (rules 2 and 3).
+                        val kin = M.spring((local / 0.55f).coerceAtMost(1f), bounce = 0.3f)
+                        val kout = if (i < chunks.lastIndex) M.accel(((local - 0.78f) / 0.22f).coerceIn(0f, 1f)) else 0f
+                        val chunk = chunks[i]
+                        val loud = chunk.split(' ').any { it.count(Char::isLetter) >= 7 }
+                        val big = TextPaint(qp).apply {
+                            textSize = (if (loud) 168f else 146f) * s.face.scale
+                            if (loud) color = if (onPaper) Ink.shade(tint, 0.7f) else Ink.lighten(tint, 0.45f)
+                            alpha = (255 * M.decel((local / 0.3f).coerceAtMost(1f)) * (1f - kout)).toInt()
+                            textAlign = Paint.Align.CENTER
+                        }
+                        val wdt = big.measureText(chunk)
+                        if (wdt > textBox.width()) big.textSize *= textBox.width() / wdt
+                        val sc = 1.16f - 0.16f * kin
+                        cv.save(); cv.translate(0f, -40f * kout); cv.scale(sc, sc, w / 2f, textBox.centerY())
+                        cv.drawText(chunk, w / 2f, textBox.centerY() + big.textSize * 0.35f, big)
+                        cv.restore()
+                    } else if (tt > words2) {
+                        // Then the whole passage, line by line out of its slots.
+                        for (line in 0 until ql.lineCount) {
+                            val k = M.decel(M.phase(t, r0 + words2 + line * 0.06f, M.LONG))
+                            if (k <= 0f) continue
+                            val lt = top + ql.getLineTop(line); val lb = top + ql.getLineBottom(line)
+                            cv.save(); cv.clipRect(left - 40f, lt - 6f, textBox.right + 40f, lb + 14f)
+                            cv.drawText(lineText(line), left + ql.getLineLeft(line), top + ql.getLineBaseline(line) + (1 - k) * (lb - lt), inked(wa * k))
                             cv.restore()
                         }
-                    } else {
-                        val k = ease((tt - words2) / 0.6f)
-                        cv.save(); cv.translate(0f, (1 - k) * 30f)
-                        for (line in 0 until ql.lineCount) cv.drawText(ql.text.subSequence(ql.getLineStart(line), ql.getLineEnd(line)).toString().trimEnd('\n'), left + ql.getLineLeft(line), top + ql.getLineBaseline(line), inked(k))
-                        cv.restore()
                     }
                 }
                 Motion.FADE -> {
-                    val k = ease(p)
-                    cv.save(); cv.translate(0f, (1 - k) * 50f)
-                    for (line in 0 until ql.lineCount) cv.drawText(ql.text.subSequence(ql.getLineStart(line), ql.getLineEnd(line)).toString().trimEnd('\n'), left + ql.getLineLeft(line), top + ql.getLineBaseline(line), inked(k))
-                    cv.restore()
+                    // Line by line, slowly, drifting up into place.
+                    for (line in 0 until ql.lineCount) {
+                        val k = M.decel(M.phase(t, r0 + M.cascade(line, ql.lineCount, reveal * 0.6f, M.XLONG), M.XLONG + 0.4f))
+                        if (k <= 0f) continue
+                        cv.drawText(lineText(line), left + ql.getLineLeft(line), top + ql.getLineBaseline(line) + (1 - k) * 44f, inked(wa * k))
+                    }
                 }
             }
             // Your note, written in from left to right under the passage.
             if (nl != null && t > tTyped) {
-                val nk = ((t - tTyped) / (tNote - tTyped)).coerceIn(0f, 1f)
+                val nk = M.standard(M.phase(t, tTyped, tNote - tTyped))
                 val ny = top + ql.height + 40f
-                cv.save(); cv.clipRect(left, ny, left + textBox.width() * ease(nk) + 20f, ny + nl.height + 10f)
+                val saved = cv.saveLayerAlpha(left - 10f, ny - 10f, textBox.right + 20f, ny + nl.height + 20f, (255 * wa).toInt())
+                cv.clipRect(left, ny, left + textBox.width() * nk + 20f, ny + nl.height + 10f)
                 Ink.text(cv, nl, left, ny)
-                cv.restore()
+                cv.restoreToCount(saved)
             }
-            // The book's title and where the passage is, fading up.
+            // The book's title and where the passage is: the rule draws out, then the words rise in; first to leave.
             if (s.title) {
-                val tk = ease((t - tTitle + 0.6f) / 0.6f)
-                if (tk > 0f) {
-                    val by = when (s.layout) { Layout.CARD -> card!!.bottom - 70f; else -> textBox.bottom + 90f }
+                val tk = M.decel(M.phase(t, tTitle, M.LONG))
+                val to = out(t, 0f)
+                val tka = tk * (1f - to)
+                if (tka > 0f) {
+                    val by = when (s.layout) { Layout.CARD -> card!!.bottom - 70f; else -> textBox.bottom + 90f } - to * 20f + (1 - tk) * 16f
                     val dim = if (onPaper) 0xFF8A8176.toInt() else Ink.DIM
-                    cv.drawRect(left, by - 70f, left + 60f, by - 65f, Paint().apply { color = Ink.alpha(if (onPaper) tint else Ink.lighten(tint, 0.3f), (255 * tk).toInt()) })
-                    Ink.line(cv, QuoteCard.shortTitle(x.title) + (x.author?.let { " · $it" } ?: ""), left, by - 18f, f.interBold, 32f, Ink.alpha(ink, (255 * tk).toInt()), textBox.width())
-                    x.where?.let { Ink.line(cv, it.uppercase(), left, by + 24f, f.mono, 22f, Ink.alpha(dim, (255 * tk).toInt()), textBox.width(), spacing = 0.12f) }
+                    val rule = 60f * M.decel(M.phase(t, tTitle - 0.1f, M.MEDIUM))
+                    cv.drawRect(left, by - 70f, left + rule, by - 65f, Paint().apply { color = Ink.alpha(if (onPaper) tint else Ink.lighten(tint, 0.3f), (255 * tka).toInt()) })
+                    Ink.line(cv, QuoteCard.shortTitle(x.title) + (x.author?.let { " · $it" } ?: ""), left, by - 18f, f.interBold, 32f, Ink.alpha(ink, (255 * tka).toInt()), textBox.width())
+                    x.where?.let { Ink.line(cv, it.uppercase(), left, by + 24f, f.mono, 22f, Ink.alpha(dim, (255 * tka).toInt()), textBox.width(), spacing = 0.12f) }
                 }
             }
             cv.restore()
-            if (s.mark && t > tTitle) {
-                val a = ease((t - tTitle) / 0.6f)
-                val saved = cv.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (255 * a).toInt())
-                Ink.mark(cv, f, w / 2f, h - 60f)
-                cv.restoreToCount(saved)
-            }
+            drawMark(cv, t)
+        }
+
+        /** The mark: last in, first out. */
+        private fun drawMark(cv: Canvas, t: Float) {
+            if (!s.mark) return
+            val a = M.decel(M.phase(t, tTitle + 0.35f, M.MEDIUM)) * (1f - out(t, 0f))
+            if (a <= 0f) return
+            val saved = cv.saveLayerAlpha(0f, 0f, w.toFloat(), h.toFloat(), (255 * a).toInt())
+            cv.translate(0f, (1 - a) * 12f)
+            Ink.mark(cv, f, w / 2f, h - 60f)
+            cv.restoreToCount(saved)
         }
 
         fun recycle() { back.recycle(); bookSprite?.recycle(); cardSprite?.recycle() }

@@ -159,7 +159,14 @@ object OpenLibraryTracker : Tracker {
             val k = type.toString()
             if (mine.optJSONObject(k)?.optString("day") == day.toString()) continue
             val body = JSONObject().put("event_type", type).put("year", day.year).put("month", day.monthValue).put("day", day.dayOfMonth)
-            mine.optJSONObject(k)?.optLong("id")?.takeIf { it > 0 }?.let { body.put("event_id", it) }
+            // The check-in kept here is changed only when it's this reading's (sent before for this
+            // read, or within 3 days); after "Read again" or for a day far from it, a new one is made,
+            // so an earlier read's day is never moved.
+            val had = mine.optJSONObject(k)
+            val hadDay = had?.optString("day")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            val sameRead = link.datesSent != null ||
+                (hadDay != null && kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(hadDay, day)) <= ReadPick.NEAR_DAYS)
+            had?.optLong("id")?.takeIf { it > 0 && sameRead }?.let { body.put("event_id", it) }
             var r = Http.request("POST", "$BASE/works/OL${work}W/check-ins", headers(session) + ("Content-Type" to "application/json"), body.toString(), followRedirects = false)
             if (r.code == 404 && body.has("event_id")) { // removed on the site since: made afresh
                 body.remove("event_id")

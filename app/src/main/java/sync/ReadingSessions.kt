@@ -22,6 +22,8 @@ object ReadingSessions {
         val longestAt: Long,
         val sinceDays: Int,
         val at: Long,
+        /** Minutes read on each weekday, Monday first (empty from summaries saved before 4.74). */
+        val weekdays: List<Int> = emptyList(),
     ) {
         /** The hour you read most in (0–23), or null with too little to say. */
         val peak: Int? get() = if (count < 5) null else hours.withIndex().maxByOrNull { it.value }?.index
@@ -39,7 +41,9 @@ object ReadingSessions {
         val recent = sessions.filter { it.secs >= 60 && it.start >= now - DAYS * 86_400L && it.start <= now }
         if (recent.isEmpty()) return null
         val hours = IntArray(24)
+        val week = IntArray(7)
         for (s in recent) {
+            week[io.github.prithirajn.readync.source.SessionLog.localDay(s).dayOfWeek.value - 1] += s.secs
             // Spread over the hours it ran through, in the time zone it was read in.
             var t = s.start + s.offsetMin * 60L
             var left = s.secs.toLong()
@@ -62,12 +66,14 @@ object ReadingSessions {
             longestAt = longest.start,
             sinceDays = DAYS,
             at = now,
+            weekdays = week.map { Math.round(it / 60.0).toInt() },
         )
     }
 
     fun toJson(s: Summary): String = JSONObject()
         .put("hours", JSONArray(s.hours)).put("count", s.count).put("typical", s.typicalMin).put("longest", s.longestMin)
         .put("longestDoc", s.longestDoc ?: JSONObject.NULL).put("longestAt", s.longestAt).put("since", s.sinceDays).put("at", s.at)
+        .put("weekdays", JSONArray(s.weekdays))
         .toString()
 
     fun fromJson(raw: String?): Summary? = runCatching {
@@ -78,12 +84,13 @@ object ReadingSessions {
             count = o.optInt("count"), typicalMin = o.optInt("typical"), longestMin = o.optInt("longest"),
             longestDoc = o.optString("longestDoc").takeIf { it.isNotBlank() && it != "null" },
             longestAt = o.optLong("longestAt"), sinceDays = o.optInt("since", DAYS), at = o.optLong("at"),
+            weekdays = o.optJSONArray("weekdays")?.let { w -> (0 until 7).map { w.optInt(it) } } ?: emptyList(),
         )
     }.getOrNull()
 
-    /** Whether it's time to look again (every six hours). */
+    /** Whether it's time to look again (hourly: the Stats tab's today and timeline draw from it). */
     fun due(extras: Map<String, String>, now: Long = System.currentTimeMillis() / 1000): Boolean =
-        now - (extras[AT_KEY]?.toLongOrNull() ?: 0L) >= 6 * 3600
+        now - (extras[AT_KEY]?.toLongOrNull() ?: 0L) >= 3600
 
     fun stamp(now: Long = System.currentTimeMillis() / 1000) = AT_KEY to now.toString()
 }

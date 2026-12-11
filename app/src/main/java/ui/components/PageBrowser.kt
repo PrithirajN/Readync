@@ -16,9 +16,12 @@ import java.util.concurrent.TimeUnit
  * clear, and hands back the page's HTML. Called off the main thread; the WebView lives on it.
  */
 object PageBrowser {
+    /** The WebView profile with no sign-ins, for pages read as a visitor (web-novel chapters for an EPUB). */
+    private const val CLEAN_PROFILE = "readync-visitor"
 
     fun install(app: Context) {
         io.github.prithirajn.readync.source.WebNovels.browser = { url -> fetch(app, url) }
+        io.github.prithirajn.readync.source.WebNovels.cleanBrowser = { url -> fetch(app, url, clean = true) }
         io.github.prithirajn.readync.source.SeekquelWeb.browser = { url -> fetch(app, url) }
         io.github.prithirajn.readync.source.SffSocials.browser = { url -> fetch(app, url) }
         io.github.prithirajn.readync.source.SffArticleReader.browser = { url -> fetch(app, url) }
@@ -41,6 +44,7 @@ object PageBrowser {
         val latch = CountDownLatch(1)
         var out: String? = null
         var view: WebView? = null
+        val gone = java.util.concurrent.atomic.AtomicBoolean(false)
         val host = runCatching { java.net.URL(url).host }.getOrNull() ?: return null
         val domain = "." + host.removePrefix("www.")
         main.post {
@@ -52,6 +56,8 @@ object PageBrowser {
                 if (kv.indexOf('=') <= 0) continue
                 cm.setCookie(url, "$kv; Domain=$domain; Path=/; Secure")
             }
+            // Given up on before the main thread got here (the app was frozen in the background, say): no page at all.
+            if (gone.get()) return@post
             val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
             w.settings.javaScriptEnabled = true
@@ -84,7 +90,9 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs + 2_000, TimeUnit.MILLISECONDS)
-        view?.let { Webs.doneUnseen(it) }
+        // Finished with on the main thread, after anything already waiting there: a page made late is never left running.
+        gone.set(true)
+        main.post { view?.let { Webs.doneUnseen(it) } }
         return out
     }
 
@@ -104,8 +112,11 @@ object PageBrowser {
         val latch = CountDownLatch(1)
         var out: String? = null
         var view: WebView? = null
+        val gone = java.util.concurrent.atomic.AtomicBoolean(false)
         val started = System.currentTimeMillis()
         main.post {
+            // Given up on before the main thread got here (the app was frozen in the background, say): no page at all.
+            if (gone.get()) return@post
             val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
             w.settings.javaScriptEnabled = true
@@ -138,19 +149,33 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs + 2_000, TimeUnit.MILLISECONDS)
-        view?.let { Webs.doneUnseen(it) }
+        // Finished with on the main thread, after anything already waiting there: a page made late is never left running.
+        gone.set(true)
+        main.post { view?.let { Webs.doneUnseen(it) } }
         return out
     }
 
-    fun fetch(context: Context, url: String, timeoutMs: Long = 25_000, ready: Regex? = null): String? {
+    fun fetch(context: Context, url: String, timeoutMs: Long = 25_000, ready: Regex? = null, clean: Boolean = false): String? {
         if (Looper.myLooper() == Looper.getMainLooper()) return null // never block the screen
+        // A browser with none of your sign-ins: only where the phone's WebView can keep one apart.
+        if (clean && !androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return null
         val main = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         var html: String? = null
         var view: WebView? = null
+        val gone = java.util.concurrent.atomic.AtomicBoolean(false)
         main.post {
+            // Given up on before the main thread got here (the app was frozen in the background, say): no page at all.
+            if (gone.get()) return@post
             val w = runCatching { Webs.makeUnseen(context.applicationContext) }.getOrNull() ?: run { latch.countDown(); return@post }
             view = w
+            if (clean) {
+                val ok = runCatching {
+                    androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(CLEAN_PROFILE)
+                    androidx.webkit.WebViewCompat.setProfile(w, CLEAN_PROFILE)
+                }.isSuccess
+                if (!ok) { latch.countDown(); return@post }
+            }
             w.settings.javaScriptEnabled = true
             w.settings.domStorageEnabled = true
             var tries = 0
@@ -177,7 +202,9 @@ object PageBrowser {
             w.loadUrl(url)
         }
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        view?.let { Webs.doneUnseen(it) }
+        // Finished with on the main thread, after anything already waiting there: a page made late is never left running.
+        gone.set(true)
+        main.post { view?.let { Webs.doneUnseen(it) } }
         return html
     }
 }

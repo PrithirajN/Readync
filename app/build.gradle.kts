@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 691
-        versionName = "4.67.2"
+        versionCode = 762
+        versionName = "4.87.4"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -130,6 +130,11 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // A fake WebDAV server in unit tests needs PROPFIND, which the JVM's HTTP client only takes this way (11 Dec).
+    testOptions {
+        unitTests.all { it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED", "--add-opens", "java.base/sun.net.www.protocol.http=ALL-UNNAMED") }
+    }
 }
 
 kotlin {
@@ -154,6 +159,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Web-novel chapters cleaned into XHTML for the EPUBs sent to a CrossPoint reader.
+    implementation("org.jsoup:jsoup:1.18.3")
+    // jsoup marks its types with JSpecify nullness; the annotations are needed to compile against them.
+    compileOnly("org.jspecify:jspecify:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Reads the page number off a photo of a page, on the phone (Latin script model bundled).
     implementation("com.google.mlkit:text-recognition:16.0.1")
@@ -175,6 +184,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     // Plain JVM tests (src/test): SnapshotLimitTest guards the 255-slot limit that kept 4.33.0 from starting.
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for unit tests (Android's is a stub off the phone).
+    testImplementation("org.json:json:20240303")
     // Reading an ISBN live off the camera when it's only printed (no barcode): the camera's
     // frames, read for a barcode and for text as they come.
     implementation("androidx.camera:camera-camera2:1.4.2")

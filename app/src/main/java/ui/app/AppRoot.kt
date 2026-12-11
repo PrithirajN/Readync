@@ -133,7 +133,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         Crossfade(state.account == null && state.extras[NO_CROSSPOINT] != "1", animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
             if (signedOut && !welcomed) {
                 // First run: what Readync does, then sign in, or the sample library first.
-                WelcomeScreen(onStart = { Welcomed.mark(context); welcomed = true }, onSample = { Welcomed.mark(context); welcomed = true; vm.startSample() })
+                WelcomeScreen(onStart = { Welcomed.mark(context); welcomed = true }, onSample = { Welcomed.mark(context); welcomed = true; vm.startSample() },
+                    onBackup = { BackupAsk.open.value = true; Welcomed.mark(context); welcomed = true })
             } else if (signedOut) {
                 SignInScreen(vm)
             } else {
@@ -164,8 +165,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             // Stats opens the recap itself (and clears the action).
                             AppAction.Recap -> scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) }
                             AppAction.StatsTab -> { AppActions.pending.value = null; scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) } }
-                            AppAction.Posts, AppAction.Deals -> {
+                            AppAction.Posts, AppAction.Deals, AppAction.Catalogs -> {
                                 if (pendingAction == AppAction.Posts) { CatalogsGo.mode.value = "Posts"; DiscoverGo.section.value = DiscoverSection.CATALOGS }
+                                else if (pendingAction == AppAction.Catalogs) DiscoverGo.section.value = DiscoverSection.CATALOGS
                                 else DiscoverGo.section.value = DiscoverSection.DEALS
                                 AppActions.pending.value = null
                                 tab = Tab.DISCOVER
@@ -266,6 +268,10 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     }
                     // Every match waiting on you, in one sheet (from Needs you, or a source's page).
                     if (MatchReview.open.value) MatchReviewSheet(vm, state) { MatchReview.open.value = false }
+                    // The share cards, from wherever a card's Share was tapped (Stats, Your year, Libby, Highlights).
+                    CardShare.open.value?.let { ask -> StatCardsSheet(vm, state, ask) { CardShare.open.value = null } }
+                    // Play's little apps, from the Stats tab's strip.
+                    if (PlayOpen.open.value) PlayHub(vm, state, PlayOpen.app.value) { PlayOpen.open.value = false; PlayOpen.app.value = null }
                     // The thumb cuts float over the page, which runs on under them and fades into the
                     // paper there, instead of stopping at a hard edge above them.
                     // Debug builds only: how smoothly frames are drawing, small, at the top.

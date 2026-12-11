@@ -27,6 +27,8 @@ sealed interface AppAction {
     data object Posts : AppAction
     /** Catalogs › Deals (a shop's page shared, a price notification). */
     data object Deals : AppAction
+    /** Discover › Catalogs (your OPDS catalogs), from Sync › Devices. */
+    data object Catalogs : AppAction
     /** The Highlights tab (the Library's "see all", a highlight notification). */
     data object Highlights : AppAction
     /** Real spines from a photo of a shelf; [fromRoom]: closing it goes back to the reading room. */

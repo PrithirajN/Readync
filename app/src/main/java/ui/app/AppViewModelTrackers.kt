@@ -113,9 +113,15 @@ internal fun AppViewModel.exportBackup(uri: android.net.Uri, password: String, d
     viewModelScope.launch {
         val error = try {
             io {
-                val bytes = Backup.export(store.snapshot, password)
-                getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                    ?: throw IllegalStateException("Couldn't write the file")
+                // Everything a scheduled backup has (photos, preferences, book files), sealed the same way (11 Dec).
+                if (password.length < 6) throw IllegalStateException("Use a password of at least 6 characters")
+                val app = getApplication<Application>()
+                store.flush()
+                val (file, _) = io.github.prithirajn.readync.sync.AutoBackup.make(app, store, io.github.prithirajn.readync.sync.Vault.derive(password), true, io.github.prithirajn.readync.BuildConfig.VERSION_NAME)
+                try {
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { o -> file.inputStream().use { it.copyTo(o, 256 * 1024) } }
+                        ?: throw IllegalStateException("Couldn't write the file")
+                } finally { file.parentFile?.deleteRecursively() }
             }
             null
         } catch (e: Exception) {

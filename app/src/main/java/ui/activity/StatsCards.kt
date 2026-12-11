@@ -83,12 +83,23 @@ internal fun StatsSection(title: String, line: String? = null, folded: Boolean =
 
 /** A card's heading inside a section. */
 @Composable
-private fun CardHead(title: String, trailing: String? = null) {
+private fun CardHead(title: String, trailing: String? = null, share: ShareCards.Kind? = null) {
     val c = Cp.colors
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
         trailing?.let { Text(it, style = CpType.mono, color = c.faint) }
+        share?.let { k -> ShareLink(k) }
     }
+}
+
+/** "Share" beside a card's heading: opens its share card (ShareCards) for this year. */
+@Composable
+internal fun ShareLink(kind: ShareCards.Kind, period: Wrapped.Period = Wrapped.Period.THIS_YEAR) {
+    val c = Cp.colors
+    Text(
+        "Share", style = CpType.small, color = c.accentText,
+        modifier = Modifier.padding(start = 10.dp).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Share as a picture") { CardShare.show(kind, period) }.padding(horizontal = 4.dp, vertical = 2.dp),
+    )
 }
 
 @Composable
@@ -247,7 +258,7 @@ internal fun MonthCompareCard(m: StatsMore.MonthCompare) {
 internal fun SpeedCard(sp: StatsMore.Speed?) {
     sp ?: return
     val c = Cp.colors
-    CardHead("Reading speed", "from ${sp.hours} hours timed")
+    CardHead("Reading speed", "from ${sp.hours} hours timed", ShareCards.Kind.SPEED)
     Card {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(sp.overall.toString(), style = CpType.screenNumber.copy(fontSize = 52.sp, lineHeight = 52.sp), color = c.text)
@@ -282,7 +293,7 @@ internal fun SpeedCard(sp: StatsMore.Speed?) {
 internal fun CrowdCard(cr: StatsMore.Crowd?) {
     cr ?: return
     val c = Cp.colors
-    CardHead("You and other readers", "${cr.books} books")
+    CardHead("You and other readers", "${cr.books} books", ShareCards.Kind.CROWD)
     Card {
         val d = cr.diff
         Text(
@@ -314,7 +325,7 @@ internal fun DriftCard(d: StatsMore.Drift?) {
     val c = Cp.colors
     val inks = c.inks.map { it.ink }
     fun ink(g: String) = d.genres.indexOf(g).let { if (it < 0) c.track else inks[it % inks.size] }
-    CardHead("Your taste lately", "books finished, by month")
+    CardHead("Your taste lately", "books finished, by month", ShareCards.Kind.MOODS)
     Card {
         val max = d.months.maxOf { it.second.values.sum() }.coerceAtLeast(1)
         Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
@@ -353,7 +364,7 @@ internal fun DriftCard(d: StatsMore.Drift?) {
 internal fun DnfCard(d: StatsMore.DnfPattern?) {
     d ?: return
     val c = Cp.colors
-    CardHead("Books you set aside", "${d.count}")
+    CardHead("Books you set aside", "${d.count}", ShareCards.Kind.DNF)
     Card {
         Text("You usually stop around ${d.medianPercent}% in.", style = CpType.body, color = c.text)
         Quiet(if (d.medianPercent <= 25) "Early: you know quickly when a book isn't for you." else "Fairly late: worth giving yourself leave to stop sooner.", color = c.faint)
@@ -458,7 +469,7 @@ internal fun GoalPaceCard(g: StatsMore.GoalPace?) {
 internal fun FunScaleCard(f: StatsMore.FunScale?) {
     f ?: return
     val c = Cp.colors
-    CardHead("Your year, in stacks")
+    CardHead("Your year, in stacks", share = ShareCards.Kind.TOWER)
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The stack, drawn: one band of ink per thousand pages (at most a dozen).

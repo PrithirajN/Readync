@@ -190,7 +190,8 @@ internal fun KindleSignInSheet(vm: AppViewModel, onClose: () -> Unit) {
 }
 
 internal fun stateDomainOrDefault(vm: AppViewModel): String =
-    vm.state.value.kindle?.domain ?: io.github.prithirajn.readync.source.KindleClient.DEFAULT_DOMAIN
+    // Your country's Kindle site (read.amazon.co.uk, read.amazon.com…), as chosen under Deals' country.
+    vm.state.value.kindle?.domain ?: io.github.prithirajn.readync.data.Regions.of(vm.state.value).kindleHost
 
 @Composable
 internal fun KindleWebDialog(domain: String, onDone: (String, String) -> Unit, onClose: () -> Unit) {
@@ -300,6 +301,8 @@ internal fun LibbyCard(vm: AppViewModel, state: Snapshot, onLink: () -> Unit, on
                 VSpace(10)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.libbyError != null) PillButton("Link again", onLink)
+                    // This year's loans as a borrower's card, with what borrowing saved you.
+                    if (state.books.values.any { CardStats.isLibby(it) }) PillButton("Library card", { CardShare.show(ShareCards.Kind.LIBRARY) })
                     PillButton("Disconnect", onRemove, danger = true)
                 }
                 VSpace(10)

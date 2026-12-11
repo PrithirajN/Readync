@@ -840,6 +840,26 @@ object SeekquelTracker : Tracker {
         if (!r.ok) throw ServiceException("Seekquel didn't accept ${status.label} (${errorText(r)})")
     }
 
+    /**
+     * POST /sessions: time read on each day ([days]: the day's running total for the book, split
+     * into hours that add up to it). False while Seekquel hasn't matched the book (409) or has no
+     * such document yet (404).
+     */
+    fun sendReadingTime(session: Session, document: String, days: List<io.github.prithirajn.readync.sync.ReadingTime.Day>): Boolean {
+        for (chunk in days.chunked(400)) {
+            val list = JSONArray()
+            for (d in chunk) {
+                val hours = JSONObject()
+                d.hours.forEach { (h, secs) -> hours.put(h.toString(), secs) }
+                list.put(JSONObject().put("date", d.date).put("seconds", d.seconds).put("hours", hours))
+            }
+            val r = send(session, "POST", "/sessions", JSONObject().put("document", document).put("days", list))
+            if (notLinked(r) || r.code == 404) return false
+            if (!r.ok) throw ServiceException("Seekquel didn't take the reading time (${errorText(r)})")
+        }
+        return true
+    }
+
     /** Seekquel keys highlights by our external_id, so sending again replaces the entry. */
     override val updatesHighlights = true
     override val oneEntryPerHighlight = true

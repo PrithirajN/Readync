@@ -194,6 +194,8 @@ internal fun HeatmapCard(state: Snapshot, data: ActivityData) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Reading days", style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+            ShareLink(ShareCards.Kind.STREAK, Wrapped.Period.THIS_MONTH)
+            HSpace(6)
             DeviceLabel("${lit.first} of ${lit.second} days", color = c.quiet)
             HSpace(6)
             // Earlier and later pages of weeks.
@@ -388,7 +390,10 @@ internal fun WhenCard(state: io.github.prithirajn.readync.data.Snapshot, w: io.g
     val c = Cp.colors
     val peak = w.peak
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 26.dp).fillMaxWidth()) {
-        Text("When you read", style = CpType.bodyStrong, color = c.text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("When you read", style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+            if (w.count >= 5) ShareLink(ShareCards.Kind.FINGERPRINT)
+        }
         Text(
             when {
                 peak == null -> "A few sessions so far from your CrossPoint device"
@@ -415,6 +420,24 @@ internal fun WhenCard(state: io.github.prithirajn.readync.data.Snapshot, w: io.g
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth()) {
             for (label in listOf("12a", "6a", "12p", "6p")) Text(label, style = CpType.mono, color = c.quiet, modifier = Modifier.weight(1f))
+        }
+        // Day of the week too (minutes each weekday), where the summary has it.
+        if (w.weekdays.size == 7 && w.weekdays.any { it > 0 }) {
+            Spacer(Modifier.height(14.dp))
+            val wmax = w.weekdays.max().coerceAtLeast(1)
+            val top = w.weekdays.withIndex().maxByOrNull { it.value }!!.index
+            val names = (1..7).map { java.time.DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
+            Text("Most on ${java.time.DayOfWeek.of(top + 1).getDisplayName(TextStyle.FULL, Locale.getDefault())}s", style = CpType.small, color = c.textMid)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "Minutes read by day of the week: " + w.weekdays.withIndex().joinToString(", ") { (i, m) -> "${names[i]} $m minutes" } }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                w.weekdays.forEachIndexed { i, m ->
+                    Box(Modifier.weight(1f).fillMaxHeight((m.toFloat() / wmax).coerceIn(0.05f, 1f)).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(if (m <= 0) c.track else if (i == top) c.accent else c.accent.copy(alpha = 0.45f)))
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (n in names) Text(n, style = CpType.mono, color = c.quiet, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.text.copy(alpha = 0.6f)))
@@ -460,6 +483,9 @@ internal fun YourYearSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Uni
                 NavRow(io.github.prithirajn.readync.R.drawable.lucide_star, "Top books", "Your year's top 10 or 20, ranked, as one picture") { open = "top" }
                 RowDivider()
                 NavRow(io.github.prithirajn.readync.R.drawable.lucide_library_big, "Shelf poster", "The year's books as spines on a shelf, or a wall of covers") { open = "poster" }
+                RowDivider()
+                // Single cards for a month or the year: receipt, tier list, trope bingo, A to Z, your fingerprint…
+                NavRow(io.github.prithirajn.readync.R.drawable.lucide_image, "Share cards", "Single pictures: a receipt, tier list, trope bingo, A to Z, book tower, when you read and more") { CardShare.show(); onClose() }
             }
         }
         VSpace(12)

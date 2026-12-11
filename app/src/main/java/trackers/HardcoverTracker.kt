@@ -1048,35 +1048,83 @@ object HardcoverTracker : Tracker {
         return out
     }
 
+    /**
+     * The days go to the read they belong to (see ReadPick: the open read, the one started that
+     * day, the one finishing on the day sent before, one this reading overlaps, one within 3 days),
+     * so one reading is one read. A read is added only when Hardcover has none, or when every read
+     * there finished before this reading began (a reread Hardcover doesn't have yet). Otherwise
+     * nothing is changed and the book's note says so; an older read is never moved.
+     */
     override fun setDates(session: Session, link: Link, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
-        val (userBookId, read) = latestRead(session, bookId(link))
-        if (read == null) {
-            // No read yet (shelved, or marked finished without one): one is made with the days.
-            val ub = userBookId ?: throw ServiceException("Put the book on a Hardcover shelf first")
-            val edition = runCatching { ctx(session, bookId(link)).edition }.getOrNull()
-            val vars = JSONObject().put("id", ub)
-                .put("startedAt", (started ?: finished)?.toString() ?: today())
-                .put("finishedAt", finished?.toString() ?: JSONObject.NULL)
-            val decl = StringBuilder("${"$"}id: Int!, ${"$"}startedAt: date!, ${"$"}finishedAt: date")
-            val extra = StringBuilder()
-            if (edition != null) {
-                vars.put("editionId", edition.first); decl.append(", ${"$"}editionId: Int"); extra.append(", edition_id: ${"$"}editionId")
-                if (finished != null) { vars.put("pages", edition.second); decl.append(", ${"$"}pages: Int"); extra.append(", progress_pages: ${"$"}pages") }
-            }
-            val data = gql(
-                session,
-                "mutation ($decl) { insert_user_book_read(user_book_id: ${"$"}id, user_book_read: { started_at: ${"$"}startedAt, finished_at: ${"$"}finishedAt$extra }) { error user_book_read { id } } }",
-                vars,
-            )
-            val res = data.obj("insert_user_book_read")
-            res?.str("error")?.let { throw ServiceException("Hardcover: $it") }
-            if (res?.obj("user_book_read")?.long("id") == null) throw io.github.prithirajn.readync.net.BusyException("Hardcover didn't confirm the dates (it throttles with an empty answer); will retry")
-            return
+        val (userBookId, reads) = reads(session, bookId(link))
+        val days = reads.map { r -> r.str("started_at")?.let(::parseDay) to r.str("finished_at")?.let(::parseDay) }
+        if (reads.isEmpty()) return insertRead(session, link, userBookId, started, finished)
+        if (finished == null) {
+            // A start alone: the open read's start, when there is one.
+            val i = days.indexOfFirst { it.second == null }.takeIf { it >= 0 } ?: return
+            if (started == null || days[i].first == started) return
+            return updateRead(session, reads[i], started.toString(), null)
         }
-        val r = read
-        val start = started?.toString() ?: r.str("started_at") ?: finished?.toString() ?: today()
-        val end = finished?.toString() ?: r.str("finished_at")
-        val vars = JSONObject().put("id", r.long("id")).put("startedAt", start).put("finishedAt", end ?: JSONObject.NULL)
+        // What went before for this read (start|finish), when no new read has begun since.
+        val sent = link.datesSent.takeIf { started == null }?.split('|')
+        fun sentDay(i: Int) = sent?.getOrNull(i)?.takeIf { it.isNotBlank() }?.let(::parseDay)
+        when (val i = io.github.prithirajn.readync.trackers.ReadPick.pick(days, started, finished, sentDay(0), sentDay(1))) {
+            io.github.prithirajn.readync.trackers.ReadPick.ALREADY -> return
+            io.github.prithirajn.readync.trackers.ReadPick.NONE -> {
+                val begun = started ?: sentDay(0)
+                if (begun != null && days.all { it.second != null && it.second!!.isBefore(begun.minusDays(io.github.prithirajn.readync.trackers.ReadPick.NEAR_DAYS)) }) {
+                    return insertRead(session, link, userBookId, started, finished)
+                }
+                val (s0, f0) = days.first()
+                throw ServiceException("Hardcover's newest read has other days (${s0 ?: "?"} to ${f0 ?: "?"}), so it wasn't changed and no read was added; set $finished there by hand if it's this read")
+            }
+            else -> {
+                val r = reads[i]
+                updateRead(session, r, (started ?: days[i].first ?: finished).toString(), finished.toString())
+            }
+        }
+    }
+
+    private fun parseDay(s: String): java.time.LocalDate? = runCatching { java.time.LocalDate.parse(s.take(10)) }.getOrNull()
+
+    /** The shelf entry and its reads, newest first. */
+    private fun reads(session: Session, bookId: Long): Pair<Long?, List<JSONObject>> {
+        val data = gql(
+            session,
+            """query (${"$"}bookId: Int!) { me { user_books(where: { book_id: { _eq: ${"$"}bookId } }, limit: 1) {
+                 id user_book_reads(order_by: { id: desc }, limit: 12) { id started_at finished_at progress_pages edition { id pages } }
+               } } }""",
+            JSONObject().put("bookId", bookId),
+        )
+        val ub = me(data)?.arr("user_books")?.optJSONObject(0)
+        return ub?.long("id") to (ub?.arr("user_book_reads")?.objects() ?: emptyList())
+    }
+
+    private fun insertRead(session: Session, link: Link, userBookId: Long?, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
+        val ub = userBookId ?: throw ServiceException("Put the book on a Hardcover shelf first")
+        val edition = runCatching { ctx(session, bookId(link)).edition }.getOrNull()
+        val vars = JSONObject().put("id", ub)
+            .put("startedAt", (started ?: finished)?.toString() ?: today())
+            .put("finishedAt", finished?.toString() ?: JSONObject.NULL)
+        val decl = StringBuilder("${"$"}id: Int!, ${"$"}startedAt: date!, ${"$"}finishedAt: date")
+        val extra = StringBuilder()
+        if (edition != null) {
+            vars.put("editionId", edition.first); decl.append(", ${"$"}editionId: Int"); extra.append(", edition_id: ${"$"}editionId")
+            if (finished != null) { vars.put("pages", edition.second); decl.append(", ${"$"}pages: Int"); extra.append(", progress_pages: ${"$"}pages") }
+        }
+        val data = gql(
+            session,
+            "mutation ($decl) { insert_user_book_read(user_book_id: ${"$"}id, user_book_read: { started_at: ${"$"}startedAt, finished_at: ${"$"}finishedAt$extra }) { error user_book_read { id } } }",
+            vars,
+        )
+        val res = data.obj("insert_user_book_read")
+        res?.str("error")?.let { throw ServiceException("Hardcover: $it") }
+        if (res?.obj("user_book_read")?.long("id") == null) throw io.github.prithirajn.readync.net.BusyException("Hardcover didn't confirm the dates (it throttles with an empty answer); will retry")
+    }
+
+    private fun updateRead(session: Session, r: JSONObject, start: String, end: String?) {
+        val finishedAt = end ?: r.str("finished_at")
+        val vars = JSONObject().put("id", r.long("id")).put("startedAt", start).put("finishedAt", finishedAt ?: JSONObject.NULL)
         val pages = r.int("progress_pages")
         val edition = r.obj("edition")?.long("id")
         // A read write replaces the record: carry its pages and edition along.
@@ -1117,6 +1165,32 @@ object HardcoverTracker : Tracker {
         } ?: emptyList()
     }
 
+    /** Its reading journal's progress entry can be given the day you read (action_at). */
+    override val datesProgress = true
+
+    override fun pushProgressOn(session: Session, link: Link, percent: Int, visibility: Visibility, readAt: Long) {
+        val before = System.currentTimeMillis() / 1000 - 5
+        pushProgress(session, link, percent, visibility)
+        // The journal entry Hardcover just made for it, moved to the time you read. Best effort:
+        // the progress itself is in either way.
+        runCatching {
+            val found = gql(
+                session,
+                """query (${"$"}b: Int!) { me { reading_journals(where: { book_id: { _eq: ${"$"}b }, event: { _eq: "progress_updated" } }, order_by: { id: desc }, limit: 1) { id created_at } } }""",
+                JSONObject().put("b", bookId(link)),
+            )
+            val row = me(found)?.optJSONArray("reading_journals")?.optJSONObject(0) ?: return@runCatching
+            val created = row.str("created_at")?.let { t -> runCatching { java.time.OffsetDateTime.parse(t.replace(" ", "T").let { if (Regex("[+-]\\d\\d(:?\\d\\d)?$|Z$").containsMatchIn(it)) it else it + "Z" }).toEpochSecond() }.getOrNull() }
+            if (created != null && created < before) return@runCatching // not this update's entry
+            val at = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date(readAt * 1000))
+            gql(
+                session,
+                """mutation (${"$"}id: Int!, ${"$"}o: ReadingJournalUpdateType!) { update_reading_journal(id: ${"$"}id, object: ${"$"}o) { id errors } }""",
+                JSONObject().put("id", row.long("id")).put("o", JSONObject().put("action_at", at)),
+            )
+        }
+    }
+
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
         val id = bookId(link)
         var c = ctx(session, id)
@@ -1133,6 +1207,12 @@ object HardcoverTracker : Tracker {
         val pages = Math.ceil(percent.coerceIn(0, 100) * total / 100.0).toInt().coerceIn(0, total)
         // Only the newest open read is written; an older duplicate (Hardcover's own auto-created
         // read) is left as it is: Readync deletes no read.
+        // No open read: Hardcover may still be making its own one for the shelf change (it does, a
+        // moment later): looked for again before one is added, so there aren't two.
+        if (c.openReads.isEmpty()) {
+            Thread.sleep(2500)
+            c = ctx(session, id)
+        }
         writeRead(session, c.openReads.firstOrNull(), c.userBook?.long("id"), edition, pages, finishedAt = null)
     }
 

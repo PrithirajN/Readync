@@ -355,11 +355,13 @@ fun YearSetSheet(state: Snapshot, onClose: () -> Unit) {
             }
         }
         VSpace(12)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Share ${chosen.size}", { if (chosen.isNotEmpty()) shareAll(context, chosen, "My $year in books") }, outlined = false)
-            PillButton("Save as ZIP", { if (chosen.isNotEmpty()) zipSaver.launch("readync-$year-in-books.zip") })
-            PillButton("Threads", { if (chosen.isNotEmpty()) said = runCatching { QuoteCard.postToThreads(context, chosen.first(), "My $year in books") }.getOrNull()?.let { "Opened Threads with the first picture" } ?: "Couldn't open Threads" })
-            PillButton("X", { if (chosen.isNotEmpty()) said = XPost.said(XPost.pictures(context, chosen.take(4), "My $year in books"), "your year") })
+        // As everywhere: one big Share, the rest small and side by side.
+        BigButton(if (chosen.size == 1) "Share 1 picture" else "Share ${chosen.size} pictures", { if (chosen.isNotEmpty()) shareAll(context, chosen, "My $year in books") }, enabled = chosen.isNotEmpty())
+        VSpace(8)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Save ZIP", { if (chosen.isNotEmpty()) zipSaver.launch("readync-$year-in-books.zip") }, Modifier.weight(1f))
+            PillButton("Threads", { if (chosen.isNotEmpty()) said = runCatching { QuoteCard.postToThreads(context, chosen.first(), "My $year in books") }.getOrNull()?.let { "Opened Threads with the first picture" } ?: "Couldn't open Threads" }, Modifier.weight(1f))
+            PillButton("X", { if (chosen.isNotEmpty()) said = XPost.said(XPost.pictures(context, chosen.take(4), "My $year in books"), "your year") }, Modifier.weight(0.7f))
         }
         if (busy) { VSpace(6); Quiet("Drawing the pictures…", color = c.faint) }
         said?.let { VSpace(6); AnimatedQuiet(it, color = c.textMid) }
@@ -454,14 +456,9 @@ fun CoverCardSheet(state: Snapshot, book: Book, onClose: () -> Unit) {
         if (!book.review.isNullOrBlank()) { VSpace(6); ToggleLine("Show my review", review) { review = it } }
         VSpace(12)
         bmp?.let { b ->
-            Image(b.asImageBitmap(), book.displayTitle, Modifier.fillMaxWidth().aspectRatio(b.width.toFloat() / b.height).clip(RoundedCornerShape(14.dp)))
-            VSpace(10)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Share", { runCatching { QuoteCard.share(context, b, book.displayTitle) } }, outlined = false)
-                PillButton("Save image", { said = if (runCatching { QuoteCard.save(context, b) }.getOrDefault(false)) "Saved to your photos" else "Couldn't save it; use Share instead." })
-                PillButton("Threads", { said = runCatching { QuoteCard.postToThreads(context, b, book.displayTitle) }.getOrNull()?.let { "Opened Threads" } ?: "Couldn't open Threads" })
-                PillButton("X", { said = XPost.said(XPost.pictures(context, listOf(b), book.displayTitle), "the card") })
-            }
+            PictureWithCorner(b, book.displayTitle)
+            VSpace(12)
+            CardActions(context, b, book.displayTitle)
             said?.let { VSpace(6); AnimatedQuiet(it, color = c.textMid) }
         } ?: CircularProgressIndicator(Modifier.width(22.dp), color = c.accent, strokeWidth = 2.dp)
     }

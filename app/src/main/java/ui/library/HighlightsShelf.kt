@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
@@ -244,6 +247,9 @@ fun LazyListScope.highlightShelf(
     onOpenBook: (String) -> Unit,
     onOpen: (Highlights.Item) -> Unit,
     onShare: (Highlights.Item) -> Unit,
+    /** Choosing several to share: which are chosen, and tapping or long-pressing one. */
+    picked: Set<String>? = null,
+    onPick: ((Highlights.Item) -> Unit)? = null,
 ) {
     if (books.size > 1) {
         item(key = "clip-filter") { BookPicker(state, books, total, bookFilter, onFilter) }
@@ -304,7 +310,13 @@ fun LazyListScope.highlightShelf(
             }
         }
         item(key = "clip-${h.clip.id}") {
-            HighlightRow(h, state.books[h.clip.document]?.coverUrl, onOpen = { onOpen(h) }, onShare = { onShare(h) })
+            HighlightRow(
+                h, state.books[h.clip.document]?.coverUrl,
+                onOpen = { if (picked != null && onPick != null) onPick(h) else onOpen(h) },
+                onShare = { onShare(h) },
+                chosen = picked?.let { h.clip.id in it },
+                onLongPress = onPick?.let { p -> { p(h) } },
+            )
         }
     }
 }
@@ -416,14 +428,22 @@ private fun FilterPill(label: String, count: Int, on: Boolean, onClick: () -> Un
  * serif at reading size, any note of yours under a thin rule, and where it is (chapter, place, day)
  * as a quiet printed line. An edited passage keeps a filled mark.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () -> Unit, onShare: () -> Unit) {
+private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () -> Unit, onShare: () -> Unit, chosen: Boolean? = null, onLongPress: (() -> Unit)? = null) {
     val c = Cp.colors
     val ink = rememberBookInk(coverUrl)
+    val view = androidx.compose.ui.platform.LocalView.current
     Row(
         Modifier
             .fillMaxWidth()
-            .bouncyClickable(RectangleShape, pressedScale = 0.99f, role = Role.Button, onClickLabel = "Edit highlight", onClick = onOpen)
+            .then(if (chosen == true) Modifier.background(c.accent.copy(alpha = 0.10f)) else Modifier)
+            .then(
+                if (onLongPress != null) Modifier.combinedClickable(
+                    role = Role.Button, onClickLabel = if (chosen != null) "Choose" else "Edit highlight", onLongClickLabel = "Choose several",
+                    onLongClick = { Haptics.tick(view); onLongPress() }, onClick = onOpen,
+                ) else Modifier.bouncyClickable(RectangleShape, pressedScale = 0.99f, role = Role.Button, onClickLabel = "Edit highlight", onClick = onOpen),
+            )
             .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -464,7 +484,13 @@ private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () ->
                 )
             }
         }
-        Box(
+        if (chosen != null) Box(
+            // Choosing: a tick in a circle instead of the share button.
+            Modifier.padding(10.dp).size(22.dp).clip(CircleShape)
+                .background(if (chosen) c.accent else c.surface).border(1.5.dp, if (chosen) c.accent else c.hairline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { if (chosen) Text("\u2713", style = CpType.small, color = c.page) }
+        else Box(
             Modifier
                 .clip(CpShapes.pill)
                 .bouncyClickable(CpShapes.pill, pressedScale = 0.9f, role = Role.Button, onClickLabel = "Share as a picture", onClick = onShare)

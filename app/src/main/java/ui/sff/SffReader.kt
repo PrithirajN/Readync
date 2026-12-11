@@ -6,6 +6,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -98,6 +99,9 @@ internal fun SffArticleReaderSheet(
     libraryBaseTitles: Map<String, io.github.prithirajn.readync.data.Book>,
     onSelectTag: (String) -> Unit,
     onClose: (Int) -> Unit,
+    /** Stories to read next, shown after the article (each opens in place of this one). */
+    next: List<io.github.prithirajn.readync.sync.SffFeed.Story> = emptyList(),
+    onOpenNext: (io.github.prithirajn.readync.sync.SffFeed.Story) -> Unit = {},
 ) {
     val c = Cp.colors
     val openedAtMs = remember { System.currentTimeMillis() }
@@ -111,18 +115,19 @@ internal fun SffArticleReaderSheet(
     var summarizing by remember(cluster.id) { mutableStateOf(false) }
     var headlineOverride by remember(currentItem.id) { mutableStateOf(currentItem.aiHeadline) }
     var rewritingTitle by remember(currentItem.id) { mutableStateOf(false) }
-    // Answers from Explain, Compare sources and Spoiler check, shown in a panel above the action bar.
+    // Answers from Explain, Compare sources and Spoiler check, shown in a panel under the bar.
     var aiInsightTitle by remember(cluster.id) { mutableStateOf<String?>(null) }
     var aiInsightBody by remember(cluster.id) { mutableStateOf<String?>(null) }
     var runningExtraAi by remember(cluster.id) { mutableStateOf(false) }
-    /** False = Clean Native Reader View; True = Embedded In-App Live Page View (WebView inside modal). */
+    /** False: the clean reader; true: the story's own web page inside the reader. */
     var liveWebViewMode by remember(currentItem.id) { mutableStateOf(false) }
-    /** The page "Page View" shows: the story's own page, or a link tapped inside the reader. */
+    /** The page the web view shows: the story's own page, or a link tapped inside the reader. */
     var pageUrl by remember(currentItem.id) { mutableStateOf(currentItem.url) }
     /** The reader's text size (Aa): a few steps, kept while the app is open. */
     var fontStep by rememberSaveable { mutableIntStateOf(readerFontStep) }
     val fontScale = READER_FONT_STEPS[fontStep.coerceIn(0, READER_FONT_STEPS.lastIndex)]
     var aiMenu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(currentItem.id) {
         loadingArticle = true
@@ -131,14 +136,38 @@ internal fun SffArticleReaderSheet(
             loadingArticle = false
         }
     }
+    // The lead picture, checked first: a blank placeholder (a white box) isn't put across the top.
+    val heroUrl = article?.heroImageUrl ?: currentItem.coverUrl
+    val heroPic = rememberPicture(if (article?.youtubeVideoId != null) null else heroUrl)
 
     fun finishAndClose() {
         val dwellSec = ((System.currentTimeMillis() - openedAtMs) / 1000L).toInt().coerceIn(1, 1800)
         onClose(dwellSec)
     }
 
+    val bodyForAi = article?.bodyMarkdown?.takeIf { it.isNotBlank() } ?: currentItem.fullContent ?: currentItem.summary.orEmpty()
+    fun runAi(title: String, call: ((String, Boolean) -> Unit) -> Unit) {
+        if (runningExtraAi) return
+        runningExtraAi = true
+        call { text, fromLlm ->
+            aiInsightTitle = if (fromLlm) "On-device AI · $title" else title
+            aiInsightBody = text
+            runningExtraAi = false
+        }
+    }
+    fun summarize() {
+        if (summarizing) return
+        summarizing = true
+        vm.summarizeSffCluster(cluster, bodyForAi) { res, fromLlm -> bullets = res; bulletsFromLlm = fromLlm; summarizing = false }
+    }
+    val isSaved = state.sffSky.saved.any { it.id == currentItem.id }
+    val existing = libraryBaseTitles[Matcher.baseTitle(currentItem.title)]
+    val bookish = currentItem.category == "DISCOVERY" || currentItem.category == "SERIES_HORIZON"
+    val shareUrl = article?.originalUrl ?: currentItem.url
+    val publisher = currentItem.source.substringBefore(" ·")
+
     // A full screen of its own, not a sheet: nothing around the article takes a swipe, so it
-    // scrolls with one finger. Done or the back button closes it.
+    // scrolls with one finger. Close or the back button closes it.
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { finishAndClose() },
         properties = FullScreen,
@@ -146,46 +175,79 @@ internal fun SffArticleReaderSheet(
         // The dialog's window exactly the screen, and the page kept clear of what lies past its edges:
         // some phones (the OnePlus 12) start a full-screen dialog below the status bar at the
         // display's full height, so its bottom ran off the screen (3 Dec). See FullScreen.kt.
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(c.page)
-                .fullScreenSafe()
-        ) {
-            // 1. The top bar: close, the outlet and how long it takes, text size, and the web page.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconCircleButton(io.github.prithirajn.readync.R.drawable.lucide_x, "Close", { finishAndClose() }, tint = c.text)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                    Text(currentItem.source.substringBefore(" ·"), style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    article?.let { a -> Quiet("${a.readingTimeMinutes} min read" + (if (a.comments.isNotEmpty()) " · ${a.comments.size} replies" else ""), maxLines = 1) }
+        Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
+            // 1. One bar for everything (8 Dec): close, the outlet and how long it takes, then save,
+            //    the AI, text size, the web page and share. More/less like this sit at the article's end.
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconCircleButton(R.drawable.lucide_x, "Close", { finishAndClose() }, tint = c.text)
+                HSpace(8)
+                Box(Modifier.size(26.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(c.accent), contentAlignment = Alignment.Center) {
+                    Text(publisher.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•", style = CpType.label.copy(fontSize = 12.sp), color = c.onAccent)
+                }
+                HSpace(8)
+                Column(Modifier.weight(1f)) {
+                    Text(publisher, style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Quiet(
+                        when {
+                            liveWebViewMode -> "Web page"
+                            article != null -> "${article!!.readingTimeMinutes} min read" + (if (article!!.comments.isNotEmpty()) " · ${article!!.comments.size} replies" else "")
+                            else -> "Opening…"
+                        },
+                        maxLines = 1,
+                    )
+                }
+                ReaderKey(R.drawable.lucide_bookmark, if (isSaved) "Saved" else "Save for later", on = isSaved) { vm.sffSave(currentItem) }
+                Box {
+                    ReaderKey(R.drawable.lucide_sparkles, "On-device AI", on = aiMenu || summarizing || rewritingTitle || runningExtraAi) { aiMenu = true }
+                    androidx.compose.material3.DropdownMenu(aiMenu, { aiMenu = false }) {
+                        @Composable fun pick(text: String, act: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(text, style = CpType.body, color = c.text) }, onClick = { aiMenu = false; act() })
+                        pick(if (bullets.isNotEmpty()) "Sum it up again" else "Sum it up") { summarize() }
+                        pick(if (headlineOverride != null) "Original headline" else "Say what it's about (headline)") {
+                            if (headlineOverride != null) headlineOverride = null
+                            else if (!rewritingTitle) {
+                                rewritingTitle = true
+                                vm.rewriteSffClickbait(currentItem, bodyForAi) { newTitle, _ -> headlineOverride = newTitle; rewritingTitle = false }
+                            }
+                        }
+                        pick("Explain the background") { runAi("Background") { done -> vm.explainSffContext(cluster, bodyForAi, done) } }
+                        if (cluster.perspectives.size >= 2) pick("Compare the ${cluster.perspectives.size} outlets") { runAi("How the outlets compare") { done -> vm.compareSffPerspectives(cluster, bodyForAi, done) } }
+                        pick("Check for spoilers") { runAi("Spoiler check") { done -> vm.checkSffSpoilers(cluster, bodyForAi, done) } }
+                    }
                 }
                 if (!liveWebViewMode) {
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(c.divider)
+                        Modifier.padding(horizontal = 2.dp).size(38.dp).clip(CircleShape).background(c.divider)
                             .bouncyClickable(CircleShape, pressedScale = 0.9f, onClickLabel = "Text size") {
                                 fontStep = (fontStep + 1) % READER_FONT_STEPS.size; readerFontStep = fontStep
                             },
                         contentAlignment = Alignment.Center,
-                    ) { Text("Aa", style = CpType.label.copy(fontSize = (12 + fontStep * 2).sp), color = c.text) }
-                    HSpace(8)
+                    ) { Text("Aa", style = CpType.label.copy(fontSize = (11 + fontStep * 2).sp), color = c.text) }
                 }
                 if (!currentItem.url.isNullOrBlank()) {
-                    PillButton(if (liveWebViewMode) "Reader" else "Web page", {
+                    ReaderKey(if (liveWebViewMode) R.drawable.lucide_book_open else R.drawable.lucide_globe, if (liveWebViewMode) "Back to the reader" else "The web page", on = liveWebViewMode) {
                         if (!liveWebViewMode) pageUrl = currentItem.url
                         liveWebViewMode = !liveWebViewMode
-                    })
+                    }
+                }
+                if (!shareUrl.isNullOrBlank()) {
+                    ReaderKey(R.drawable.lucide_upload, "Share") {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, headlineOverride ?: currentItem.title)
+                            .putExtra(android.content.Intent.EXTRA_TEXT, "${headlineOverride ?: currentItem.title}\n$shareUrl")
+                        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share story")) }
+                    }
                 }
             }
 
             // 2. When several outlets carry the story: which one you're reading.
             if (cluster.perspectives.size > 1) {
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp),
+                    Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text("${cluster.perspectives.size} outlets", style = CpType.small, color = c.faint)
+                    HSpace(2)
                     cluster.perspectives.forEachIndexed { idx, p ->
                         val on = idx == perspectiveIndex
                         Box(
@@ -203,373 +265,256 @@ internal fun SffArticleReaderSheet(
                 }
             }
 
+            // 3. A book: in your library, or onto Want to read.
+            if (existing != null || bookish) {
+                Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp)) {
+                    if (existing != null) PillButton("In your library · open it", { finishAndClose(); AppActions.pending.value = AppAction.OpenBook(existing.document) })
+                    else PillButton("+ Want to read", { vm.shelfSffItem(currentItem) }, outlined = false)
+                }
+            }
+
+            // 4. The AI at work, and what it said.
+            if (summarizing || rewritingTitle || runningExtraAi) {
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) {
+                    AiThinking(
+                        when {
+                            summarizing -> "Summing it up on this phone…"
+                            rewritingTitle -> "Rewriting the title on this phone…"
+                            else -> "Thinking it over on this phone…"
+                        }
+                    )
+                }
+            }
+            aiInsightBody?.let { insight ->
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).clip(CpShapes.control)
+                        .background(c.accentTint.copy(alpha = 0.55f)).heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(aiInsightTitle ?: "On-device AI", style = CpType.bodyStrong, color = c.accentText, modifier = Modifier.weight(1f))
+                        Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.92f) { aiInsightBody = null }) { Quiet("Dismiss") }
+                    }
+                    VSpace(4)
+                    Text(insight, style = CpType.small, color = c.text)
+                }
+            }
             RowDivider()
 
-            // 3. Either Embedded Live In-App WebView Mode OR Clean Native Artifact Reader Mode
+            // 5. The web page, the reader, the reader still opening, or (no text found) the story's card.
             val readerArticle = article
-            if (liveWebViewMode && !pageUrl.isNullOrBlank()) {
-                InAppArticleWebView(
-                    url = pageUrl!!,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    blockAds = true,
-                )
-            } else if (!loadingArticle && readerArticle != null && readerArticle.bodyHtml.isNotBlank()) {
-                // The ad-free reader, as Artifact showed a story: its topics, then the article on a card
-                // (lead image across the top, publisher, big headline, summary card, the text with its
-                // pictures and captions, replies on cards below), and the actions in a bar at the bottom.
-                val doc = SffArticleReader.buildArtifactReaderDocument(
-                    article = readerArticle,
-                    item = currentItem.copy(aiHeadline = headlineOverride),
-                    aiBullets = bullets,
-                    bgHex = c.page.hex(),
-                    surfaceHex = c.surface.hex(),
-                    textHex = c.text.hex(),
-                    textMidHex = c.textMid.hex(),
-                    quietHex = c.quiet.hex(),
-                    accentHex = c.accentText.hex(),
-                    accentTintHex = c.accentTint.hex(),
-                    borderHex = c.hairline.hex(),
-                    aiBulletsFromModel = bulletsFromLlm,
-                    fontScale = fontScale,
-                    // The topic tags only (not "Trending Across 5 Sources" and the like), a few at most.
-                    tags = cluster.canonicalTags.filterNot { it.startsWith("Trending") || it.startsWith("Most ") }.take(4),
-                    others = cluster.perspectives.mapIndexedNotNull { idx, p ->
-                        if (idx == perspectiveIndex) null else SffArticleReader.Others(idx, p.source, p.title, p.summary)
-                    },
-                )
-                // The action bar, under the top bar where it always shows (at the bottom of this full-screen
-                // window it could end up just off the screen): save, 👍 👎, the AI, your shelf, share.
-                val context = androidx.compose.ui.platform.LocalContext.current
-                Column(Modifier.fillMaxWidth().background(c.surface)) {
-                    if (summarizing || rewritingTitle || runningExtraAi) {
-                        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                            AiThinking(
-                                when {
-                                    summarizing -> "Summing it up on this phone…"
-                                    rewritingTitle -> "Rewriting the title on this phone…"
-                                    else -> "Thinking it over on this phone…"
-                                }
-                            )
-                        }
+            when {
+                liveWebViewMode && !pageUrl.isNullOrBlank() -> InAppArticleWebView(url = pageUrl!!, modifier = Modifier.fillMaxWidth().weight(1f), blockAds = true)
+                loadingArticle || (readerArticle != null && readerArticle.bodyHtml.isNotBlank() && heroPic == Picture.Loading) ->
+                    ReaderOpening(currentItem.copy(aiHeadline = headlineOverride), heroUrl, Modifier.fillMaxWidth().weight(1f))
+                readerArticle != null && readerArticle.bodyHtml.isNotBlank() -> {
+                    val nextLinks = next.mapIndexed { i, s ->
+                        val sec = s.sectors.firstOrNull()
+                        SffArticleReader.Next(
+                            i, sec?.let { genreName(it) } ?: "News", (sec?.let { sectorColor(it) } ?: c.quiet).hex(),
+                            s.lead.aiHeadline ?: s.lead.title, s.lead.source, s.lead.coverUrl,
+                        )
                     }
-                    aiInsightBody?.let { insight ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 8.dp)
-                                .clip(CpShapes.control)
-                                .background(c.accentTint.copy(alpha = 0.55f))
-                                .heightIn(max = 180.dp)
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
-                        ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(aiInsightTitle ?: "On-device AI", style = CpType.bodyStrong, color = c.accentText, modifier = Modifier.weight(1f))
-                                Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.92f) { aiInsightBody = null }) { Quiet("Dismiss") }
-                            }
-                            VSpace(4)
-                            Text(insight, style = CpType.small, color = c.text)
-                        }
-                    }
-                    // The bar: save, more or less like it, the AI's help, your shelf, share.
-                    val isSaved = state.sffSky.saved.any { it.id == currentItem.id }
-                    val existing = libraryBaseTitles[Matcher.baseTitle(currentItem.title)]
-                    val shareUrl = readerArticle.originalUrl ?: currentItem.url
-                    fun runAi(title: String, call: ((String, Boolean) -> Unit) -> Unit) {
-                        if (runningExtraAi) return
-                        runningExtraAi = true
-                        call { text, fromLlm ->
-                            aiInsightTitle = if (fromLlm) "On-device AI · $title" else title
-                            aiInsightBody = text
-                            runningExtraAi = false
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BarKey(io.github.prithirajn.readync.R.drawable.lucide_book_plus, if (isSaved) "Saved" else "Save", on = isSaved) { vm.sffSave(currentItem) }
-                        BarKey(R.drawable.lucide_thumbs_up, null, label = "More like this") { vm.sffFeedback(cluster, true) }
-                        BarKey(R.drawable.lucide_thumbs_down, null, label = "Less like this") { vm.sffFeedback(cluster, false); finishAndClose() }
-                        Box {
-                            BarKey(io.github.prithirajn.readync.R.drawable.lucide_sparkles, "AI", on = aiMenu) { aiMenu = true }
-                            androidx.compose.material3.DropdownMenu(aiMenu, { aiMenu = false }) {
-                                @Composable fun pick(text: String, act: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(text, style = CpType.body, color = c.text) }, onClick = { aiMenu = false; act() })
-                                pick(if (bullets.isNotEmpty()) "Sum it up again" else "Sum it up") {
-                                    if (!summarizing) {
-                                        summarizing = true
-                                        vm.summarizeSffCluster(cluster, readerArticle.bodyMarkdown) { res, fromLlm -> bullets = res; bulletsFromLlm = fromLlm; summarizing = false }
-                                    }
-                                }
-                                pick(if (headlineOverride != null) "Original headline" else "Say what it's about (headline)") {
-                                    if (headlineOverride != null) headlineOverride = null
-                                    else if (!rewritingTitle) {
-                                        rewritingTitle = true
-                                        vm.rewriteSffClickbait(currentItem, readerArticle.bodyMarkdown) { newTitle, _ -> headlineOverride = newTitle; rewritingTitle = false }
-                                    }
-                                }
-                                pick("Explain the background") { runAi("Background") { done -> vm.explainSffContext(cluster, readerArticle.bodyMarkdown, done) } }
-                                if (cluster.perspectives.size >= 2) pick("Compare the ${cluster.perspectives.size} outlets") { runAi("How the outlets compare") { done -> vm.compareSffPerspectives(cluster, readerArticle.bodyMarkdown, done) } }
-                                pick("Check for spoilers") { runAi("Spoiler check") { done -> vm.checkSffSpoilers(cluster, readerArticle.bodyMarkdown, done) } }
-                            }
-                        }
-                        Box(Modifier.weight(1f))
-                        if (existing != null) PillButton("In library", { finishAndClose(); AppActions.pending.value = AppAction.OpenBook(existing.document) })
-                        else if (currentItem.category == "DISCOVERY" || currentItem.category == "SERIES_HORIZON") PillButton("+ Want to read", { vm.shelfSffItem(currentItem) })
-                        if (!shareUrl.isNullOrBlank()) {
-                            BarKey(io.github.prithirajn.readync.R.drawable.lucide_upload, null, label = "Share") {
-                                val send = android.content.Intent(android.content.Intent.ACTION_SEND)
-                                    .setType("text/plain")
-                                    .putExtra(android.content.Intent.EXTRA_SUBJECT, headlineOverride ?: currentItem.title)
-                                    .putExtra(android.content.Intent.EXTRA_TEXT, "${headlineOverride ?: currentItem.title}\n$shareUrl")
-                                runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share story")) }
-                            }
-                        }
-                    }
-                    RowDivider()
-                }
-                ArtifactReaderWebView(
-                    html = doc,
-                    baseUrl = readerArticle.originalUrl ?: currentItem.url,
-                    background = c.page,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    onOpenLink = { link ->
-                        when {
-                            link.startsWith("readync://perspective/") -> link.substringAfterLast('/').toIntOrNull()?.let { perspectiveIndex = it; liveWebViewMode = false }
-                            link.startsWith("readync://tag/") -> onSelectTag(java.net.URLDecoder.decode(link.substringAfter("readync://tag/"), "UTF-8"))
-                            link == "readync://more" -> vm.sffFeedback(cluster, true)
-                            link == "readync://less" -> { vm.sffFeedback(cluster, false); finishAndClose() }
-                            else -> { pageUrl = link; liveWebViewMode = true }
-                        }
-                    },
-                )
-            } else {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    // Canonical Tags Row
-                    if (cluster.canonicalTags.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (t in cluster.canonicalTags) {
-                                Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.94f) { onSelectTag(t) }) {
-                                    Chip("#$t", color = c.accentText, background = c.accentTint)
-                                }
-                            }
-                        }
-                        VSpace(12)
-                    }
-
-                    // Article Headline + Byline
-                    Text(
-                        headlineOverride ?: article?.title ?: currentItem.title,
-                        style = CpType.pageTitle,
-                        color = c.text,
+                    val doc = SffArticleReader.buildArtifactReaderDocument(
+                        article = readerArticle,
+                        item = currentItem.copy(aiHeadline = headlineOverride),
+                        aiBullets = bullets,
+                        bgHex = c.page.hex(),
+                        surfaceHex = c.surface.hex(),
+                        textHex = c.text.hex(),
+                        textMidHex = c.textMid.hex(),
+                        quietHex = c.quiet.hex(),
+                        accentHex = c.accentText.hex(),
+                        accentTintHex = c.accentTint.hex(),
+                        borderHex = c.hairline.hex(),
+                        aiBulletsFromModel = bulletsFromLlm,
+                        fontScale = fontScale,
+                        // The topic tags only (not "Trending Across 5 Sources" and the like), a few at most.
+                        tags = cluster.canonicalTags.filterNot { it.startsWith("Trending") || it.startsWith("Most ") }.take(4),
+                        others = cluster.perspectives.mapIndexedNotNull { idx, p ->
+                            if (idx == perspectiveIndex) null else SffArticleReader.Others(idx, p.source, p.title, p.summary)
+                        },
+                        showHero = heroPic != Picture.None,
+                        next = nextLinks,
                     )
-                    if (headlineOverride != null) {
+                    ArtifactReaderWebView(
+                        html = doc,
+                        baseUrl = readerArticle.originalUrl ?: currentItem.url,
+                        background = c.page,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onOpenLink = { link ->
+                            when {
+                                link.startsWith("readync://perspective/") -> link.substringAfterLast('/').toIntOrNull()?.let { perspectiveIndex = it; liveWebViewMode = false }
+                                link.startsWith("readync://next/") -> link.substringAfterLast('/').toIntOrNull()?.let { next.getOrNull(it) }?.let { s -> finishAndClose(); onOpenNext(s) }
+                                link.startsWith("readync://tag/") -> onSelectTag(java.net.URLDecoder.decode(link.substringAfter("readync://tag/"), "UTF-8"))
+                                link == "readync://more" -> vm.sffFeedback(cluster, true)
+                                link == "readync://less" -> { vm.sffFeedback(cluster, false); finishAndClose() }
+                                else -> { pageUrl = link; liveWebViewMode = true }
+                            }
+                        },
+                    )
+                }
+                else -> ReaderFallback(
+                    vm, cluster, currentItem, readerArticle, headlineOverride, bullets, bulletsFromLlm, summarizing, heroUrl,
+                    onSummarize = { summarize() },
+                    onWebPage = { pageUrl = currentItem.url; liveWebViewMode = true },
+                    onTag = onSelectTag,
+                    onPerspective = { perspectiveIndex = it; liveWebViewMode = false },
+                    perspectiveIndex = perspectiveIndex,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/** A round key in the reader's bar: an icon, lit when it's on. */
+@Composable
+private fun ReaderKey(icon: Int, label: String, on: Boolean = false, onClick: () -> Unit) {
+    val c = Cp.colors
+    Box(
+        Modifier.padding(horizontal = 2.dp).size(38.dp).clip(CircleShape).background(if (on) c.accentTint else c.divider)
+            .bouncyClickable(CircleShape, pressedScale = 0.9f, onClickLabel = label) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { LucideIcon(icon, Modifier.size(17.dp), if (on) c.accentText else c.text) }
+}
+
+/** While the article is fetched: its picture, outlet, headline and summary straight away, then soft lines where the text will go. */
+@Composable
+private fun ReaderOpening(item: SffFeedItem, heroUrl: String?, modifier: Modifier) {
+    val c = Cp.colors
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "opening")
+    val alpha by pulse.animateFloat(0.35f, 0.75f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(800), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        if (!heroUrl.isNullOrBlank()) {
+            val pic = rememberPicture(heroUrl)
+            if (pic != Picture.None) StoryImage(heroUrl, Modifier.fillMaxWidth().height(220.dp), picture = pic)
+        }
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+            Text(item.source.substringBefore(" ·"), style = CpType.label, color = c.accentText)
+            VSpace(10)
+            Text(item.aiHeadline ?: item.title, fontFamily = io.github.prithirajn.readync.ui.theme.Lora, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp, color = c.text)
+            item.summary?.takeIf { it.isNotBlank() }?.let { VSpace(12); Text(it, style = CpType.body, color = c.textMid, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            VSpace(22)
+            for (w in listOf(1f, 0.94f, 0.98f, 0.7f, 0f, 1f, 0.9f, 0.96f, 0.6f)) {
+                if (w == 0f) { VSpace(14); continue }
+                Box(Modifier.fillMaxWidth(w).height(14.dp).clip(CpShapes.pill).background(c.divider.copy(alpha = alpha)))
+                VSpace(10)
+            }
+            VSpace(8)
+            Quiet("Getting the article without its ads…", color = c.faint)
+        }
+    }
+}
+
+/** No text could be taken from the page: the story's own card, its summary, the key points, and the way to the web page. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReaderFallback(
+    vm: AppViewModel,
+    cluster: SffArtifactAi.SffStoryCluster,
+    item: SffFeedItem,
+    article: SffArticleReader.ReadableArticle?,
+    headlineOverride: String?,
+    bullets: List<String>,
+    bulletsFromLlm: Boolean,
+    summarizing: Boolean,
+    heroUrl: String?,
+    onSummarize: () -> Unit,
+    onWebPage: () -> Unit,
+    onTag: (String) -> Unit,
+    onPerspective: (Int) -> Unit,
+    perspectiveIndex: Int,
+    modifier: Modifier,
+) {
+    val c = Cp.colors
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        // A video plays here; a book shows its cover and details; other stories their picture.
+        article?.youtubeVideoId?.let { vid ->
+            Box(Modifier.fillMaxWidth().height(220.dp)) { InAppArticleWebView(url = "https://www.youtube.com/embed/$vid?playsinline=1", modifier = Modifier.fillMaxSize()) }
+        }
+        val pic = rememberPicture(if (article?.youtubeVideoId != null || item.category == "DISCOVERY" || item.category == "SERIES_HORIZON") null else heroUrl)
+        if (pic is Picture.Ready) StoryImage(heroUrl, Modifier.fillMaxWidth().height(220.dp), picture = pic)
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
+            Text(item.source.substringBefore(" ·"), style = CpType.label, color = c.accentText)
+            VSpace(10)
+            Text(headlineOverride ?: article?.title ?: item.title, fontFamily = io.github.prithirajn.readync.ui.theme.Lora, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 27.sp, lineHeight = 33.sp, color = c.text)
+            if (headlineOverride != null) { VSpace(4); Quiet("Original headline: “${item.title}”", color = c.faint) }
+            VSpace(6)
+            Quiet(article?.byline ?: item.subtitle ?: item.source)
+            if ((item.category == "DISCOVERY" || item.category == "SERIES_HORIZON") && !heroUrl.isNullOrBlank()) {
+                VSpace(16)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BookCover(heroUrl, item.title, 76.dp, 114.dp)
+                    HSpace(14)
+                    Column(Modifier.weight(1f)) {
+                        item.series?.let { s -> Text(s + (item.seriesNumber?.let { " · Book $it" } ?: ""), style = CpType.bodyStrong, color = c.accentText) }
+                        item.author?.let { Quiet("By $it") }
+                        item.rating?.let { r -> Quiet(String.format(Locale.US, "Rated %.1f ★", r) + (item.pages?.let { " · $it pages" } ?: "")) }
+                    }
+                }
+            }
+            if (bullets.isNotEmpty() || summarizing) {
+                VSpace(18)
+                Column(Modifier.fillMaxWidth().clip(CpShapes.control).background(c.surface).border(1.dp, c.hairline, CpShapes.control).padding(14.dp)) {
+                    Text(if (bulletsFromLlm) "In brief · on-device AI" else "In brief", style = CpType.label, color = c.accentText)
+                    if (summarizing) { VSpace(6); AiThinking("Summing it up on this phone…") }
+                    for (b in bullets) Text("• $b", style = CpType.body, color = c.text, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            VSpace(18)
+            val bodyMd = article?.bodyMarkdown?.takeIf { it.isNotBlank() } ?: item.summary ?: ""
+            if (bodyMd.isNotBlank()) MarkdownText(bodyMd)
+            VSpace(18)
+            Quiet("Only part of this story could be shown here.", color = c.faint)
+            VSpace(10)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!item.url.isNullOrBlank()) PillButton("Read it on the web page", onWebPage, outlined = false)
+                if (bullets.isEmpty() && !summarizing) PillButton("Sum it up", onSummarize)
+            }
+            // Replies (Reddit, Bluesky, Mastodon).
+            val comments = article?.comments.orEmpty()
+            if (comments.isNotEmpty()) {
+                VSpace(26)
+                Text("Discussion · ${comments.size}", style = CpType.section, color = c.text)
+                VSpace(6)
+                for (cm in comments) {
+                    Column(Modifier.fillMaxWidth().padding(start = (cm.depth * 14).dp, top = 8.dp).clip(CpShapes.control).background(c.surface).border(1.dp, c.hairline, CpShapes.control).padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(cm.author, style = CpType.label, color = c.accentText)
+                            cm.score?.let { sc -> HSpace(8); Quiet(sc) }
+                        }
                         VSpace(4)
-                        Quiet("Original headline: “${currentItem.title}”", color = c.faint)
+                        MarkdownText(cm.body)
                     }
-                    VSpace(6)
-                    Quiet(article?.byline ?: currentItem.subtitle ?: currentItem.source)
-
-                    // Artifact On-Device AI Toolbar (3-Bullet Summary + De-Clickbait + Shelf + Feedback)
-                    VSpace(14)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PillButton(
-                            text = when {
-                                summarizing -> "Summarizing…"
-                                bullets.isNotEmpty() -> "↻ Refresh 3-Bullet Summary"
-                                else -> "3-bullet summary"
-                            },
-                            onClick = {
-                                if (!summarizing) {
-                                    summarizing = true
-                                    val body = article?.bodyMarkdown ?: currentItem.fullContent ?: currentItem.summary.orEmpty()
-                                    vm.summarizeSffCluster(cluster, body) { res, fromLlm ->
-                                        bullets = res
-                                        bulletsFromLlm = fromLlm
-                                        summarizing = false
-                                    }
-                                }
-                            },
-                            outlined = false,
-                        )
-                        PillButton(
-                            text = if (rewritingTitle) "Rewriting…" else "Plain headline",
-                            onClick = {
-                                if (!rewritingTitle) {
-                                    rewritingTitle = true
-                                    val body = article?.bodyMarkdown ?: currentItem.fullContent ?: currentItem.summary.orEmpty()
-                                    vm.rewriteSffClickbait(currentItem, body) { newTitle, _ ->
-                                        headlineOverride = newTitle
-                                        rewritingTitle = false
-                                    }
-                                }
-                            },
-                        )
-                        val existing = libraryBaseTitles[Matcher.baseTitle(currentItem.title)]
-                        if (existing != null) {
-                            PillButton("In Library", {
-                                finishAndClose()
-                                AppActions.pending.value = AppAction.OpenBook(existing.document)
-                            })
-                        } else {
-                            PillButton("+ Want to Read", { vm.shelfSffItem(currentItem) })
-                        }
-                        PillButton("More like this", { vm.sffFeedback(cluster, true) })
-                        PillButton("Less like this", {
-                            vm.sffFeedback(cluster, false)
-                            finishAndClose()
-                        })
-                    }
-
-                    // AI 3-Bullet Summary Box (when generated)
-                    if (summarizing) {
-                        VSpace(14)
-                        AiThinking("Distilling 3 key takeaways on this phone…")
-                    } else if (bullets.isNotEmpty()) {
-                        VSpace(14)
-                        CpCard {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(
-                                    if (bulletsFromLlm) "Key points (on-device AI)" else "Key points",
-                                    style = CpType.small,
-                                    color = c.accentText,
-                                )
-                                VSpace(6)
-                                for (b in bullets) {
-                                    Text("• $b", style = CpType.body, color = c.text, modifier = Modifier.padding(top = 4.dp))
-                                }
-                            }
-                        }
-                    }
-
-                    // Inline YouTube Video Player when this item is a BookTube / Author video
-                    article?.youtubeVideoId?.let { vid ->
-                        VSpace(16)
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(220.dp)
-                                .clip(CpShapes.card)
-                                .border(1.dp, c.hairline, CpShapes.card)
-                        ) {
-                            InAppArticleWebView(
-                                url = "https://www.youtube.com/embed/$vid?playsinline=1",
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-
-                    // Hero / Cover Image
-                    val hero = article?.heroImageUrl ?: currentItem.coverUrl
-                    if (!hero.isNullOrBlank() && article?.youtubeVideoId == null) {
-                        VSpace(16)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BookCover(hero, currentItem.title, 76.dp, 114.dp)
-                            HSpace(14)
-                            Column(Modifier.weight(1f)) {
-                                currentItem.series?.let { s ->
-                                    Text("$s" + (currentItem.seriesNumber?.let { " · Book $it" } ?: ""), style = CpType.bodyStrong, color = c.accentText)
-                                }
-                                currentItem.author?.let { Quiet("By $it") }
-                                currentItem.rating?.let { r ->
-                                    Quiet(String.format(Locale.US, "Rated %.1f ★", r) + (currentItem.pages?.let { " · $it pages" } ?: ""))
-                                }
-                            }
-                        }
-                    }
-
-                    VSpace(18)
-                    RowDivider()
-                    VSpace(16)
-
-                    // Full Article Body (Markdown rendered natively)
-                    if (loadingArticle) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
-                            HSpace(10)
-                            Quiet("Extracting full article text for in-app reading…")
-                        }
-                        VSpace(12)
-                        currentItem.summary?.let { MarkdownText(it) }
-                    } else {
-                        val bodyMd = article?.bodyMarkdown?.takeIf { it.isNotBlank() } ?: currentItem.summary ?: currentItem.title
-                        MarkdownText(bodyMd)
-                    }
-
-                    // Discussion Comments & Thread Replies (for Reddit, Bluesky, Mastodon)
-                    val comments = article?.comments.orEmpty()
-                    if (comments.isNotEmpty()) {
-                        VSpace(24)
-                        RowDivider()
-                        VSpace(14)
-                        Text("Community Discussion (${comments.size} top replies)", style = CpType.section, color = c.text)
-                        Quiet("Read the thread directly inside ${io.github.prithirajn.readync.Edition.name}. Spoilers are shaded.")
-                        VSpace(10)
-                        for (cm in comments) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = (cm.depth * 14).dp, top = 8.dp)
-                                    .clip(CpShapes.control)
-                                    .background(c.surface)
-                                    .border(1.dp, c.hairline, CpShapes.control)
-                                    .padding(12.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(cm.author, style = CpType.label, color = c.accentText)
-                                    cm.score?.let { sc ->
-                                        HSpace(8)
-                                        Quiet(sc)
-                                    }
-                                }
-                                VSpace(4)
-                                MarkdownText(cm.body)
-                            }
-                        }
-                    }
-
-                    // Other Perspectives in this Cluster at the bottom of the article
-                    if (cluster.perspectives.size > 1) {
-                        VSpace(24)
-                        RowDivider()
-                        VSpace(14)
-                        Text("Other Perspectives on This Story", style = CpType.bodyStrong, color = c.text)
-                        VSpace(8)
-                        cluster.perspectives.forEachIndexed { idx, p ->
-                            if (idx != perspectiveIndex) {
-                                CpCard(
-                                    Modifier
-                                        .padding(bottom = 8.dp)
-                                        .bouncyClickable(CpShapes.card, pressedScale = 0.99f) {
-                                            perspectiveIndex = idx
-                                            liveWebViewMode = false
-                                        }
-                                ) {
-                                    Column(Modifier.padding(12.dp)) {
-                                        Text(p.source, style = CpType.label, color = c.accentText)
-                                        VSpace(2)
-                                        Text(p.title, style = CpType.bodyStrong, color = c.text)
-                                        p.summary?.let {
-                                            VSpace(4)
-                                            Quiet(it, maxLines = 2)
-                                        }
-                                    }
-                                }
+                }
+            }
+            // The same story elsewhere.
+            if (cluster.perspectives.size > 1) {
+                VSpace(26)
+                Text("The same story elsewhere", style = CpType.section, color = c.text)
+                VSpace(8)
+                cluster.perspectives.forEachIndexed { idx, p ->
+                    if (idx != perspectiveIndex) {
+                        CpCard(Modifier.padding(bottom = 8.dp).bouncyClickable(CpShapes.card, pressedScale = 0.99f) { onPerspective(idx) }) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(p.source.substringBefore(" ·"), style = CpType.label, color = c.accentText)
+                                VSpace(2)
+                                Text(p.title, style = CpType.bodyStrong, color = c.text)
+                                p.summary?.let { VSpace(4); Quiet(it, maxLines = 2) }
                             }
                         }
                     }
                 }
             }
+            if (cluster.canonicalTags.isNotEmpty()) {
+                VSpace(18)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (t in cluster.canonicalTags.filterNot { it.startsWith("Trending") || it.startsWith("Most ") }.take(6)) {
+                        Box(Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.94f) { onTag(t) }) { Chip(t, color = c.accentText, background = c.accentTint) }
+                    }
+                }
+            }
+            VSpace(40)
         }
     }
 }
@@ -601,6 +546,7 @@ private fun Color.hex(): String = String.format("#%06X", 0xFFFFFF and toArgb())
 private fun ArtifactReaderWebView(html: String, baseUrl: String?, background: Color, modifier: Modifier = Modifier, onOpenLink: (String) -> Unit) {
     var webView: WebView? by remember { mutableStateOf(null) }
     var shown by remember { mutableStateOf<String?>(null) }
+    var shownBase by remember { mutableStateOf<String?>("-") }
     val openLink by androidx.compose.runtime.rememberUpdatedState(onOpenLink)
     DisposableEffect(Unit) {
         onDispose {
@@ -643,9 +589,15 @@ private fun ArtifactReaderWebView(html: String, baseUrl: String?, background: Co
         },
         update = { view ->
             if (shown != html) {
+                // A new article opens at its top (a reused web view kept the last one's place, so
+                // stories opened at their end, 9 Dec); the same one redrawn (text size) keeps its place.
+                val fresh = shownBase != baseUrl
                 shown = html
+                shownBase = baseUrl
                 view.setBackgroundColor(background.toArgb())
+                val keepY = if (fresh) 0 else view.scrollY
                 view.loadDataWithBaseURL(baseUrl ?: "https://trackersync.invalid/", html, "text/html", "utf-8", null)
+                if (keepY > 0) view.postDelayed({ runCatching { view.scrollTo(0, keepY) } }, 300)
             }
         },
     )
@@ -803,18 +755,3 @@ internal fun SocialFollowCard(
 private val READER_FONT_STEPS = listOf(0.9f, 1f, 1.12f, 1.25f)
 private var readerFontStep = 1
 
-/** A key in the reader's bar: an icon or a short word (or both), lit when it's on. */
-@Composable
-private fun BarKey(icon: Int?, text: String?, on: Boolean = false, label: String? = null, onClick: () -> Unit) {
-    val c = Cp.colors
-    Row(
-        Modifier.height(40.dp).clip(CpShapes.pill).background(if (on) c.accentTint else c.divider)
-            .bouncyClickable(CpShapes.pill, pressedScale = 0.92f, onClickLabel = label ?: text) { onClick() }
-            .padding(horizontal = if (text == null) 11.dp else 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icon?.let { LucideIcon(it, Modifier.size(16.dp), if (on) c.accentText else c.text) }
-        if (icon != null && text != null) HSpace(6)
-        text?.let { Text(it, style = CpType.label, color = if (on) c.accentText else c.text) }
-    }
-}

@@ -28,7 +28,9 @@ private val RX_3 = Regex("\\s+")
  */
 object KoHighlightSync {
 
-    data class Result(val snapshot: Snapshot, val added: Int, val books: Int, val unmatched: List<String>, val unmatchedPaths: List<String> = emptyList(), val created: Int = 0)
+    data class Result(val snapshot: Snapshot, val added: Int, val books: Int, val unmatched: List<String>, val unmatchedPaths: List<String> = emptyList(), val created: Int = 0,
+        /** Files that brought something new (a highlight). */
+        val changedPaths: List<String> = emptyList())
 
     /**
      * The IDs a file's book can have: KOReader's own (by content), and the one "Filename" matching
@@ -114,7 +116,11 @@ object KoHighlightSync {
         if (hex32.matches(documentIdOrName)) titleOf(s, documentIdOrName)?.first else documentIdOrName
 
     /** Books read in KOReader (positions from AnnotationSync) brought in, and titles given to books that have none. */
-    data class Moved(val snapshot: Snapshot, val moved: Int, val added: Int, val unmatchedPaths: List<String>)
+    data class Moved(val snapshot: Snapshot, val moved: Int, val added: Int, val unmatchedPaths: List<String>,
+        /** Positions read but not taken, and why (for the sync log). */
+        val notes: List<String> = emptyList(),
+        /** Position files that moved a book on. */
+        val changedPaths: List<String> = emptyList())
 
     /**
      * Where KOReader is in each book. A book already here (by document ID, a linked KOSync
@@ -131,6 +137,8 @@ object KoHighlightSync {
         var moved = 0
         var added = 0
         val unmatched = ArrayList<String>()
+        val notes = ArrayList<String>()
+        val changedPaths = ArrayList<String>()
         val sameAs = HashMap(s.koSameAs)
         /** KOReader's page count for the book, from where it is (page 592 at 98.2% -> 603). */
         fun learnPages(doc: String, p: KoPosition) {
@@ -158,8 +166,13 @@ object KoHighlightSync {
             if (b != null) learnPages(b.document, p)
             if (b != null) for (id in idsOf(asFile)) if (id != b.document && id !in b.aliases && hex32.matches(id)) sameAs[id] = b.document
             if (b != null) {
-                val ahead = kotlin.math.abs(p.percentage - b.percentage) > 0.0005 && p.timestamp > b.timestamp
-                if (!ahead) continue
+                val differs = kotlin.math.abs(p.percentage - b.percentage) > 0.0005
+                // Further on and dated only a little before (a device's clock a few hours off): taken too (11 Dec).
+                val ahead = differs && (p.timestamp > b.timestamp || (p.percentage > b.percentage + 0.005 && p.timestamp > b.timestamp - CLOCK_SLACK_S))
+                if (!ahead) {
+                    if (kotlin.math.abs(p.percentage - b.percentage) > 0.005) notes += "${b.title ?: b.document}: KOReader's place (${pc(p.percentage)}, ${p.device ?: "a device"}, dated ${day(p.timestamp)}) is older than the one here (${pc(b.percentage)}, ${day(b.timestamp)}), so it was left"
+                    continue
+                }
                 val done = p.percentage >= 0.995
                 val nowFinished = done && b.status != ReadStatus.FINISHED
                 // A web novel downloaded again with new chapters: further on, yet a lower percentage of a longer
@@ -181,6 +194,7 @@ object KoHighlightSync {
                     startedAt = b.startedAt ?: p.timestamp,
                 )
                 moved++
+                changedPaths += p.path
                 if (!b.held) queue(b.document)
                 continue
             }
@@ -188,7 +202,7 @@ object KoHighlightSync {
             val ids = idsOf(asFile)
             val named = ids.firstNotNullOfOrNull { titleOf(s, it) }
                 ?: p.bookName?.let { n -> MoonReaderClient.guesses(n).firstOrNull()?.let { (t, a) -> t to a } }
-            if (named == null) { unmatched += p.path; continue }
+            if (named == null) { unmatched += p.path; notes += "KOReader: ${p.path.substringAfterLast('/')} (${pc(p.percentage)}) is for a book that isn't here and whose title isn't known; AnnotationSync's \u201CUse filename instead of hash\u201D names it"; continue }
             // Kept under the ID a reader would sync it by (content, else file name), so the same book from CrossPoint joins it.
             val doc = ids.firstOrNull() ?: (ORIGIN + ":" + Integer.toHexString(p.bookName!!.lowercase().hashCode()))
             if (books.containsKey(doc) || s.removedBooks[doc]?.let { p.percentage <= it + 0.001 } == true) continue
@@ -212,8 +226,13 @@ object KoHighlightSync {
                 if (links[key] == null) links[key] = Link(t.id, doc, null, source = LinkSource.NONE, note = "Not synced")
             }
         }
-        return Moved(s.copy(books = books, pending = pending, links = links, koPages = pagesOf, koSameAs = sameAs), moved, added, unmatched)
+        return Moved(s.copy(books = books, pending = pending, links = links, koPages = pagesOf, koSameAs = sameAs), moved, added, unmatched, notes, changedPaths)
     }
+
+    /** How far a device's clock may be behind and its further-on place still be taken. */
+    const val CLOCK_SLACK_S = 6 * 3600L
+    private fun pc(p: Double) = "${Math.round(p * 1000) / 10.0}%"
+    private fun day(sec: Long) = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochSecond(sec))
 
     /** A note KOReader keeps on a bookmark (no passage): kept here, not sent to trackers as a quote. */
     fun isNote(id: String) = id.startsWith("ko:") && id.substringAfterLast(':').startsWith("n")
@@ -236,6 +255,7 @@ object KoHighlightSync {
         // Books known only by their ID: a few of their highlights, to show them and guess the book from.
         val unnamed = HashMap<String, String>()
         val sameAs = HashMap(s.koSameAs)
+        val changed = ArrayList<String>()
         var added = 0
         val touched = HashSet<String>()
         val books = HashMap(s.books)
@@ -303,10 +323,10 @@ object KoHighlightSync {
                     // Its own place in the book, from KOReader's page; the print page is worked out from it when sending.
                     spine = a.spine, percent = placeOf(a.pageno, pages) ?: old?.percent, page = old?.page,
                 )
-                if (old == null) added++
+                if (old == null) { added++; changed += f.path }
             }
             touched += b.document
         }
-        return Result(s.copy(books = books, koClips = clips, koHlDocs = docs, koBookmarks = marks, koHlUnmatched = unmatched.distinct(), koPages = pagesOf, koUnnamed = unnamed, koSameAs = sameAs), added, touched.size, unmatched.distinct(), unmatchedPaths, created)
+        return Result(s.copy(books = books, koClips = clips, koHlDocs = docs, koBookmarks = marks, koHlUnmatched = unmatched.distinct(), koPages = pagesOf, koUnnamed = unnamed, koSameAs = sameAs), added, touched.size, unmatched.distinct(), unmatchedPaths, created, changed.distinct())
     }
 }

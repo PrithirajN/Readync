@@ -16,8 +16,9 @@ object Format {
         else -> "th"
     }
 
-    /** "₹1,299", whole rupees. */
-    fun wholeRupees(v: Double): String = "₹" + java.text.NumberFormat.getIntegerInstance(INDIA).format(Math.round(v))
+    /** "₹1,299" in India, "$13", "£9": a whole amount in [currency] (the country you're in, unless said). */
+    fun wholeRupees(v: Double, currency: String = io.github.prithirajn.readync.data.Regions.current.currency): String =
+        io.github.prithirajn.readync.data.Money.format(v, currency, whole = true)
 
     /** A count with Indian grouping: "1,24,000". */
     fun count(n: Number): String = java.text.NumberFormat.getIntegerInstance(INDIA).format(n)

@@ -51,6 +51,23 @@ object Diagnostics {
             }
         }
         line()
+        // KOReader's side (11 Dec): where its plugin's files are read from and what was last seen there. No sign-ins.
+        if (s.koHl != null || s.koLocal != null || s.kosync != null || s.koSsh != null) {
+            line("== KOReader")
+            s.koHl?.let { a ->
+                val host = runCatching { java.net.URI(a.server.trim()).host }.getOrNull() ?: "?"
+                line("plugin storage: $host · folders ${s.koHlFolders.joinToString().ifEmpty { "none found" }} · read ok ${t(s.koHlOkAt / 1000)} · error ${s.koHlError ?: "-"} · looked through ${t(s.extras[SyncEngine.KOHL_LOOKED]?.toLongOrNull())}")
+                val mods = s.koHlMods.filterKeys { !it.startsWith("local:") && !it.startsWith("ssh:") }
+                line("files known: ${mods.size} (${mods.keys.count { it.endsWith(".progress.json", true) }} places) · books folder ${s.koDavBooks ?: "-"}")
+                for ((path, mod) in mods.entries.sortedByDescending { e -> runCatching { java.time.ZonedDateTime.parse(e.value.substringBefore('|'), DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() }.getOrDefault(0L) }.take(12)) {
+                    line("    $mod  $path -> ${s.koHlDocs[path]?.let { d -> s.books[d]?.title ?: d } ?: "-"}")
+                }
+            }
+            s.koLocal?.let { line("folder on this phone: read ok ${t(s.koLocalOkAt / 1000)} · error ${s.koLocalError ?: "-"}") }
+            s.kosync?.let { line("KOSync server: ${runCatching { java.net.URI(it.server.trim()).host }.getOrNull() ?: "?"} · ok ${t(s.kosyncOkAt / 1000)} · error ${s.kosyncError ?: "-"}") }
+            line("read in KOReader: ${s.koreaderDocs.size} books · titles known ${s.koTitles.size}")
+            line()
+        }
         line("== Held / jump / refusal marks")
         for ((k, v) in s.extras.filterKeys { it.startsWith("jump.") || it.startsWith("k:") || it.startsWith("metron.") || it.startsWith("feeds.") }) line("$k = ${v.take(80)}")
         line()

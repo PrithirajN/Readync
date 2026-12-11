@@ -213,7 +213,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
                         }
                     }
                 }
-                CpTextField(paid, { v -> paid = v.filter { it.isDigit() || it == '.' }.take(8); paidFrom = null }, "What you paid (₹)", placeholder = "e.g. 399", keyboard = KeyboardType.Number)
+                CpTextField(paid, { v -> paid = v.filter { it.isDigit() || it == '.' }.take(8); paidFrom = null }, "What you paid (${io.github.prithirajn.readync.data.Money.symbol()})", placeholder = "e.g. ${io.github.prithirajn.readync.data.Money.example()}", keyboard = KeyboardType.Number)
                 Quiet(
                     when {
                         paidFrom != null -> "$paidFrom. Change it if you paid something else."
@@ -224,14 +224,14 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
                 )
                 // The prices found, to tap: the printed one, the list price, today's cheapest.
                 val chips = listOfNotNull(
-                    printed?.let { "Cover ₹${fmtPrice(it)}" to (it to null as String?) },
-                    quote?.mrp?.let { "List ₹${fmtPrice(it)}" to (it to quote?.mrpAt) },
-                    quote?.now?.let { "Now ₹${fmtPrice(it)}" + (quote?.nowAt?.let { s -> " · $s" } ?: "") to (it to quote?.nowAt) },
+                    printed?.let { "Cover ${rupees(it)}" to (it to null as String?) },
+                    quote?.mrp?.let { "List ${rupees(it)}" to (it to quote?.mrpAt) },
+                    quote?.now?.let { "Now ${rupees(it)}" + (quote?.nowAt?.let { s -> " · $s" } ?: "") to (it to quote?.nowAt) },
                 ).distinctBy { it.second.first }
                 if (chips.size > 1) {
                     VSpace(8)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        for ((label, v) in chips) PillButton(label, { paid = fmtPrice(v.first); where = v.second; paidFrom = label.substringBefore(" ₹").let { k -> if (k == "Cover") "Printed on the cover" else if (k == "List") "List price" else "Selling now" } }, outlined = paid != fmtPrice(v.first))
+                        for ((label, v) in chips) PillButton(label, { paid = fmtPrice(v.first); where = v.second; paidFrom = label.substringBefore(" ").let { k -> if (k == "Cover") "Printed on the cover" else if (k == "List") "List price" else "Selling now" } }, outlined = paid != fmtPrice(v.first))
                     }
                 }
                 VSpace(14)
@@ -272,6 +272,21 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
             PillButton("Your library & shop cards", { cardsOpen = true })
         }
         if (cardsOpen) CardsSheet { cardsOpen = false }
+        // An EPUB on this phone, straight to your CrossPoint reader (with a CrossPoint account).
+        if (mode == null && vm.state.value.account != null) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val pickEpub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    val name = runCatching {
+                        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    }.getOrNull()
+                    vm.sendFileToDevice(uri, name)
+                    onClose()
+                }
+            }
+            VSpace(8)
+            PillButton("Send an EPUB file to your CrossPoint", { pickEpub.launch(arrayOf("application/epub+zip")) })
+        }
         // The quickest way: the barcode on the back cover finds the exact edition.
         VSpace(8)
         BigButton(if (scanning) "Reading the barcode…" else "Scan the ISBN", { error = null; printed = null; readingLive = true }, busy = scanning)

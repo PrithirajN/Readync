@@ -657,6 +657,8 @@ internal fun AppViewModel.setCpToKo(on: Boolean) {
 
 internal fun AppViewModel.checkKoHighlights() {
     viewModelScope.launch {
+        // Check now reads every KOReader file again, whatever the storage says of them (11 Dec).
+        io { store.update { it.copy(extras = it.extras - io.github.prithirajn.readync.sync.fullReadKey(io.github.prithirajn.readync.sync.FULL_KOHL)) } }
         io { runCatching { io.github.prithirajn.readync.sync.Primary.within("koreader") { SyncEngine(store).pullKoHighlights() } } }
         Health.koHl(store.snapshot)?.let { notify(it.title, it.detail, error = it.level == Health.Level.BAD) }
     }
@@ -668,6 +670,7 @@ internal fun AppViewModel.removeMoon() {
 
 internal fun AppViewModel.checkMoon() {
     viewModelScope.launch {
+        io { store.update { it.copy(extras = it.extras - io.github.prithirajn.readync.sync.fullReadKey(io.github.prithirajn.readync.sync.FULL_MOON)) } }
         io { runCatching { io.github.prithirajn.readync.sync.Primary.within("moonreader") { SyncEngine(store).pullMoon() } } }
         Health.moon(store.snapshot)?.let { notify(it.title, it.detail, error = it.level == Health.Level.BAD) }
     }

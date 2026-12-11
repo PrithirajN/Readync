@@ -65,6 +65,24 @@ object SffArtifactAi {
         "just", "book", "books", "read", "reading", "new", "post", "thread", "review", "update",
     )
 
+    /**
+     * Words every entertainment headline uses: shared ones don't make two stories the same story
+     * ("'Blue Eye Samurai' Season 2 Trailer…" and "Italy's Oscar Submission … Trailer" are different news).
+     */
+    private val NEWS_WORDS = setOf(
+        "season", "seasons", "episode", "episodes", "series", "trailer", "teaser", "clip", "clips", "first", "look", "looks",
+        "official", "release", "released", "releases", "releasing", "date", "dates", "premiere", "premieres", "finale",
+        "movie", "movies", "film", "films", "show", "shows", "sequel", "prequel", "remake", "reboot", "adaptation", "adapting",
+        "novel", "novels", "story", "stories", "announced", "announces", "announcement", "reveals", "revealed", "reveal",
+        "gets", "getting", "coming", "comes", "watch", "streaming", "stream", "netflix", "prime", "video", "disney", "hulu",
+        "cast", "casts", "casting", "joins", "director", "directed", "writer", "author", "exclusive", "interview",
+        "part", "volume", "best", "list", "year", "years", "2024", "2025", "2026", "2027", "oscar", "oscars", "award",
+        "awards", "winner", "winners", "nominees", "submission", "horror", "fantasy", "science", "fiction", "sci-fi",
+        "anime", "animated", "series'", "here", "this", "week", "weekend", "today", "tonight", "trailers", "poster",
+        "posters", "image", "images", "photos", "details", "plot", "ending", "explained", "review", "reviews",
+        "theaters", "theatrical", "digital", "blu-ray", "4k", "home", "screen", "screens", "debut", "debuts", "global",
+    )
+
     private val SFF_ANCHOR_ENTITIES = listOf(
         "cosmere", "stormlight", "wind and truth", "mistborn", "sanderson", "dragonsteel",
         "dungeon crawler carl", "matt dinniman", "cradle", "will wight", "wandering inn", "pirateaba",
@@ -152,19 +170,22 @@ object SffArtifactAi {
 
     /** Extracts normalized content stems and anchor entities for clustering. */
     private fun extractSignature(item: SffFeedItem): Pair<Set<String>, Set<String>> {
-        val text = "${item.title} ${item.series.orEmpty()} ${item.author.orEmpty()} ${item.subtitle.orEmpty()}".lowercase()
-        val full = "$text ${item.summary.orEmpty().lowercase()}"
+        // The byline stays out of the words: one writer's different stories aren't one story.
+        val text = "${item.title} ${item.series.orEmpty()} ${item.subtitle.orEmpty()}".lowercase()
 
         val entities = HashSet<String>()
         item.series?.trim()?.lowercase()?.takeIf { it.length >= 4 }?.let { entities += "series:$it" }
         item.author?.substringBefore(",")?.trim()?.lowercase()?.takeIf { it.length >= 5 && !it.startsWith("@") }?.let { entities += "author:$it" }
         // Quoted book/series titles in headlines ("Wind and Truth", “Murderbot”)
         for (m in RX_5.findAll(item.title)) {
+            // An apostrophe inside a word ("Italy's") isn't an opening quote.
+            if (m.range.first > 0 && item.title[m.range.first - 1].isLetterOrDigit()) continue
             val q = m.groupValues[1].trim().lowercase()
             if (q !in STOP_WORDS && q.split(" ").size in 1..6) entities += "quote:$q"
         }
+        // Named in the headline itself (the summary names too much in passing), as whole words.
         for (anchor in SFF_ANCHOR_ENTITIES) {
-            if (full.contains(anchor)) entities += "anchor:$anchor"
+            if (Regex("\\b" + Regex.escape(anchor) + "\\b").containsMatchIn(text)) entities += "anchor:$anchor"
         }
 
         val tokens = Regex("[\\p{L}\\p{N}]{4,}")
@@ -187,27 +208,31 @@ object SffArtifactAi {
         val (entA, tokA) = sigA
         val (entB, tokB) = sigB
 
-        // 1. Exact same book title (each headline's base worked out once, not once per comparison)
-        if (baseA == baseB && baseA.length >= 5) return true
+        // What the two headlines share that isn't everyday news wording.
+        val sharedTokens = tokA.intersect(tokB)
+        val distinct = sharedTokens.filter { it !in NEWS_WORDS }
+        val distA = tokA.count { it !in NEWS_WORDS }
+        val distB = tokB.count { it !in NEWS_WORDS }
 
-        // 2. Shared specific quoted title or series or SFF anchor entity + at least 1 shared content token
+        // 1. Exact same book title, when the title is more than a word or two of news wording
+        if (baseA == baseB && baseA.length >= 5 && (distinct.size >= 2 || (a.series != null && a.series == b.series))) return true
+
+        // 2. The same quoted title, series or well-known name in both headlines, and something else in common
         val sharedSpecificEntities = entA.intersect(entB).filter {
             it.startsWith("series:") || it.startsWith("quote:") || it.startsWith("anchor:")
         }
-        val sharedTokens = tokA.intersect(tokB)
-        if (sharedSpecificEntities.isNotEmpty() && (sharedTokens.size >= 2 || a.source != b.source)) {
+        if (sharedSpecificEntities.isNotEmpty() && (distinct.size >= 2 || (a.source != b.source && distinct.isNotEmpty()))) {
             return true
         }
 
-        // 3. Shared author + shared content keywords across different sources
+        // 3. The same book author (not the same journalist at one outlet) and the same subject
         val sharedAuthors = entA.intersect(entB).filter { it.startsWith("author:") }
-        if (sharedAuthors.isNotEmpty() && sharedTokens.size >= 2) return true
+        if (sharedAuthors.isNotEmpty() && a.source != b.source && distinct.size >= 2) return true
 
-        // 4. High headline token overlap (Jaccard / overlap coefficient)
-        if (tokA.size >= 3 && tokB.size >= 3) {
-            val minSize = minOf(tokA.size, tokB.size).toDouble()
-            val overlap = sharedTokens.size / minSize
-            if (overlap >= 0.55 && sharedTokens.size >= 3) return true
+        // 4. Most of what each headline is about is in both
+        if (distA >= 3 && distB >= 3) {
+            val overlap = distinct.size / minOf(distA, distB).toDouble()
+            if (overlap >= 0.6 && distinct.size >= 3) return true
         }
         return false
     }
@@ -236,10 +261,10 @@ object SffArtifactAi {
         for (item in visible) {
             val sig = signatures[item] ?: continue
             val matchCluster = rawClusters.firstOrNull { group ->
-                // Check against the cluster's lead and first 2 members
-                group.take(3).any { existing ->
-                    shouldClubTogether(item, sig, existing, signatures[existing]!!, bases.getValue(item), bases.getValue(existing))
-                }
+                // The same story as the cluster's first one (so a cluster can't drift from story to story
+                // through a chain of loose matches), or as two of its first three.
+                fun same(existing: SffFeedItem) = shouldClubTogether(item, sig, existing, signatures[existing]!!, bases.getValue(item), bases.getValue(existing))
+                same(group.first()) || group.take(3).count { same(it) } >= 2
             }
             if (matchCluster != null && matchCluster.size < 8) {
                 matchCluster.add(item)

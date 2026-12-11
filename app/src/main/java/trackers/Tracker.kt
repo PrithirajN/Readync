@@ -405,6 +405,15 @@ interface Tracker {
     fun highlights(session: Session, link: Link): List<io.github.prithirajn.readync.source.Clipping> = emptyList()
     fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility)
 
+    /** Whether a progress update can carry the day you read (yesterday's reading on yesterday). */
+    val datesProgress: Boolean get() = false
+
+    /**
+     * Progress read on [readAt] (unix seconds) that is only now being sent: dated that day where the
+     * tracker allows it ([datesProgress]); otherwise sent as usual and dated today by the tracker.
+     */
+    fun pushProgressOn(session: Session, link: Link, percent: Int, visibility: Visibility, readAt: Long) = pushProgress(session, link, percent, visibility)
+
     /**
      * For a tracker that doesn't report progress to apps ([readsProgress] false): the percentage
      * its own site shows, read the way the page gets it, for the "What each tracker says" view.

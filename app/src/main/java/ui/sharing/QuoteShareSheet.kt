@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
@@ -486,7 +487,8 @@ fun QuoteShareSheet(
                     runCatching { context.startActivity(android.content.Intent.createChooser(send, if (standalone) "Share note" else "Share quote")) }
                 }, Modifier.weight(1f))
             }
-            if (filming) VideoStudio(QuoteVideo.Input(content.text, content.note, content.title, content.author, content.where, filmCover), plain) { filming = false }
+            if (filming) VideoStudio(QuoteVideo.Input(content.text, content.note, content.title, content.author, content.where, filmCover, genres = sectors.toList() + (facts?.genres ?: emptyList()),
+                inks = c.inks.map { it.ink.toArgb() }, dark = c.isDark), plain) { filming = false }
             said?.let { VSpace(8); AnimatedQuiet(it, color = c.faint) }
         }
     }

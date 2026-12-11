@@ -493,11 +493,26 @@ object StoryGraphTracker : Tracker {
         if (finished == null) return
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val page = bookPage(session, link)
-        // Only the newest read's own dates are changed; a new read is never made from here.
-        val path = editReadPath(page) ?: return
-        val formPage = request(session, "GET", path)
-        if (!formPage.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${formPage.code})")
-        val form = DateForm.parse(formPage.body) ?: throw ServiceException("StoryGraph's read-dates form wasn't found")
+        // A read is never made from here; the read these days belong to is edited (see ReadPick).
+        val paths = editReadPaths(page).take(6)
+        if (paths.isEmpty()) return
+        // What went before for this read (start|finish), when no new read has begun since.
+        val sent = link.datesSent.takeIf { started == null }?.split('|')
+        fun sentDay(i: Int) = sent?.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        val forms = ArrayList<Triple<String, HttpResponse, DateForm>>()
+        for (p in paths) {
+            val fp = request(session, "GET", p)
+            if (!fp.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${fp.code})")
+            val f = DateForm.parse(fp.body) ?: throw ServiceException("StoryGraph's read-dates form wasn't found")
+            forms += Triple(p, fp, f)
+        }
+        val choice = ReadPick.pick(forms.map { it.third.current() }, started, finished, sentDay(0), sentDay(1))
+        if (choice == ReadPick.ALREADY) return
+        if (choice == ReadPick.NONE) {
+            val (s0, f0) = forms.first().third.current()
+            throw ServiceException("StoryGraph's newest read has other days (${s0 ?: "?"} to ${f0 ?: "?"}), so it wasn't changed and no read was added; set $finished there by hand if it's this read")
+        }
+        val (path, formPage, form) = forms[choice]
         val fields = form.fill(started, finished) ?: throw ServiceException("StoryGraph's read-dates form has no date fields")
         val token = fields["authenticity_token"] ?: csrfOf(formPage.body)
         val formPagePath = path.substringBefore('?')
@@ -520,6 +535,11 @@ object StoryGraphTracker : Tracker {
         )
         if (r.code != 200 && !r.isRedirect) throw ServiceException("StoryGraph didn't take the dates (HTTP ${r.code})")
     }
+
+    /** Every read's edit link on the book page, newest first (the highest read id; they only grow). */
+    internal fun editReadPaths(page: String): List<String> =
+        RX_12.findAll(page).map { Html.decode(it.groupValues[1]) }.distinct()
+            .sortedByDescending { p -> RX_12_ID.find(p)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toLongOrNull() ?: 0L }.toList()
 
     /** Where the newest read's dates are edited, from the book page; null when it has none to edit. */
     internal fun editReadPath(page: String): String? =
@@ -563,6 +583,33 @@ object StoryGraphTracker : Tracker {
                 }
             }
             return if (found) out else null
+        }
+
+        /** The start and finish days the form holds now (null where it has none, or only part of one). */
+        fun current(): Pair<java.time.LocalDate?, java.time.LocalDate?> {
+            val parts = HashMap<String, Int>()
+            var startDate: java.time.LocalDate? = null; var endDate: java.time.LocalDate? = null
+            for ((name, value) in values) {
+                val n = name.lowercase()
+                val isStart = "start" in n || "began" in n || "from" in n
+                if (name in dateInputs) {
+                    val d = runCatching { java.time.LocalDate.parse(value) }.getOrNull()
+                    if (isStart) startDate = d else endDate = d
+                    continue
+                }
+                val part = when { RX_14.containsMatchIn(n) -> "day"; "month" in n -> "month"; "year" in n -> "year"; else -> null } ?: continue
+                val v = value.trim().toIntOrNull()
+                    ?: if (part == "month") monthNumber(value, options[name]) else null
+                v?.let { parts[(if (isStart) "s" else "f") + part] = it }
+            }
+            fun day(k: String) = runCatching { java.time.LocalDate.of(parts.getValue(k + "year"), parts.getValue(k + "month"), parts.getValue(k + "day")) }.getOrNull()
+            return (startDate ?: day("s")) to (endDate ?: day("f"))
+        }
+
+        private fun monthNumber(value: String, opts: List<Pair<String, String>>?): Int? {
+            val label = opts?.firstOrNull { it.first == value }?.second ?: value
+            if (label.isBlank()) return null
+            return java.time.Month.entries.firstOrNull { it.name.startsWith(label.trim().take(3).uppercase()) }?.value
         }
 
         /** The menu choice for [number] (or a month's [word]), in the form the menu uses. */
@@ -662,6 +709,17 @@ object StoryGraphTracker : Tracker {
             r = request(session, "POST", "/update-status.js?book_id=$id&status=rereading", body, ajaxHeaders(csrf, "$BASE/books/$id"))
         }
         if (!(r.ok || r.isRedirect)) throw ServiceException("StoryGraph didn't accept the status (HTTP ${r.code})")
+    }
+
+    /** A progress entry carries its day (the journal's date), so yesterday's reading lands on yesterday. */
+    override val datesProgress = true
+
+    override fun pushProgressOn(session: Session, link: Link, percent: Int, visibility: Visibility, readAt: Long) {
+        // The reading journal's progress entry, dated the day you read (no words), as StoryGraph's own form does.
+        journalEntry(session, link, percent.coerceIn(0, 100), "", readAt = readAt)
+        val now = runCatching { percentFrom(bookPage(session, link)) }.getOrNull()
+        // Not shown at the new place: the usual update (dated today) so the progress at least goes out.
+        if (now != null && kotlin.math.abs(now - percent) > 1) pushProgress(session, link, percent, visibility)
     }
 
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
@@ -812,7 +870,7 @@ object StoryGraphTracker : Tracker {
         return Html.decode(r.body.replace(RX_27, " ").replace(RX_28, " "))
     }
 
-    private fun journalEntry(session: Session, link: Link, progress: Int?, note: String, clip: io.github.prithirajn.readync.source.Clipping? = null) {
+    private fun journalEntry(session: Session, link: Link, progress: Int?, note: String, clip: io.github.prithirajn.readync.source.Clipping? = null, readAt: Long? = null) {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val html = bookPage(session, link)
         val csrf = csrfOf(html)
@@ -833,7 +891,7 @@ object StoryGraphTracker : Tracker {
         // Dated the day the passage was highlighted (so entries sent again later sit where they belong
         // in the journal), else today.
         val now = java.util.Calendar.getInstance().apply {
-            clip?.createdAt?.takeIf { it in 1..(System.currentTimeMillis() / 1000) }?.let { timeInMillis = it * 1000 }
+            (clip?.createdAt ?: readAt)?.takeIf { it in 1..(System.currentTimeMillis() / 1000) }?.let { timeInMillis = it * 1000 }
         }
         fun body(byPage: Boolean) = Http.form(
             "authenticity_token" to csrf,
@@ -871,5 +929,41 @@ object StoryGraphTracker : Tracker {
         for (c in entries) {
             postHighlight(session, link, percent, c, null)
         }
+    }
+}
+
+/**
+ * Which of a book's reads (newest first, as their start and finish days) a sync's days belong to,
+ * so one reading is one read. In order: a read already finishing that day ([ALREADY], unless its
+ * start is missing and one is given); the open read (no finish); the read started that day
+ * ([started], else [sentStart], the start sent before for this read); the read finishing on the day
+ * sent before ([sentFinish], corrected here since); a read finishing within [NEAR_DAYS] days.
+ * [NONE] when none of them is this read: nothing is changed (a read is never added from here).
+ */
+internal object ReadPick {
+    const val ALREADY = -1
+    const val NONE = -2
+    const val NEAR_DAYS = 3L
+
+    /** The read (closest finish) of this reading, [start] to [finish], among reads with days. */
+    fun overlapping(reads: List<Pair<java.time.LocalDate?, java.time.LocalDate?>>, start: java.time.LocalDate, finish: java.time.LocalDate): Int? =
+        reads.indices.filter { i ->
+            val (s, f) = reads[i]
+            f != null && !f.isBefore(start.minusDays(NEAR_DAYS)) && (s == null || !s.isAfter(finish.plusDays(NEAR_DAYS)))
+        }.minByOrNull { i -> kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(reads[i].second, finish)) }
+
+    fun pick(
+        reads: List<Pair<java.time.LocalDate?, java.time.LocalDate?>>, started: java.time.LocalDate?, finished: java.time.LocalDate,
+        sentStart: java.time.LocalDate?, sentFinish: java.time.LocalDate?,
+    ): Int {
+        reads.indexOfFirst { it.second == finished }.takeIf { it >= 0 }?.let { i -> return if (started != null && reads[i].first == null) i else ALREADY }
+        reads.indexOfFirst { it.second == null }.takeIf { it >= 0 }?.let { return it }
+        (started ?: sentStart)?.let { st -> reads.indexOfFirst { it.first == st }.takeIf { it >= 0 }?.let { return it } }
+        sentFinish?.let { sf -> reads.indexOfFirst { it.second == sf }.takeIf { it >= 0 }?.let { return it } }
+        // A read that finished after this reading began (and didn't start after it ended): the
+        // tracker dated it itself (marked read "today", started when the shelf changed).
+        (started ?: sentStart)?.let { st -> overlapping(reads, st, finished)?.let { return it } }
+        return reads.indices.mapNotNull { i -> reads[i].second?.let { f -> i to kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(f, finished)) } }
+            .filter { it.second <= NEAR_DAYS }.minByOrNull { it.second }?.first ?: NONE
     }
 }

@@ -411,7 +411,8 @@ internal fun AppViewModel.trackFromLink(url: String, target: Double?, done: (Str
         val key = r.document ?: return@launch
         if (!r.ok) return@launch
         val job = "price:fill:$key"
-        val shops = bp.shops.joinToString(", ") { it.name }
+        // The tracked book's own country's shops (a UK page: Amazon.co.uk, Waterstones, Blackwell's).
+        val shops = bp.shopsIn(io.github.prithirajn.readync.data.Regions.byCode(store.snapshot.priceWatch[key]?.region) ?: io.github.prithirajn.readync.data.Regions.current).joinToString(", ") { it.name }
         io.github.prithirajn.readync.sync.ShareJobs.progress(job, "Looking for “${r.title ?: "it"}” at $shops")
         try {
             io { runCatching { bp.lookElsewhere(store, key) } }
@@ -438,8 +439,10 @@ internal fun AppViewModel.importWishList(url: String, done: (String, Boolean) ->
                 val now = System.currentTimeMillis() / 1000
                 store.update { s ->
                     var watch = s.priceWatch
+                    // The list's own country (amazon.co.uk's list is priced in pounds), else yours.
+                    val r = io.github.prithirajn.readync.data.Regions.ofAmazon(url.trim()) ?: io.github.prithirajn.readync.data.Regions.current
                     for (item in items) {
-                        val link = "https://www.amazon.in/dp/${item.asin}"
+                        val link = "https://${r.amazonHost}/dp/${item.asin}"
                         val inLibrary = s.bookLike(item.title, item.author)
                         val existing = watch.values.firstOrNull { w -> w.links["amazon"]?.contains(item.asin) == true || (inLibrary != null && w.document == inLibrary.document) }
                         if (existing != null) { had++; continue }
@@ -449,6 +452,7 @@ internal fun AppViewModel.importWishList(url: String, done: (String, Boolean) ->
                             key, since = now, title = inLibrary?.displayTitle ?: item.title, author = inLibrary?.author ?: item.author,
                             isbn = inLibrary?.isbn, cover = inLibrary?.coverUrl ?: item.cover,
                             links = mapOf("amazon" to link), pinned = setOf("amazon"), history = listOfNotNull(point.takeIf { p -> p.price != null }),
+                            region = r.code,
                         ))
                         added++
                     }
@@ -1092,4 +1096,11 @@ internal fun AppViewModel.removeMal() {
         io { store.update { it.copy(mangaLinks = it.mangaLinks.copy(mal = null, malOkAt = 0L, malError = null, malSent = emptyMap())) } }
         notify("MyAnimeList disconnected", "Nothing was changed on MyAnimeList; your volumes remain in your library.")
     }
+}
+
+/** Where you buy books (Deals › Shops in…): kept on the phone; new watches and Kindle sign-in follow it. */
+internal fun AppViewModel.setRegion(code: String) {
+    val r = io.github.prithirajn.readync.data.Regions.byCode(code) ?: return
+    store.update { s -> s.copy(extras = s.extras + (io.github.prithirajn.readync.data.Regions.KEY to r.code)) }
+    notify("Shopping in ${r.name}", "New books are priced at ${io.github.prithirajn.readync.source.BookPrices.lookedAt(r)}.")
 }

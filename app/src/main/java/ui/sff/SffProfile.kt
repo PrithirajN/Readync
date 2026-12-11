@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,7 +36,8 @@ import io.github.prithirajn.readync.ui.theme.CpType
 import io.github.prithirajn.readync.ui.theme.Lora
 
 /**
- * Saved: the stories you kept for later, the ones you've read lately, the big-news alerts, where
+ * Saved: a line of how you read (saved, read this week, minutes), the stories you kept for later
+ * (each can go), what you've read lately by day, then the news settings: big-news alerts, where
  * the news comes from (and the outlets you've hidden), and the social accounts you follow.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -48,62 +50,116 @@ internal fun SffSaved(
 ) {
     val c = Cp.colors
     val sky = state.sffSky
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val history = sky.history.filter { it.seconds >= 10 }
+    val nowSec = System.currentTimeMillis() / 1000
+    val week = history.filter { nowSec - it.at < 7 * 86400 }
+    Column(Modifier.padding(bottom = 12.dp)) {
+        // How you read the news.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            StatTile("${sky.saved.size}", "saved", Modifier.weight(1f))
+            StatTile("${week.size}", "read this week", Modifier.weight(1f))
+            StatTile("${week.sumOf { it.seconds } / 60}", "minutes reading", Modifier.weight(1f))
+        }
+
+        SectionHead("Saved for later", note = sky.saved.size.takeIf { it > 0 }?.toString())
         if (sky.saved.isEmpty()) {
-            CpCard {
-                Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                    Text("Nothing saved yet", style = CpType.bodyStrong, color = c.text)
-                    Quiet("Save a story from its ⋯ menu or the reader, and it waits here.")
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                CpCard {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(c.accentTint), contentAlignment = Alignment.Center) {
+                            LucideIcon(io.github.prithirajn.readync.R.drawable.lucide_bookmark, Modifier.size(18.dp), c.accentText)
+                        }
+                        HSpace(14)
+                        Column(Modifier.weight(1f)) {
+                            Text("Nothing saved yet", style = CpType.bodyStrong, color = c.text)
+                            Quiet("Tap the bookmark in the reader, or Save in a story's ⋯ menu, and it waits here.")
+                        }
+                    }
                 }
             }
         } else {
-            SectionTitle("Saved for later")
-            Quiet("${sky.saved.size} stor${if (sky.saved.size == 1) "y" else "ies"}")
-            VSpace(4)
             for (item in sky.saved.take(40)) {
-                ItemRow(item.aiHeadline ?: item.title, item.source.substringBefore(" ·"), item.coverUrl) { onOpenItem(item) }
+                ItemRow(
+                    item.aiHeadline ?: item.title,
+                    listOfNotNull(item.source.substringBefore(" ·"), item.publishedAt.takeIf { it > 0 }?.let { ago(it * 1000) }).joinToString("  ·  "),
+                    item.coverUrl,
+                    onRemove = { vm.sffSave(item) },
+                ) { onOpenItem(item) }
             }
         }
 
-        val history = sky.history.filter { it.seconds >= 10 }
         if (history.isNotEmpty()) {
-            VSpace(22)
-            SectionTitle("Read lately")
-            Quiet("${history.size} stories · ${history.sumOf { it.seconds } / 60} min reading")
-            VSpace(4)
-            for (h in history.take(20)) {
-                ItemRow(h.title, "${h.source.substringBefore(" ·")} · ${ago(h.at * 1000)}", h.coverUrl) { onOpenRead(h) }
+            SectionHead("Read lately", note = "${history.size}")
+            val today = java.time.LocalDate.now()
+            var lastDay: String? = null
+            for (h in history.take(24)) {
+                val d = java.time.Instant.ofEpochSecond(h.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                val day = when { d == today -> "Today"; d == today.minusDays(1) -> "Yesterday"; d.isAfter(today.minusDays(7)) -> "This week"; else -> "Earlier" }
+                if (day != lastDay) {
+                    lastDay = day
+                    Text(day.uppercase(), style = CpType.small.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), color = c.faint, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 2.dp))
+                }
+                ItemRow(h.title, "${h.source.substringBefore(" ·")}  ·  ${(h.seconds / 60).coerceAtLeast(1)} min read", h.coverUrl) { onOpenRead(h) }
             }
         }
 
-        VSpace(22)
-        SectionTitle("Alerts")
-        SettingRow("Big news about your series and authors") { CpToggle(sky.bigNews, { vm.sffAlerts(bigNews = it) }, "Big news alerts") }
-        Quiet("Three a day at most, never spoilers.", color = c.faint)
-
-        VSpace(22)
-        Sources(vm, state)
-
-        VSpace(18)
-        SocialFollowCard(vm = vm, followed = state.settings.sffSocials)
+        SectionHead("News settings")
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            CpCard {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LucideIcon(io.github.prithirajn.readync.R.drawable.lucide_bell, Modifier.size(18.dp), c.accentText)
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text("Big news about your series and authors", style = CpType.bodyStrong, color = c.text)
+                        Quiet("Three a day at most, never spoilers.", color = c.faint)
+                    }
+                    CpToggle(sky.bigNews, { vm.sffAlerts(bigNews = it) }, "Big news alerts")
+                }
+            }
+            VSpace(10)
+            Sources(vm, state)
+            VSpace(10)
+            SocialFollowCard(vm = vm, followed = state.settings.sffSocials)
+        }
     }
 }
 
+/** A number and what it counts, on a small card. */
 @Composable
-private fun ItemRow(title: String, sub: String, cover: String?, onTap: () -> Unit) {
+private fun StatTile(value: String, label: String, modifier: Modifier) {
     val c = Cp.colors
-    Row(
-        Modifier.fillMaxWidth().clip(CpShapes.control).bouncyClickable(CpShapes.control, pressedScale = 0.99f, onClickLabel = "Read") { onTap() }.padding(vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 12.dp, vertical = 12.dp)) {
+        Text(value, fontFamily = Lora, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = c.text)
+        Text(label, style = CpType.small, color = c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A story you kept or read: headline and where it's from on the left, its picture on the right, and (saved ones) a way to let it go. */
+@Composable
+private fun ItemRow(title: String, sub: String, cover: String?, onRemove: (() -> Unit)? = null, onTap: () -> Unit) {
+    val c = Cp.colors
+    val pic = if (cover.isNullOrBlank()) Picture.None else rememberPicture(cover)
+    Column(
+        Modifier.fillMaxWidth().bouncyClickable(RoundedCornerShape(0.dp), pressedScale = 0.99f, onClickLabel = "Read") { onTap() }.padding(start = 16.dp, end = 10.dp),
     ) {
-        if (!cover.isNullOrBlank()) {
-            StoryImage(cover, Modifier.size(60.dp).clip(RoundedCornerShape(12.dp)))
-            HSpace(12)
+        Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontFamily = Lora, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                VSpace(4)
+                Text(sub, style = CpType.small, color = c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (pic != Picture.None) {
+                HSpace(12)
+                StoryImage(cover, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), picture = pic)
+            }
+            if (onRemove != null) {
+                HSpace(4)
+                Box(Modifier.size(36.dp).clip(CircleShape).bouncyClickable(CircleShape, pressedScale = 0.9f, onClickLabel = "Remove from Saved") { onRemove() }, contentAlignment = Alignment.Center) {
+                    LucideIcon(io.github.prithirajn.readync.R.drawable.lucide_x, Modifier.size(15.dp), c.quiet)
+                }
+            } else HSpace(6)
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontFamily = Lora, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Quiet(sub, maxLines = 1)
-        }
+        Box(Modifier.padding(end = 6.dp).fillMaxWidth().height(1.dp).background(c.divider))
     }
 }
 

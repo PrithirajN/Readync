@@ -33,6 +33,16 @@ object Exports {
 
     class ExportException(message: String) : Exception(message)
 
+    /** The web novels as of this run, so a highlight can name its chapter (and link it). */
+    @Volatile internal var webNovels: Map<String, io.github.prithirajn.readync.data.WebNovel> = emptyMap()
+
+    internal fun chapterOf(c: io.github.prithirajn.readync.source.Clipping): io.github.prithirajn.readync.source.WebChapter? =
+        runCatching { io.github.prithirajn.readync.source.WebChapters.forClip(webNovels[c.document], c) }.getOrNull()
+
+    /** The chapter as written beside a highlight: a web novel's from its site, else the reader's own heading. */
+    internal fun chapterName(c: io.github.prithirajn.readync.source.Clipping): String? =
+        chapterOf(c)?.let { io.github.prithirajn.readync.source.WebChapters.label(it) } ?: c.chapter?.takeIf { it.isNotBlank() }
+
     /** Each book here with its highlights and notes, in reading order (where in the book, then when). */
     fun books(s: Snapshot): List<Pair<Book, List<Highlights.Item>>> =
         s.books.values.filter { !it.held }.mapNotNull { b ->
@@ -73,6 +83,8 @@ object Exports {
             c.percent != null -> o.put("location", Math.round(c.percent * 1000).toInt()).put("location_type", "order")
         }
         if (c.createdAt > 0) o.put("highlighted_at", iso(c.createdAt))
+        // A web novel's highlight opens its chapter on the story's site.
+        chapterOf(c)?.let { o.put("highlight_url", it.url) }
         return o
     }
 
@@ -148,7 +160,7 @@ object Exports {
         val c = i.clip
         val out = ArrayList<JSONObject>()
         val day = if (c.createdAt > 0) java.time.Instant.ofEpochSecond(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() else null
-        val where = listOfNotNull(c.chapter?.takeIf { it.isNotBlank() }, HighlightPosition.label(c), day, i.from).joinToString(" · ")
+        val where = listOfNotNull(chapterName(c), HighlightPosition.label(c), day, i.from).joinToString(" · ")
         if (isNote(c.id)) {
             out += block("callout", JSONObject().put("rich_text", rich(c.text.trim())).put("icon", JSONObject().put("type", "emoji").put("emoji", "📝")))
         } else {
@@ -245,7 +257,7 @@ object Exports {
         for (i in items) {
             val c = i.clip
             val day = if (c.createdAt > 0) java.time.Instant.ofEpochSecond(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() else null
-            val where = listOfNotNull(c.chapter?.takeIf { it.isNotBlank() }, HighlightPosition.label(c), day).joinToString(" · ")
+            val where = listOfNotNull(chapterOf(c)?.let { "[${io.github.prithirajn.readync.source.WebChapters.label(it).replace("]", ")")}](${it.url})" } ?: c.chapter?.takeIf { it.isNotBlank() }, HighlightPosition.label(c), day).joinToString(" · ")
             if (isNote(c.id)) {
                 appendLine("> [!note] Note" + (if (where.isNotBlank()) " · $where" else ""))
                 c.text.trim().lines().forEach { appendLine("> $it") }
@@ -313,6 +325,7 @@ object Exports {
 
     /** Each set-up export brought up to date; each one's problem kept for its card (and the others carry on). */
     fun run(store: Store) {
+        webNovels = store.snapshot.webNovels
         val jobs = listOf("readwise" to ::pushReadwise, "notion" to ::pushNotion, "obsidian" to ::pushObsidian)
         for ((name, job) in jobs) {
             // Readwise and Notion get your highlights from one phone only (Obsidian writes to this phone's own vault).

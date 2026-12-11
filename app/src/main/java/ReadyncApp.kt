@@ -66,6 +66,11 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         val appStart = android.os.SystemClock.elapsedRealtime()
         Startup.note("before app", Startup.sinceStart())
         super.onCreate()
+        // Where the phone is (SIM, else mobile network), for the country Deals starts in. Read here, kept here.
+        io.github.prithirajn.readync.data.Regions.phoneCountry = runCatching {
+            val tm = getSystemService(android.telephony.TelephonyManager::class.java)
+            (tm?.simCountryIso?.ifBlank { null } ?: tm?.networkCountryIso?.ifBlank { null })?.uppercase()
+        }.getOrNull()
         // The reading sim (pro) runs its 3D engine in a process of its own (":sim"); nothing of the
         // app's own start (the store, syncs, posting, migrations) may run there, or two processes
         // would write the same files.
@@ -79,6 +84,9 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
                 .also { Startup.note("keystore", KeystoreSecrets.spentNanos.get() / 1_000_000) }
         }
         Thread(storeLoad, "store-load").apply { priority = Thread.MAX_PRIORITY }.start()
+        // Web novels' chapter lists, a file per story.
+        io.github.prithirajn.readync.source.WebChapters.dir = File(filesDir, "webchapters")
+        io.github.prithirajn.readync.source.SessionLog.dir = File(filesDir, "sessions")
         // What went wrong, written down if the app ever closes on its own (offered to share next time).
         CrashLog.install(this)
         // Look like the system WebView, which is what signed in to StoryGraph and Goodreads. Asking for
@@ -189,6 +197,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             runCatching { io.github.prithirajn.readync.sync.FeedsWorker.schedule(this) }
             // The Sunday reading recap (on unless turned off on Stats).
             runCatching { io.github.prithirajn.readync.sync.WeeklyRecap.schedule(this) }
+            runCatching { io.github.prithirajn.readync.sync.AutoBackup.cleanUp(this); io.github.prithirajn.readync.sync.BackupWorker.schedule(this) }
             watchForWidget()
         }, "app-start").start()
         Startup.note("app", android.os.SystemClock.elapsedRealtime() - appStart)

@@ -1183,6 +1183,7 @@ private fun BookSheet(
                 }
                     // Where the position comes from, how the reading went, and what's linked to it.
                     ReadingStatsCard(book)
+                    BookTimeCard(book, state.readingDays[book.document])
                     DayByDayCard(state.readingDays[book.document])
                     FitsYourGap(book, state.readingDays[book.document])
                 // What's around the book (going deeper, other forms of it, your scores and cards), apart from
@@ -1194,16 +1195,17 @@ private fun BookSheet(
                     AudiobookCard(vm, state, book)
                     // Your rubric scores for it (when you've set up a rubric under Activity › Rating rubric).
                     RubricCard(vm, state, book)
-                    // The book as one shareable card: its cover large, your stars, rubric and review; and its journal page.
+                    // The book's share cards (the cover card among them: its cover large, your stars, rubric and
+                    // review; and where you are, a boarding pass, its days stamped, its heartbeat…); and its journal page.
                     run {
-                        var coverCard by remember(book.document) { mutableStateOf(false) }
+                        var cards by remember(book.document) { mutableStateOf(false) }
                         var journal by remember(book.document) { mutableStateOf(false) }
                         VSpace(12)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (book.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED || book.rating != null) PillButton("Share a cover card", { coverCard = true })
+                            PillButton("Share cards", { cards = true })
                             if (CollectionHooks.available) PillButton("Journal page", { journal = true })
                         }
-                        if (coverCard) CoverCardSheet(state, book) { coverCard = false }
+                        if (cards) BookCardsSheet(state, book) { cards = false }
                         if (journal) JournalSheet(state, book) { journal = false }
                     }
                 

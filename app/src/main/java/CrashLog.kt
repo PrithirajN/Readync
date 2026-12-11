@@ -85,7 +85,9 @@ object CrashLog {
             val whenText = java.time.Instant.ofEpochMilli(e.timestamp).atZone(java.time.ZoneId.systemDefault()).format(fmt)
             val where = if (e.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) "while open" else "in the background"
             val mem = if (e.rss > 0) " · memory ${e.rss / 1024} MB" else ""
-            log("Readync closed unexpectedly ($whenText, $where): $why" + (e.description?.takeIf { it.isNotBlank() }?.let { " · ${it.take(140)}" } ?: "") + mem)
+            // Which part: the app itself, or the browser process its web pages run in.
+            val part = if (e.processName?.contains("sandboxed_process") == true || e.processName?.contains("webview", ignoreCase = true) == true) " (its web pages)" else ""
+            log("Readync closed unexpectedly$part ($whenText, $where): $why" + (e.description?.takeIf { it.isNotBlank() }?.let { " · ${it.take(140)}" } ?: "") + mem)
             if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == android.app.ApplicationExitInfo.REASON_ANR) runCatching {
                 val trace = e.traceInputStream?.use { s ->
                     val buf = java.io.ByteArrayOutputStream(); val chunk = ByteArray(16_384)

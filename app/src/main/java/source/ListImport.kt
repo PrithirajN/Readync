@@ -5,12 +5,13 @@ private val RX_LINK = Regex("""(?i)^https?://\S+$""")
 private val RX_ISBN = Regex("""^(?:97[89])?\d{9}[\dX]$""")
 private val RX_BW = Regex("""(?:https://www\.bookswagon\.com)?/book/[^/"'?#\s]+/(\d{13})""")
 private val RX_AB = Regex("""(?:https://(?:www\.)?atlanticbooks\.com)?/(?:collections/[^/]+/)?products/([a-z0-9][a-z0-9-]*)""")
+private val RX_PRODUCT = Regex("""/(?:collections/[^/]+/)?products/([a-z0-9][a-z0-9-]*)""")
 private val RX_SPACES = Regex("\\s+")
 private val RX_COVER_WORDS = Regex("""(?i)^(?:(?:book\s+)?cover(?:\s+image)?\s+(?:not\s+available\s+)?(?:of|for)|image\s+of|picture\s+of)\s+""")
 
 /**
- * Lists of books to track on Deals that aren't an Amazon wish list: a Bookswagon or Atlantic Books
- * wishlist (read off the page you're signed in to, in the app), or a plain CSV file. Each comes out
+ * Lists of books to track on Deals that aren't an Amazon wish list: a Bookswagon, Atlantic Books,
+ * Crossword, Kitabay or Champaca wishlist (read off the page you're signed in to, in the app), or a plain CSV file. Each comes out
  * as [Row]s, tracked by [io.github.prithirajn.readync.ui.importList].
  */
 object ListImport {
@@ -28,6 +29,18 @@ object ListImport {
         WishShop(
             "atlantic", "Atlantic Books", "https://atlanticbooks.com/account",
             "Sign in, open your wishlist (the heart, or from your account), scroll to its end, then tap Import.",
+        ),
+        WishShop(
+            "crossword", "Crossword", "https://www.crossword.in/account",
+            "Sign in, open your wishlist (the heart at the top, or from your account), scroll to its end, then tap Import.",
+        ),
+        WishShop(
+            "kitabay", "Kitabay", "https://kitabay.com/a/wishlist-hero/wishlist",
+            "Sign in if it asks, let your wishlist show, scroll to its end, then tap Import.",
+        ),
+        WishShop(
+            "champaca", "Champaca", "https://champaca.in/account",
+            "Sign in, open your wishlist (or a list you saved), scroll to its end, then tap Import.",
         ),
     )
 
@@ -62,6 +75,14 @@ return JSON.stringify(out);})()"""
                 "atlantic" -> RX_AB.find(href)?.let { m ->
                     val h = m.groupValues[1]
                     out.putIfAbsent(h, Row(title = name, link = "https://atlanticbooks.com/products/$h"))
+                }
+                // Other Shopify shops: their own /products/ pages (a related-books row on another shop's site isn't taken).
+                else -> BookPrices.SHOPIFY[shop]?.let { base ->
+                    val host = BookPrices.host(base)
+                    if (BookPrices.host(href) == host) RX_PRODUCT.find(href)?.let { m ->
+                        val h = m.groupValues[1]
+                        out.putIfAbsent(h, Row(title = name, link = "$base/products/$h"))
+                    }
                 }
             }
         }

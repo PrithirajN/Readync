@@ -174,3 +174,27 @@ internal fun SyncEngine.refreshSerials() {
         }
     }
 }
+
+/**
+ * Web novels' chapter lists (for which chapter each highlight is in, and chapter-based progress),
+ * read from the story's site: when there's none yet, or the story has more chapters than the list,
+ * at most a day apart; a few stories a sync, those with highlights and those you're reading first.
+ */
+internal fun SyncEngine.webChapterLists() {
+    val now = System.currentTimeMillis() / 1000
+    val wc = io.github.prithirajn.readync.source.WebChapters
+    val s = store.snapshot
+    val withClips = runCatching { Highlights.all(s).map { it.clip.document }.toSet() }.getOrDefault(emptySet())
+    val due = s.webNovels.entries.filter { (doc, w) ->
+        val book = s.books[doc] ?: return@filter false
+        if (book.held) return@filter false
+        val wanted = doc in withClips || book.status == ReadStatus.READING
+        if (!wanted) return@filter false
+        val have = wc.cached(w.url)
+        have == null || ((w.chapters ?: 0) > have.size && now - wc.cachedAt(w.url) >= DAY / 4) || now - wc.cachedAt(w.url) >= 7 * DAY
+    }.sortedByDescending { it.key in withClips }.take(3)
+    for ((doc, w) in due) {
+        val list = runCatching { wc.refresh(w.url) }.getOrNull()
+        if (list != null) store.log(null, "Read ${list.size} chapters of \u201C${s.books[doc]?.displayTitle}\u201D from ${w.site}")
+    }
+}

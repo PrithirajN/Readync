@@ -190,7 +190,11 @@ object GoodreadsTracker : Tracker {
         val id = link.externalId ?: throw ServiceException("Link this book on Goodreads first")
         val day = finished ?: return // Goodreads' "date read" is the finish; a start rides along with it.
         val (editUrl, html, state) = editor(session, id)
-        val sessions = GoodreadsEditor.finishedSessions(state, day, started, System.currentTimeMillis()) ?: return
+        // What went before for this read (start|finish), when no new read has begun since (a start
+        // goes again only after "Read again", so no start now = the same read).
+        val sent = link.datesSent.takeIf { started == null }?.split('|')
+        fun sentDay(i: Int) = sent?.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        val sessions = GoodreadsEditor.finishedSessions(state, day, started, System.currentTimeMillis(), sentStart = sentDay(0), sentFinish = sentDay(1)) ?: return
         submit(session, id, editUrl, html, GoodreadsEditor.body(state, state.reviewText, sessions, state.sessions), needsReview = false)
         val check = editor(session, id).third
         if (!GoodreadsEditor.hasDay(check, day)) throw ServiceException("Goodreads didn't keep the finish date")

@@ -124,10 +124,13 @@ class KoHighlightsClient(account: Account) {
     )
 
     /** Folders holding the plugins' files: [hints] if they still have some, else found. */
-    fun findFolders(hints: List<String> = emptyList()): List<String> {
-        val ok = hints.filter { h -> runCatching { dav.list(dav.urlFor(h)) }.getOrDefault(emptyList()).any { !it.folder && isSyncFile(it.path) } }
-        if (ok.isNotEmpty()) return ok
-        return dav.findFolders(likely, max = 3) { isSyncFile(it.path) }
+    fun findFolders(hints: List<String> = emptyList(), lookAgain: Boolean = false): List<String> {
+        val ok = hints.filter { h -> runCatching { dav.list(dav.urlFor(h)) }.getOrDefault(emptyList()).any { !it.folder && (isSyncFile(it.path) || isProgressFile(it.path)) } }
+        if (ok.isNotEmpty() && !lookAgain) return ok
+        // Looked for again now and then (11 Dec): the plugin may have been pointed at another folder, and the
+        // old one, still holding last week's files, would otherwise be read for ever.
+        val found = dav.findFolders(likely, max = 3) { isSyncFile(it.path) || isProgressFile(it.path) }
+        return (ok + found).distinctBy { it.trimEnd('/').lowercase() }
     }
 
     /**
@@ -142,19 +145,23 @@ class KoHighlightsClient(account: Account) {
         for (folder in folders) {
             val entries = dav.list(dav.urlFor(folder)).filter { !it.folder }
             // AnnotationSync's position files, when asked for.
-            if (positions != null) for (e in entries.filter { isProgressFile(it.path) }) {
+            // AnnotationSync's position files: tiny, so the newest few are read every time, changed or not
+            // (11 Dec: a file KOReader had rewritten went unread when the server's date for it didn't move).
+            if (positions != null) for ((i, e) in entries.filter { isProgressFile(it.path) }.sortedByDescending { modifiedAt(it.modified) }.withIndex()) {
                 val rel = dav.relative(e.path)
-                if (e.modified != null && known[rel] == e.modified) { seen[rel] = e.modified; continue }
+                val stamp = e.stamp
+                if (i >= ALWAYS_READ_PLACES && stamp != null && known[rel] == stamp) { seen[rel] = stamp; continue }
                 val bytes = dav.fetch(rel) ?: continue
                 parseProgress(rel, String(bytes, Charsets.UTF_8))?.let(positions::add)
-                e.modified?.let { seen[rel] = it }
+                stamp?.let { seen[rel] = it }
             }
             for (e in entries.filter { isSyncFile(it.path) }) {
                 val rel = dav.relative(e.path)
-                if (e.modified != null && known[rel] == e.modified) { seen[rel] = e.modified; continue }
+                val stamp = e.stamp
+                if (stamp != null && known[rel] == stamp) { seen[rel] = stamp; continue }
                 val bytes = dav.fetch(rel) ?: continue
                 val parsed = parse(rel, String(bytes, Charsets.UTF_8)) ?: continue
-                e.modified?.let { seen[rel] = it }
+                stamp?.let { seen[rel] = it }
                 out += parsed
             }
         }
@@ -163,6 +170,10 @@ class KoHighlightsClient(account: Account) {
 
     companion object {
         private val hex32 = Regex("(?i)^[0-9a-f]{32}$")
+        /** Position files read on every sync whatever their stamp: the most recently changed ones. */
+        const val ALWAYS_READ_PLACES = 20
+
+        private fun modifiedAt(m: String?): Long = m?.let { runCatching { java.time.ZonedDateTime.parse(it.trim(), java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() }.getOrNull() } ?: 0L
 
         /** A plugin's per-book file (not its progress or settings files). */
         internal fun isSyncFile(path: String): Boolean {
@@ -177,13 +188,17 @@ class KoHighlightsClient(account: Account) {
         internal fun isProgressFile(path: String) = path.substringAfterLast('/').lowercase().endsWith(".progress.json")
 
         /** A position file: each device's place ({"Kindle": {"percentage": 0.42, "timestamp": "…"}}); the newest counts. */
-        internal fun parseProgress(path: String, json: String): KoPosition? {
+        internal fun parseProgress(path: String, json: String, now: Long = System.currentTimeMillis() / 1000): KoPosition? {
             val o = runCatching { JSONObject(json.trim()) }.getOrNull() ?: return null
             var best: KoPosition? = null
             for (device in o.keys()) {
                 val d = o.optJSONObject(device) ?: continue
+                // A device AnnotationSync purged ({"removed": true, …}) isn't a place (11 Dec).
+                if (d.optBoolean("removed", false)) continue
                 val pct = d.optDouble("percentage", Double.NaN).takeIf { !it.isNaN() && it >= 0.0 }?.coerceAtMost(1.0) ?: continue
-                val at = timeOf(d.optString("timestamp", "")) ?: d.optLong("timestamp", 0L).takeIf { it > 0 } ?: continue
+                val at = timeOf(d.optString("timestamp", "")) ?: d.optLong("timestamp", 0L).takeIf { it > 0 }?.let { if (it > 10_000_000_000L) it / 1000 else it } ?: continue
+                // A device whose clock runs a day or more ahead would hide every other device's newer reading.
+                if (at > now + 86_400) continue
                 if (best == null || at > best.timestamp) {
                     val (docId, name) = nameOf(path.substringBeforeLast(".progress.json").substringBeforeLast(".PROGRESS.JSON") + ".json")
                     best = KoPosition(path, docId, name, pct, at, device, d.optInt("page", 0).takeIf { it > 0 }, fileNameOf(path))

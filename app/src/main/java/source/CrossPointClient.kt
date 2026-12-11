@@ -225,7 +225,7 @@ class CrossPointClient(private val account: Account) {
     }
 
     /** A reading session your device measured: when it began (unix seconds), how long, and the UTC offset it was read at. */
-    data class ReadingSession(val document: String, val start: Long, val secs: Int, val offsetMin: Int)
+    data class ReadingSession(val document: String, val start: Long, val secs: Int, val offsetMin: Int, val fromBp: Int = 0, val toBp: Int = 0)
 
     /**
      * The reading sessions your devices measured (GET /api/v1/stats/sessions/export, the session
@@ -240,8 +240,8 @@ class CrossPointClient(private val account: Account) {
             val tz = o.optInt("tz", 1)
             if (tz == 1) return@mapNotNull null
             val doc = o.optString("doc").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            ReadingSession(doc, o.optLong("start"), o.optInt("secs"), tz)
-        }.toList()
+            ReadingSession(doc, o.optLong("start"), o.optInt("secs"), tz, o.optInt("from"), o.optInt("to"))
+        }.toList().also { SessionLog.save(it) }
     }
 
     /** Every book's pages read and finish date (GET /api/v1/stats/activity). */

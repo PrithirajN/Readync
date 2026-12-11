@@ -2,6 +2,9 @@ package io.github.prithirajn.readync.sync
 
 import io.github.prithirajn.readync.sync.SyncEngine.*
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.DAV_BOOKS_PER_SYNC
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.KOHL_LOOKED
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.KOHL_LOOK_EVERY_S
+import io.github.prithirajn.readync.sync.SyncEngine.Companion.KOHL_SAID
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.KOSYNC_ACTIVE
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.KOSYNC_ROTATE
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.POSITIONS_PER_SYNC
@@ -105,6 +108,26 @@ internal fun SyncEngine.pullKosync() {
     store.log(null, "${found.size} book${if (found.size == 1) "" else "s"} moved ahead on KOSync" + if (devices.isNotEmpty()) " ($devices)" else "")
 }
 
+/** Sources whose files are read in full now and then, whatever their stamps (11 Dec). */
+internal const val FULL_KOHL = "koHl"
+internal const val FULL_MOON = "moon"
+/** How often every file is read regardless, and how long after a storage was caught not reporting changes it's done on each sync. */
+internal const val FULL_READ_EVERY_S = 6 * 3600L
+internal const val STALE_FOR_S = 7 * 86_400L
+internal const val KOHL_STALE = "koHl.staleAt"
+
+internal fun fullReadKey(src: String) = "fullRead.$src"
+
+/** Whether [src]'s files are all to be read this time: every 6 h, after Check now, or always for a week after its storage hid a change. */
+internal fun SyncEngine.fullReadDue(src: String, now: Long = System.currentTimeMillis() / 1000): Boolean {
+    val x = store.snapshot.extras
+    if (src == FULL_KOHL && (x[KOHL_STALE]?.toLongOrNull() ?: 0L) > now - STALE_FOR_S) return true
+    return now - (x[fullReadKey(src)]?.toLongOrNull() ?: 0L) > FULL_READ_EVERY_S
+}
+
+internal fun SyncEngine.fullReadDone(src: String) =
+    store.update { it.copy(extras = it.extras + (fullReadKey(src) to (System.currentTimeMillis() / 1000).toString())) }
+
 /**
  * Moon+ Reader's positions from the WebDAV folder its sync writes to. Problems only turn its
  * light red; the rest of the sync carries on.
@@ -119,8 +142,10 @@ internal fun SyncEngine.pullMoon() {
             return
         }
         val stamps = HashMap<String, String>()
-        client.positions(folder, store.snapshot.moonMods, stamps).also {
+        val full = fullReadDue(FULL_MOON)
+        client.positions(folder, if (full) emptyMap() else store.snapshot.moonMods, stamps).also {
             store.update { s -> s.copy(moonFolder = folder, moonOkAt = System.currentTimeMillis(), moonError = null, moonMods = stamps) }
+            if (full) fullReadDone(FULL_MOON)
         }
     } catch (e: Exception) {
         store.update { it.copy(moonError = Health.describeMoon(e)) }
@@ -516,6 +541,7 @@ internal fun SyncEngine.readKoSsh(
     files: MutableList<io.github.prithirajn.readync.source.KoFile>,
     positions: MutableList<io.github.prithirajn.readync.source.KoPosition>,
     stamps: MutableMap<String, String>,
+    full: Boolean = false,
 ) {
     try {
         io.github.prithirajn.readync.source.KoSshClient(acct).connect().use { c ->
@@ -535,9 +561,10 @@ internal fun SyncEngine.readKoSsh(
             for (p in scan.sidecars) {
                 val st = c.stat(p) ?: continue
                 val key = "ssh:$p"
-                val stamp = st.first.toString()
+                // Its time and size together (a time alone can stay put); every file on a full read.
+                val stamp = "${st.first}|${st.second}"
                 stamps[key] = stamp
-                if (store.snapshot.koHlMods[key] == stamp) continue
+                if (!full && store.snapshot.koHlMods[key] == stamp) continue
                 val text = c.readOrNull(p)?.toString(Charsets.UTF_8) ?: continue
                 io.github.prithirajn.readync.source.KoSidecar.parse(key, text)?.let { read += it }
                 io.github.prithirajn.readync.source.KoSidecar.position(key, text, st.first * 1000)?.let { positions += it.copy(device = "KOReader on ${d.deviceName}") }
@@ -930,15 +957,26 @@ internal fun SyncEngine.pullKoHighlights() {
     val files = ArrayList<io.github.prithirajn.readync.source.KoFile>()
     val positions = ArrayList<io.github.prithirajn.readync.source.KoPosition>()
     val pagesBefore = store.snapshot.koPages
+    val modsBefore = store.snapshot.koHlMods
+    // Every file read again whatever its date, size or tag say: every 6 h, on Check now, and on every sync
+    // for a week after the storage was caught not reporting a change (11 Dec).
+    val full = fullReadDue(FULL_KOHL)
+    val known = if (full) emptyMap() else store.snapshot.koHlMods
     // The sync plugins' files on WebDAV (Koofr…).
     store.snapshot.koHl?.let { account ->
         val client = io.github.prithirajn.readync.source.KoHighlightsClient(account)
         try {
-            val folders = client.findFolders(store.snapshot.koHlFolders)
+            // Every few hours the whole storage is looked through again, in case the plugin now syncs to another folder.
+            val lookedAt = store.snapshot.extras[KOHL_LOOKED]?.toLongOrNull() ?: 0L
+            val lookAgain = System.currentTimeMillis() / 1000 - lookedAt > KOHL_LOOK_EVERY_S
+            val folders = client.findFolders(store.snapshot.koHlFolders, lookAgain)
+            if (lookAgain) store.update { it.copy(extras = it.extras + (KOHL_LOOKED to (System.currentTimeMillis() / 1000).toString())) }
+            val newFolders = folders.filter { f -> store.snapshot.koHlFolders.none { it.equals(f, true) } }
+            if (newFolders.isNotEmpty() && store.snapshot.koHlFolders.isNotEmpty()) store.log(null, "KOReader: now also reading ${newFolders.joinToString()} on your storage")
             if (folders.isEmpty()) {
                 store.update { it.copy(koHlOkAt = System.currentTimeMillis(), koHlError = Health.KOHL_NO_FILES) }
             } else {
-                files += client.files(folders, store.snapshot.koHlMods, stamps, positions)
+                files += client.files(folders, known, stamps, positions)
                 store.update { s -> s.copy(koHlFolders = folders, koHlOkAt = System.currentTimeMillis(), koHlError = null) }
             }
             // A folder of your EPUBs there (for KOReader on another device): each new or changed one read once, for its IDs and title.
@@ -949,7 +987,7 @@ internal fun SyncEngine.pullKoHighlights() {
                 var downloads = 0
                 for (e in listed) {
                     val key = "dav:" + e.path
-                    val stamp = (e.modified ?: "") + "|0"
+                    val stamp = (e.stamp ?: "") + "|0"
                     val prev = old[key]
                     // Read before story links were looked for: read once more for that.
                     if (prev != null && prev.substringBeforeLast('|') == stamp && store.snapshot.koStoryLinks.containsKey(prev.substringAfterLast('|'))) { books[key] = prev; continue }
@@ -978,7 +1016,7 @@ internal fun SyncEngine.pullKoHighlights() {
     store.snapshot.koLocal?.let { tree ->
         try {
             val read = io.github.prithirajn.readync.source.KoSidecar.reader ?: throw IllegalStateException("Folder access isn't available")
-            val raws = read(tree, store.snapshot.koHlMods, stamps)
+            val raws = read(tree, known, stamps)
             files += raws.mapNotNull { io.github.prithirajn.readync.source.KoSidecar.parse(it.path, it.text) }
             // Where KOReader on this device is in each book (when it isn't syncing that anywhere).
             positions += raws.mapNotNull { io.github.prithirajn.readync.source.KoSidecar.position(it.path, it.text, it.modified) }
@@ -1033,7 +1071,7 @@ internal fun SyncEngine.pullKoHighlights() {
         }
     }
     // KOReader on another device (Kindle, Kobo…), over its own SSH server.
-    store.snapshot.koSsh?.takeIf { it.enabled }?.let { acct -> readKoSsh(acct, files, positions, stamps) }
+    store.snapshot.koSsh?.takeIf { it.enabled }?.let { acct -> readKoSsh(acct, files, positions, stamps, full) }
     if (files.isEmpty() && stamps.isEmpty()) return
     var r: KoHighlightSync.Result? = null
     var m: KoHighlightSync.Moved? = null
@@ -1055,10 +1093,30 @@ internal fun SyncEngine.pullKoHighlights() {
         }
     }
     m?.let { mv ->
+        // Why a place read wasn't taken (each file's note once, not every sync).
+        val said = store.snapshot.extras[KOHL_SAID]?.split('\n')?.toSet() ?: emptySet()
+        val fresh = mv.notes.filter { n -> n.hashCode().toString() !in said }
+        for (n in fresh.take(5)) store.log(null, n)
+        if (fresh.isNotEmpty()) store.update { it.copy(extras = it.extras + (KOHL_SAID to (said + fresh.map { n -> n.hashCode().toString() }).toList().takeLast(200).joinToString("\n"))) }
         if (mv.added > 0) store.log(null, "${mv.added} book${if (mv.added == 1) "" else "s"} added from KOReader")
         if (mv.moved > 0) store.log(null, "${mv.moved} book${if (mv.moved == 1) "" else "s"} moved ahead from KOReader")
     }
-    val res = r ?: return
+    val res = r ?: run { if (full) fullReadDone(FULL_KOHL); return }
     if (res.added > 0) store.log(null, "${res.added} new highlight${if (res.added == 1) "" else "s"} from KOReader")
+    if (full) {
+        // Something new came from a file whose date, size and tag were all as before: the storage isn't
+        // telling Readync about changes. Said once, and every file is read on every sync for a week.
+        val unchangedPaths = (res.changedPaths + (m?.changedPaths ?: emptyList())).filter { pth -> modsBefore[pth] != null && modsBefore[pth] == stamps[pth] }
+        if (unchangedPaths.isNotEmpty()) {
+            if (store.snapshot.extras[KOHL_STALE] == null) store.log(null, "KOReader: ${unchangedPaths.size} file${if (unchangedPaths.size == 1) "" else "s"} had changed though your storage still gave the old date, size and tag (${unchangedPaths.first().substringAfterLast('/')}). Every KOReader file is now read on each sync for a week.", error = true)
+            store.update { it.copy(extras = it.extras + (KOHL_STALE to (System.currentTimeMillis() / 1000).toString())) }
+        }
+        fullReadDone(FULL_KOHL)
+    }
+    // Files that changed were read, yet nothing came of them: said, so a missed update can be traced.
+    val changedPlaces = positions.count { p -> modsBefore[p.path] != stamps[p.path] }
+    val readNow = changedPlaces + files.size
+    if (readNow > 0 && res.added == 0 && res.created == 0 && (m?.moved ?: 0) == 0 && (m?.added ?: 0) == 0 && m?.notes.isNullOrEmpty())
+        store.log(null, "KOReader: $readNow changed file${if (readNow == 1) "" else "s"} read (${changedPlaces} place${if (changedPlaces == 1) "" else "s"}), nothing newer than what's here")
     if (res.created > 0) store.log(null, "${res.created} book${if (res.created == 1) "" else "s"} added from KOReader highlights (not sent to trackers until you turn them on)")
 }

@@ -3,6 +3,8 @@ package io.github.prithirajn.readync.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +42,7 @@ import io.github.prithirajn.readync.ui.theme.CpType
  * passage), today's review, what your social networks post next, then every passage, searchable,
  * by book. Tap a passage to edit it, the arrow to share it as a picture, a book to open it.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
     val c = Cp.colors
@@ -54,6 +57,14 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
     var reviewing by remember { mutableStateOf(false) }
     var reviewRound by remember { mutableStateOf(0) }
     var bookmarks by remember { mutableStateOf(false) }
+    // Choosing several to share (by the button by Export, or a long press on one).
+    var selecting by remember { mutableStateOf(false) }
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var sharingDoc by remember { mutableStateOf<String?>(null) }
+    val pick: (Highlights.Item) -> Unit = { h ->
+        if (!selecting) { selecting = true; picked.clear() }
+        if (h.clip.id in picked) picked.remove(h.clip.id) else picked.add(h.clip.id)
+    }
     val toCheck = remember(state.checkHighlights, state.clipChecked, state.sentClippings, state.cpClips, state.paperClips, state.kindleClips, state.koClips, state.clipEdits) {
         val ids = io.github.prithirajn.readync.sync.SpoilerCheck.waiting(state)
         if (ids.isEmpty()) emptyList() else Highlights.all(state).associateBy { it.clip.id }.let { m -> ids.mapNotNull { m[it] } }
@@ -82,7 +93,14 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
         LazyColumn(pm.fillMaxSize().edgeBump().fadeTopEdge(listState.canScrollBackward), state = listState, contentPadding = PaddingValues(bottom = 32.dp + TabBarSpace)) {
             item(key = "head") {
                 TabHeader(if (all.isEmpty()) "every passage you mark" else "${all.size} passages from ${books.size} books", "Highlights") {
-                    if (all.isNotEmpty()) IconCircleButton(R.drawable.lucide_upload, "Export all highlights", { exportHighlights(context, state, all) }, tint = c.textMid)
+                    if (all.isNotEmpty()) {
+                        IconCircleButton(R.drawable.lucide_list_checks, if (selecting) "Stop choosing" else "Choose several to share", { selecting = !selecting; picked.clear() }, tint = if (selecting) c.accent else c.textMid)
+                        Spacer(Modifier.size(8.dp))
+                        IconCircleButton(R.drawable.lucide_upload, "Export all highlights", { exportHighlights(context, state, all) }, tint = c.textMid)
+                        Spacer(Modifier.size(8.dp))
+                        // Where in books you mark, and the word you mark most, as a picture.
+                        IconCircleButton(R.drawable.lucide_image, "Share where you highlight", { CardShare.show(ShareCards.Kind.HOTSPOTS) }, tint = c.textMid)
+                    }
                 }
             }
             // Waiting to be checked, else today's passage.
@@ -131,12 +149,34 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
                     Quiet("${shown.size} match${if (shown.size == 1) "" else "es"}", Modifier.padding(start = 16.dp, top = 8.dp), color = c.accentText)
                 }
             }
+            // Choosing: how many, and a Share for each book they're from (a set of cards is one book's).
+            if (selecting) item(key = "choosing") {
+                val byBook = all.filter { it.clip.id in picked }.groupBy { it.clip.document }
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Quiet(if (picked.isEmpty()) "Tap the highlights to share" else "${picked.size} chosen", Modifier.weight(1f), color = c.textMid)
+                        if (picked.isNotEmpty()) Text("Clear", style = CpType.small, color = c.accent, modifier = Modifier.clip(CpShapes.control).clickable { picked.clear() }.padding(6.dp))
+                        Text("Done", style = CpType.small, color = c.accent, modifier = Modifier.clip(CpShapes.control).clickable { selecting = false; picked.clear() }.padding(6.dp))
+                    }
+                    if (byBook.isNotEmpty()) {
+                        Spacer(Modifier.size(6.dp))
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((doc, hs) in byBook) {
+                                val title = state.books[doc]?.displayTitle ?: "this book"
+                                PillButton(if (byBook.size == 1) "Share ${hs.size}" else "Share ${hs.size} from ${title.take(24)}", { sharingDoc = doc }, outlined = false)
+                            }
+                        }
+                    }
+                }
+            }
             highlightShelf(
                 state, shown, books, all.size, bookFilter, query,
                 onFilter = { bookFilter = it },
                 onOpenBook = openBook,
                 onOpen = { editing = it },
                 onShare = { sharing = it },
+                picked = if (selecting) picked.toSet() else null,
+                onPick = pick,
             )
         }
     }
@@ -154,6 +194,17 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
         ) { sharing = null }
     }
     photoFrom?.let { doc -> state.books[doc]?.let { PaperHighlightSheet(vm, state, it) { photoFrom = null } } }
+    sharingDoc?.let { doc ->
+        state.books[doc]?.let { book ->
+            // In book order, whatever order they were tapped in.
+            val chosen = all.filter { it.clip.document == doc && it.clip.id in picked }.sortedWith(compareBy({ it.clip.percent ?: 2.0 }, { it.clip.createdAt }))
+            io.github.prithirajn.readync.ui.MultiShareSheet(book, state.facts[doc], chosen.map { it.clip }, markdown = Highlights.toMarkdown(book, chosen)) {
+                sharingDoc = null
+                picked.removeAll(chosen.map { it.clip.id }.toSet())
+                if (picked.isEmpty()) selecting = false
+            }
+        } ?: run { sharingDoc = null }
+    }
 }
 
 /** A quiet row under today's passage: an icon, a name, a line, and a dot when it wants you. */

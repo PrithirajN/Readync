@@ -45,6 +45,7 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
     // Everything the sections show, worked out once in the background (see ActivityData).
     var reviewRefresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val data = rememberActivityData(state, reviewRefresh)
+    val views = rememberReadingViews(state)
     // The Sunday recap notification: the recap card brought into view.
     val pendingAction by AppActions.pending.collectAsState()
     var recapOpen by remember { mutableStateOf(false) }
@@ -79,7 +80,9 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
             }
             DebugTimed("header") { TabHeader(null, "Stats", headerTap) }
         }
-        activityInsights(vm, state, data, recapOpen, { recapOpen = false }) { reviewRefresh++ }
+        // Play: today's little apps (vibe check, yesterday's scratch card, the seven doors…) and all of them.
+        item(key = "play", contentType = "play") { PlayStrip(state) }
+        activityInsights(vm, state, data, recapOpen, { recapOpen = false }, views) { reviewRefresh++ }
         // How your reading matches a friend's.
         // Shelf match moved to Discover › Deals, beside gift ideas (one place for a friend's shelves).
         // Library checks, your rating rubric, the top-books image and the reading-log export.

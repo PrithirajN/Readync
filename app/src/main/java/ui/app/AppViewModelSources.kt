@@ -99,7 +99,12 @@ internal fun AppViewModel.readIncoming(uri: android.net.Uri, done: (Incoming?, S
     viewModelScope.launch {
         try {
             val r = io {
-                val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val cr = getApplication<Application>().contentResolver
+                // A scheduled backup can be large: only its start is read to tell it apart.
+                val head = cr.openInputStream(uri)?.use { i -> ByteArray(8).also { b -> var n = 0; while (n < 8) { val r = i.read(b, n, 8 - n); if (r < 0) break; n += r } } }
+                    ?: throw IllegalStateException("Couldn't read the file")
+                if (io.github.prithirajn.readync.sync.Vault.looksSealed(head)) return@io Incoming.SealedBackup
+                val bytes = cr.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Couldn't read the file")
                 val format = runCatching { org.json.JSONObject(String(bytes)).optString("format") }.getOrDefault("")
                 if (format == "tracker-sync-backup") Incoming.FullBackup
@@ -965,6 +970,7 @@ internal fun AppViewModel.setKoSshEnabled(on: Boolean) {
 internal fun AppViewModel.checkKoSsh() {
     viewModelScope.launch {
         io {
+            store.update { it.copy(extras = it.extras - io.github.prithirajn.readync.sync.fullReadKey(io.github.prithirajn.readync.sync.FULL_KOHL)) }
             val e = SyncEngine(store)
             runCatching { e.pullKoHighlights() }
             runCatching { e.pullCpBookmarks() }

@@ -88,6 +88,27 @@ internal fun SyncEngine.pullChanges() {
         .takeIf { it.isNotEmpty() }?.let { docs -> store.update { s -> KoreaderDevice.seen(s, docs) } }
     val now = System.currentTimeMillis()
     val jumpNotes = ArrayList<Pair<String, String>>()
+    // A big move forward (or one held as a jump): the reading your CrossPoint measured says whether
+    // it was read. Asked only when there is one; without the session log, the jump rule as before.
+    val readSecs: Map<String, Int> = run {
+        val snap = store.snapshot
+        val big = changed.values.filter { c ->
+            val old = snap.books[c.document] ?: return@filter false
+            snap.extras[Jumps.key(c.document)] != null || c.percentage - old.percentage >= Jumps.BIG
+        }.map { Triple(it.document, setOf(it.document) + it.aliases, it.timestamp) }
+        // Jumps held from earlier syncs, with no new place since: checked again too.
+        val held = snap.extras.keys.filter { it.startsWith("jump.") }.map { it.removePrefix("jump.") }
+            .filter { it !in changed && snap.books[it] != null }
+            .map { d -> Triple(d, setOf(d) + snap.books[d]!!.aliases, now / 1000) }
+        val ask = big + held
+        if (ask.isEmpty()) return@run emptyMap()
+        val tz = -java.util.TimeZone.getDefault().getOffset(now) / 60_000
+        val sessions = runCatching { client.sessions(tz) }.getOrNull() ?: return@run emptyMap()
+        ask.associate { (doc, docs, at) ->
+            val window = Jumps.window(snap.books[doc], snap.extras[Jumps.key(doc)], at) ?: return@associate doc to 0
+            doc to sessions.filter { it.document in docs && it.start + it.secs > window.first && it.start <= window.last + 60 }.sumOf { it.secs }
+        }
+    }
 
     store.update { s ->
         jumpNotes.clear()
@@ -194,7 +215,7 @@ internal fun SyncEngine.pullChanges() {
             if (firstPull && now / 1000 - c.timestamp > RECENT_DAYS * DAY) continue
             // A jump (the contents, a link, the endnotes) isn't reading: a big move forward waits
             // until a later position near it says you're reading there (ShelfSync 1.8.4).
-            when (val j = Jumps.decide(s.books[c.document], extras[Jumps.key(c.document)], c.percentage, c.timestamp, books[c.document]?.status)) {
+            when (val j = Jumps.decide(s.books[c.document], extras[Jumps.key(c.document)], c.percentage, c.timestamp, books[c.document]?.status, readSecs[c.document])) {
                 is Jumps.Hold -> { extras[Jumps.key(c.document)] = j.saved; jumpNotes += c.document to j.note; continue }
                 is Jumps.Release -> { extras.remove(Jumps.key(c.document)); j.note?.let { jumpNotes += c.document to it } }
                 null -> Unit
@@ -205,6 +226,24 @@ internal fun SyncEngine.pullChanges() {
                 if (links[Link.key(t.id, c.document)]?.source == LinkSource.NONE) continue
                 val key = Link.key(t.id, c.document)
                 pending[key] = pending[key]?.copy(tries = 0) ?: Pending(t.id, c.document, now)
+            }
+        }
+        // A jump held from before, now shown to be reading by the time measured on the reader: sent.
+        for (doc in extras.keys.filter { it.startsWith("jump.") }.map { it.removePrefix("jump.") }) {
+            if (doc in changed) continue
+            val book = books[doc] ?: continue
+            val saved = extras[Jumps.key(doc)]
+            val j = Jumps.decide(s.books[doc], saved, book.percentage, saved?.split(';')?.getOrNull(1)?.toLongOrNull() ?: continue, book.status, readSecs[doc])
+            if (j is Jumps.Release) {
+                extras.remove(Jumps.key(doc))
+                j.note?.let { jumpNotes += doc to it }
+                for (t in Trackers.all) {
+                    val svc = s.service(t.id)
+                    if (!svc.linked || !svc.enabled) continue
+                    if (links[Link.key(t.id, doc)]?.source == LinkSource.NONE) continue
+                    val key = Link.key(t.id, doc)
+                    pending[key] = pending[key]?.copy(tries = 0) ?: Pending(t.id, doc, now)
+                }
             }
         }
         s.copy(books = books, pending = pending, links = links, cursor = cursor, grewAt = grew, removedBooks = removed, extras = extras)
@@ -987,7 +1026,10 @@ internal fun SyncEngine.fillPastBooks() {
     val done = s0.books.values
         .filter { (it.status == ReadStatus.FINISHED || it.status == ReadStatus.DNF) && it.title != null && !it.isMangaOrComic }
         .sortedByDescending { it.finishedAt ?: it.timestamp }
-    val facts = done.filter { needsFacts(store.snapshot, it.document) }.take(PAST_BOOKS_PER_RUN)
+    // Then the ones you're reading and your pile (Play's mood and season apps read the pile's).
+    val rest = s0.books.values.filter { (it.status == ReadStatus.READING || it.status == ReadStatus.TO_READ) && it.title != null && !it.isMangaOrComic }
+        .sortedByDescending { it.timestamp }
+    val facts = (done + rest).filter { needsFacts(store.snapshot, it.document) }.take(PAST_BOOKS_PER_RUN)
     for (b in facts) {
         if (System.currentTimeMillis() > deadline || timeUp()) return
         runCatching { loadFacts(store, b.document) }

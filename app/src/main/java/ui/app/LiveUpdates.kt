@@ -36,6 +36,7 @@ object LiveUpdates {
     const val TIMER_ID = 4100
     const val SYNC_ID = 4101
     const val POST_ID = 4102
+    const val SHELF_ID = 4103
     private const val DOWNLOAD_BASE = 4200
 
     // The app's riso inks: red, yellow, teal, pink.
@@ -308,6 +309,25 @@ object LiveUpdates {
         ))
     }
 
+    /**
+     * Web novels going to the reader (8 Dec): the step ("Chapter 12 of 40: …") with its count on the
+     * chip, a bar along the chapters, and Stop (between chapters; what's fetched is kept).
+     */
+    fun shelf(context: Context, title: String, step: String, done: Int, total: Int): Notification {
+        val bar = if (total > 0) Bar(listOf(total to TEAL), done.coerceIn(0, total), R.drawable.live_book)
+            else Bar(listOf(100 to TEAL), 0, R.drawable.live_book, indeterminate = true)
+        val n = build(context, Live(
+            title = title,
+            text = step,
+            chip = if (total > 0) "$done/$total" else "Web novel",
+            open = open(context, 50),
+            bar = bar,
+            actions = listOf("Stop" to button(context, "shelf.stop", 51)),
+        ))
+        if (allowed(context)) runCatching { NotificationManagerCompat.from(context).notify(SHELF_ID, n) }
+        return n
+    }
+
     /** The post's reading done (or stopped): the live alert goes (the result has its own notification). */
     fun postDone(context: Context) = cancel(context, POST_ID)
 
@@ -364,6 +384,7 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                 action.startsWith("timer.") -> LiveUpdates.cancel(context, LiveUpdates.TIMER_ID)
                 action.startsWith("download.cancel:") -> LiveUpdates.cancel(context, LiveUpdates.downloadId(action.removePrefix("download.cancel:")))
                 action.startsWith("post.stop:") -> LiveUpdates.cancel(context, LiveUpdates.POST_ID)
+                action == "shelf.stop" -> { io.github.prithirajn.readync.source.NovelShelf.stop.set(true); LiveUpdates.cancel(context, LiveUpdates.SHELF_ID) }
             }
         }
     }

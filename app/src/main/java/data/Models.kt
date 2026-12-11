@@ -1087,6 +1087,8 @@ data class BookFacts(
     /** The rating shown first (Hardcover's, else StoryGraph's, else Seekquel's). */
     val rating: Double? = null,
     val ratingsCount: Int? = null,
+    /** Which site [ratingsCount] is from (null: Hardcover, as before 11 Dec). Each site has its own scale. */
+    val countFrom: String? = null,
     val year: Int? = null,
     /** "Fast-paced", "Medium-paced", "Slow-paced". */
     val pace: String? = null,
@@ -1106,7 +1108,18 @@ data class BookFacts(
     val version: Int = VERSION,
 ) {
     val isEmpty: Boolean get() = series == null && rating == null && year == null && pace == null &&
-        moods.isEmpty() && genres.isEmpty() && tropes.isEmpty() && warnings.isEmpty()
+        moods.isEmpty() && genres.isEmpty() && tropes.isEmpty() && warnings.isEmpty() && ratingsCount == null
+
+    /**
+     * How widely read it is, 0–1, on its own site's scale: Hardcover's, Open Library's and Google
+     * Books' rating counts run to very different sizes (a bestseller has tens of thousands on
+     * Hardcover, a couple of thousand on Open Library), so one number can't be read the same way.
+     */
+    val reach: Float? get() {
+        val n = ratingsCount ?: return null
+        val top = when (countFrom) { "Open Library" -> 2_000.0; "Google Books" -> 3_000.0; else -> 20_000.0 }
+        return (kotlin.math.ln(n + 1.0) / kotlin.math.ln(top + 1.0)).toFloat().coerceIn(0f, 1f)
+    }
 
     /** "Hardcover", "Hardcover and StoryGraph", "Hardcover, StoryGraph and Seekquel". */
     val source: String get() = when (sources.size) {
@@ -1120,6 +1133,7 @@ data class BookFacts(
         .put("seriesNumber", seriesNumber ?: JSONObject.NULL)
         .put("rating", rating ?: JSONObject.NULL)
         .put("ratingsCount", ratingsCount ?: JSONObject.NULL)
+        .put("countFrom", countFrom ?: JSONObject.NULL)
         .put("year", year ?: JSONObject.NULL)
         .put("pace", pace ?: JSONObject.NULL)
         .put("moods", JSONArray(moods))
@@ -1145,6 +1159,7 @@ data class BookFacts(
                 seriesNumber = str("seriesNumber"),
                 rating = if (o.isNull("rating")) null else o.optDouble("rating").takeIf { !it.isNaN() },
                 ratingsCount = if (o.isNull("ratingsCount") || !o.has("ratingsCount")) null else o.optInt("ratingsCount"),
+                countFrom = str("countFrom"),
                 year = if (o.isNull("year") || !o.has("year")) null else o.optInt("year"),
                 pace = str("pace"),
                 moods = list("moods"),
@@ -1198,6 +1213,12 @@ data class WebNovel(
     val pubNextAt: Long? = null,
     val pubUrl: String? = null,
     val pubCheckedAt: Long = 0,
+    /** Read on the story's own site (signed in there): the furthest chapter, its title and when. */
+    val siteRead: Int? = null,
+    val siteReadTitle: String? = null,
+    val siteReadAt: Long = 0,
+    /** The chapter this app last marked read on the site for you (from your reader), so it's sent once. */
+    val siteSent: Int? = null,
 ) {
     /**
      * The chapter you're about on, from how far through your copy you are: [copyChapters] when
@@ -1221,6 +1242,7 @@ data class WebNovel(
         found = found, copyChapters = copyChapters, copyAt = copyAt,
         latestTitle = latestTitle, latestUrl = latestUrl, latestAt = latestAt, feedSeen = feedSeen, feedAt = feedAt,
         published = published, pubSeries = pubSeries, pubNext = pubNext, pubNextNo = pubNextNo, pubNextAt = pubNextAt, pubUrl = pubUrl, pubCheckedAt = pubCheckedAt,
+        siteRead = siteRead, siteReadTitle = siteReadTitle, siteReadAt = siteReadAt, siteSent = siteSent,
     )
 
     /** True or false when the site says; null when it doesn't. */
@@ -1248,6 +1270,8 @@ data class WebNovel(
         .put("published", published ?: JSONObject.NULL).put("pubSeries", pubSeries ?: JSONObject.NULL).put("pubNext", pubNext ?: JSONObject.NULL)
         .put("pubNextNo", pubNextNo ?: JSONObject.NULL).put("pubNextAt", pubNextAt ?: JSONObject.NULL).put("pubUrl", pubUrl ?: JSONObject.NULL)
         .put("pubCheckedAt", pubCheckedAt)
+        .put("siteRead", siteRead ?: JSONObject.NULL).put("siteReadTitle", siteReadTitle ?: JSONObject.NULL).put("siteReadAt", siteReadAt)
+        .put("siteSent", siteSent ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject) = WebNovel(
@@ -1260,6 +1284,7 @@ data class WebNovel(
             feedSeen = o.str("feedSeen"), feedAt = o.long("feedAt") ?: 0L,
             published = o.int("published"), pubSeries = o.str("pubSeries"), pubNext = o.str("pubNext"), pubNextNo = o.str("pubNextNo"),
             pubNextAt = o.long("pubNextAt"), pubUrl = o.str("pubUrl"), pubCheckedAt = o.long("pubCheckedAt") ?: 0L,
+            siteRead = o.int("siteRead"), siteReadTitle = o.str("siteReadTitle"), siteReadAt = o.long("siteReadAt") ?: 0L, siteSent = o.int("siteSent"),
         )
     }
 }
@@ -1527,15 +1552,21 @@ data class PricePoint(
     val format: String? = null,
     val url: String? = null,
     val title: String? = null,
+    /** What kind of copy it is, where the shop says: "Imported · ships in 18–21 days", "Used, gently". */
+    val note: String? = null,
 ) {
+    /** A second-hand copy: not counted as the best price while a new one is in stock. */
+    val used: Boolean get() = note?.startsWith("Used") == true
+
     fun toJson(): org.json.JSONObject = org.json.JSONObject().put("s", store).put("at", at).put("p", price ?: org.json.JSONObject.NULL)
         .put("m", mrp ?: org.json.JSONObject.NULL).put("in", inStock).put("f", format ?: org.json.JSONObject.NULL).put("u", url ?: org.json.JSONObject.NULL)
-        .put("t", title ?: org.json.JSONObject.NULL)
+        .put("t", title ?: org.json.JSONObject.NULL).apply { note?.let { put("n", it) } }
 
     companion object {
         fun from(o: org.json.JSONObject) = PricePoint(
             o.optString("s"), o.optLong("at"), if (o.isNull("p")) null else o.optDouble("p"), if (o.isNull("m")) null else o.optDouble("m"),
             o.optBoolean("in", true), if (o.isNull("f")) null else o.optString("f"), if (o.isNull("u")) null else o.optString("u"), if (o.isNull("t")) null else o.optString("t"),
+            o.optString("n").ifBlank { null },
         )
     }
 }
@@ -1555,9 +1586,11 @@ data class PriceListing(
     val price: Double? = null,
     /** Whether the shop has it to sell (null: not known). */
     val inStock: Boolean? = null,
+    /** "Imported", "Used, gently"… where the shop says. */
+    val note: String? = null,
 ) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().put("s", store).put("u", url)
-        .put("in", inStock ?: org.json.JSONObject.NULL)
+        .put("in", inStock ?: org.json.JSONObject.NULL).apply { note?.let { put("n", it) } }
         .put("t", title ?: org.json.JSONObject.NULL).put("f", format ?: org.json.JSONObject.NULL)
         .put("pub", publisher ?: org.json.JSONObject.NULL).put("pg", pages ?: org.json.JSONObject.NULL)
         .put("e", edition ?: org.json.JSONObject.NULL).put("p", price ?: org.json.JSONObject.NULL)
@@ -1569,6 +1602,7 @@ data class PriceListing(
             if (o.isNull("pub")) null else o.optString("pub"), if (o.isNull("pg")) null else o.optInt("pg"),
             if (o.isNull("e")) null else o.optString("e"), if (o.isNull("p")) null else o.optDouble("p"),
             if (!o.has("in") || o.isNull("in")) null else o.optBoolean("in"),
+            o.optString("n").ifBlank { null },
         )
     }
 }
@@ -1598,9 +1632,22 @@ data class PriceWatch(
     val choices: Map<String, List<PriceListing>> = emptyMap(),
     /** The lowest price anywhere once every shop was first read (see [start]), kept once settled. */
     val base: Double? = null,
+    /** The store whose page the picture was taken from (the exact edition's), once it was. */
+    val coverFrom: String? = null,
+    /**
+     * The country it's priced in (11 Dec): its shops and its money. One tracked before there was
+     * a choice is India's; a new one takes the country you're in (or the Amazon its link is from).
+     */
+    val region: String = Regions.current.code,
 ) {
+    /** The money its prices are in: "INR", "USD"… */
+    val currency: String get() = Regions.byCode(region)?.currency ?: "INR"
+
     /** The book to look for: from the library when it's there, else as the tracker knows it. */
     fun book(s: Snapshot): Book? = s.books[document]
+        // Followed at a page you chose: that page's printing (its ISBN), not whichever one the library has
+        // (11 Dec: Dungeon Crawler Carl's deluxe hardcover link, kept on the library's paperback ISBN).
+        ?.let { b -> if (pinned.isNotEmpty() && isbn != null && isbn != b.isbn) b.copy(isbn = isbn) else b }
         ?: title?.let { Book(document = document, title = it, author = author, percentage = 0.0, status = null, timestamp = since, coverUrl = cover, isbn = isbn) }
 
     /** The newest price at each store. */
@@ -1610,10 +1657,17 @@ data class PriceWatch(
     // Worked out once per watch (it's immutable): a long Deals list sorts by these many times over.
     val latest: List<PricePoint> by lazy(LazyThreadSafetyMode.PUBLICATION) { history.groupBy { it.store }.values.flatMap { ps ->
         val at = ps.maxOf { it.at }
-        ps.filter { it.at == at }.groupBy { it.format ?: "" }.values.map { it.last() }
+        // One print copy and one Kindle per shop: a shop read as paperback and hardcover at once (another
+        // edition's row kept beside the one followed) showed twice and counted toward the best price.
+        val now = ps.filter { it.at == at }
+        now.groupBy { it.format == "Kindle" }.values.map { same -> same.lastOrNull { it.url != null && it.price != null } ?: same.last() }
     } }
     /** The cheapest in-stock price now, anywhere. */
-    val best: PricePoint? by lazy(LazyThreadSafetyMode.PUBLICATION) { latest.filter { it.price != null && it.inStock }.minByOrNull { it.price!! } }
+    /** The cheapest copy in stock: a new one when any shop has one, a used one only when none does. */
+    val best: PricePoint? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val sellable = latest.filter { it.price != null && it.inStock }
+        (sellable.filter { !it.used }.ifEmpty { sellable }).minByOrNull { it.price!! }
+    }
     /** The lowest in-stock price ever seen. */
     val lowest: Double? get() = history.filter { it.inStock }.mapNotNull { it.price }.minOrNull()
     /**
@@ -1635,6 +1689,8 @@ data class PriceWatch(
         .put("isbn", isbn ?: org.json.JSONObject.NULL).put("cover", cover ?: org.json.JSONObject.NULL)
         .put("choices", org.json.JSONObject().also { o -> choices.forEach { (k, v) -> o.put(k, org.json.JSONArray().also { a -> v.forEach { a.put(it.toJson()) } }) } })
         .put("base", base ?: org.json.JSONObject.NULL)
+        .put("cf", coverFrom ?: org.json.JSONObject.NULL)
+        .put("rg", region)
 
     companion object {
         fun from(o: org.json.JSONObject): PriceWatch {
@@ -1652,6 +1708,9 @@ data class PriceWatch(
                     }
                 } ?: emptyMap(),
                 base = if (o.isNull("base")) null else o.optDouble("base").takeIf { !it.isNaN() && it > 0 },
+                coverFrom = if (o.isNull("cf")) null else o.optString("cf").ifBlank { null },
+                // Tracked before countries (11 Dec): India's.
+                region = o.optString("rg").ifBlank { "IN" },
             )
         }
 
