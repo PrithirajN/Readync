@@ -16,7 +16,15 @@
   <a href="#install"><img alt="How to install" src="https://img.shields.io/badge/How%20to-install-8EA2FF?style=for-the-badge"></a>
 </p>
 
+<p align="center"><b>Read anywhere. Every book tracker keeps up.</b><br>
+Your e-reader, reading apps, audiobooks and paper books, kept in step with Goodreads, StoryGraph, Hardcover and more, in the background.</p>
+
 <p align="center">
+  <img src="assets/demo.gif" alt="Readync on the sample library: the Library, Highlights, a Wrapped story guessing and counting up your pages, the Current era quib, and the quibs page" width="300">
+</p>
+
+<p align="center">
+  <a href="#whats-new">What's new</a> ·
   <a href="#why-readync">Why</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#features">Features</a> ·
@@ -26,6 +34,39 @@
 </p>
 
 ---
+
+## What's new
+
+<table>
+<tr>
+<td width="25%" valign="top">
+
+**💾 Backups on a schedule**<br>
+<sub>Locked with your password, on the phone, Google Drive or WebDAV. A new phone carries on exactly where the old one was.</sub>
+
+</td>
+<td width="25%" valign="top">
+
+**🌍 Your country's shops**<br>
+<sub>Prices in your money from your Amazon, plus Waterstones and Blackwell's, with their covers.</sub>
+
+</td>
+<td width="25%" valign="top">
+
+**🎲 Quibs**<br>
+<sub>Little things your reading says about you, each ending on a picture to share. Facts come from Open Library and Google Books, no account needed.</sub>
+
+</td>
+<td width="25%" valign="top">
+
+**🔁 KOReader and Seekquel**<br>
+<sub>KOReader's places and highlights can't go stale on your storage, and Seekquel gets your pages read each day.</sub>
+
+</td>
+</tr>
+</table>
+
+<sub>Every change: <a href="https://github.com/PrithirajN/Readync/releases">Releases</a>.</sub>
 
 ## Why Readync
 
@@ -55,6 +96,17 @@ Stats that tell you something, an animated **Wrapped** you can save as a video o
 </table>
 
 **Free, no ads, nothing locked**, made by one person. Your sign-ins stay on your phone.
+
+| | Readync | By hand | A sync for one tracker |
+| --- | :---: | :---: | :---: |
+| Progress to six trackers at once | ✅ | typing it six times | one tracker |
+| From an e-reader, reading apps, audiobooks and paper | ✅ | — | usually one |
+| Highlights to trackers and notes apps | ✅ | copy and paste | rarely |
+| Real reading dates, never backwards, never twice | ✅ | if you remember | partly |
+| Stats, Wrapped and things to share | ✅ | — | — |
+| Free, no account of ours, sign-ins on your phone | ✅ | ✅ | varies |
+
+**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books · Readest · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
 
 ## How it works
 
@@ -86,7 +138,7 @@ It's printed like a risograph zine: bold spot inks on grained paper (dark plum b
 Five tabs: **Library** (your shelves, book pages and anything that needs you), **Highlights** (every passage, today's one, the daily review and what posts next), **Discover** (SFF news, releases in your series, price deals and your OPDS catalogs), **Stats** (your reading in numbers, and Wrapped) and **Sync** (trackers, reading apps, sharing and the sync log).
 
 <p align="center">
-  <img src="assets/screens.png" alt="Five screens from the sample library: Library with Middlemarch in progress and a 21-day streak; Highlights with the highlight of the day; a Wrapped scene, November was your big one; Stats with 528 pages this week and finishing dates; Sync with three trackers up to date" width="100%">
+  <img src="assets/screens.png" alt="Five screens from the sample library: Library with Middlemarch in progress and a 21-day streak; Highlights with the highlight of the day; a Wrapped scene, 5,538 pages this year; Stats with the day's quibs and 528 pages this week; the Current era quib, My classics era, with three covers" width="100%">
 </p>
 <p align="center"><sub>Screens from the built-in sample library of public-domain classics.</sub></p>
 
@@ -99,6 +151,13 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 ## Features
 
 ### 🔄 One sync, every tracker
+- **Progress, reading dates, ratings and reviews** to Hardcover, Goodreads, StoryGraph, Fable, Pagebound and Seekquel, every 15 minutes, public or private per tracker.
+- **Never backwards, never twice**: jumps to the endnotes, a reset device and the same passage from two readers are caught before anything goes out.
+- **Matched for you**, and nothing lost when a site is down: updates wait their turn.
+
+<details>
+<summary>Show all</summary>
+
 - **Automatic progress** to Hardcover, Goodreads, StoryGraph, Fable, Pagebound and Seekquel, every 15 minutes.
 - **Public or private**, chosen per tracker.
 - **Books matched for you**, with covers and descriptions; pick with one tap when it's unclear.
@@ -109,7 +168,16 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Jumps aren't progress**: opening the contents or the endnotes moves your place far ahead for a moment; a big jump forward waits until you read on from there, so it never sticks on your trackers. Goodreads and Fable don't get progress that's over a day old, so friends' feeds don't see stale updates.
 - **Nothing lost when a site struggles**: a tracker that's busy, rate-limiting or down keeps your updates queued (without counting them as failed) and is left alone for a while before it's asked again. Goodreads' and StoryGraph's bot checks are cleared the way a browser would, instead of asking you to sign in again, and only a real sign-out does. Reading dates a tracker didn't take are tried again on the next syncs.
 
+</details>
+
 ### ✍️ Highlights, ratings and reviews
+- **Highlights and notes** to every tracker that takes them, checked by you first if you like.
+- **Rate once, everywhere**: stars in tenths and a Markdown review with spoiler tags.
+- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid and ten more, or snap a paper page.
+
+<details>
+<summary>Show all</summary>
+
 - **Highlights and notes** go to every tracker that takes them (some are opt-in).
 - **Rate once, everywhere**: stars in tenths and a Markdown review, spoiler tags included.
 - **Check before sending** (optional): mark each new highlight fine, a spoiler or private. No AI.
@@ -120,13 +188,22 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 <details>
 <summary>More on highlights</summary>
 
-- Seekquel also gets the time you read on your CrossPoint, day by day.
+- Seekquel also gets the time you read on your CrossPoint and the pages it covered, day by day.
 - Hardcover, StoryGraph and Seekquel get highlights by default; Goodreads, Pagebound and Fable when you turn them on.
 - A spoiler goes behind Fable's, Pagebound's and Threads' spoiler tap, to private journals as it is, and to Goodreads and Micro.blog held back or with a warning, as you choose. Waiting highlights show on the Highlight of the day card and each book's Highlights tab.
 - Readwise gets them for its daily review; Notion gets a page per book with its cover; Obsidian gets a Markdown note per book, keeping anything you write around it.
 </details>
 
+</details>
+
 ### 📖 Any way you read
+- **CrossPoint, KOReader, Moon+ Reader, Librera** and twenty reading apps and audiobook servers.
+- **Paper books** by a photo of the page or the barcode; **web novels** with new-chapter alerts.
+- **Audiobook and ebook in step**, chapter by chapter and, on Audiobookshelf, to the sentence.
+
+<details>
+<summary>Show all</summary>
+
 - **E-readers**: CrossPoint Sync, or KOReader through a KOSync server (your own included: a certificate you made is trusted once it's installed on the phone). No CrossPoint? Pick "I don't use CrossPoint" at sign-in and start from any other source.
 - **One "Add a source" list** under Sync, with each service's own icon, grouped and tagged (e-reader, reading app, audiobooks, server…) and searchable.
 - **KOReader highlights, notes and bookmarks** from its own files on the same phone, over your Wi-Fi from KOReader on a Kindle, Kobo or PocketBook (its built-in SSH server, no plugin), or from HighlightSync / AnnotationSync on WebDAV.
@@ -146,7 +223,16 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - Audiobooks keep pace with the ebook **chapter by chapter**: the audiobook's chapters are matched to the book's by their titles (from the server's ebook or a copy kept on the phone), so intros and credits don't throw the place off. On Audiobookshelf the place is then made **exact to the sentence**: a minute and a half of the audio around it is fetched and the narrator's pauses (breaths between sentences, longer waits at paragraph ends and breaks) are lined up with where the book's sentences and paragraphs end. When the pauses aren't sure and you have Gemma 4 as the on-device AI, a few seconds are played to it and the words it hears are found in the book. All on the phone; nothing is kept, and each place found makes the next one more exact. **Match chapters** sets them by hand, **Resume in Spotify** starts from your place, and **Not the right spot?** fixes the match. A service also linked on your crosspoint-sync server is never sent the same thing twice.
 </details>
 
+</details>
+
 ### 🎁 Made from your reading
+- **Wrapped**: your month or year as an animated story, saved as one video or a GIF per scene.
+- **Quote cards, moving quotes and book recaps**, posted to Threads, Bluesky, Mastodon or X in a tap.
+- **Quibs**: more than thirty little things your reading says about you, each ending on a picture to share.
+
+<details>
+<summary>Show all</summary>
+
 - **Quote cards**: nine looks, from Book card (15 layouts) and Book photo to System window, coloured from the cover.
 - **Moving quotes**: a highlight as a short video for Reels, Stories or Threads, made in a live studio.
 - **Book recap**: a finished book in numbers, as a 15-second video or a carousel of one-stat pictures.
@@ -170,7 +256,15 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - Quote cards with **Copies for quotes** (see Discover › Catalogs) show the real lines around your passage without photographing the page.
 </details>
 
+</details>
+
 ### 📊 Stats that tell you something
+- **When you'll finish** each book at your pace, your rhythm, your genres month by month and your year.
+- **Every reading day** as a timeline and a calendar, and your time with each book.
+
+<details>
+<summary>Show all</summary>
+
 - **Stats, in sections**: *Now* (today and the week; when each book you're reading will be done at your pace, with a finish-by day and the pages a day it takes; the week's recap to share, and a Sunday-evening notification with it; what you were reading on this day in other years), *Patterns* (this month against last month to the same day, your rhythm, when you read, reading days, and your reading speed in pages an hour, by genre), *You* (your genre mix month by month and what's rising, your stars against other readers', gut vs rubric, and where you tend to set books aside), *Up next* (your series and what's next in each, and your to-read pile: its size, the book waiting longest, how long it would take, and short ones to finish this week) and *Your year* (the goal as pages a day, your year's pages as a stack, milestone stamps, and Wrapped).
 - **Your reading, shown more ways**: *Today, hour by hour* (when you read today, and which book); a *Timeline* of every day (started, read 44 pages · 1 h 44 min · 37% to 57%, finished); a *Calendar* for each month with a bar per book on the days you read it, and the month's totals; *day of the week* under When you read; *How you rate* (your stars spread out, the average, the one you give most). On each book: *Your time with it* (time read, sessions, a typical and the longest one, seconds a page, pages an hour, words a minute when there's a copy here, time left and the day it'd be done) and *Where the time went* (a bar per 5% of the book, taller where you were slower). Ideas from KOReader's statistics, KoShelf, Readest, CrossPoint Sync and Openreads.
 - **Fold what you don't need**: each Stats section (Patterns, You, Up next, Your year) folds away with a tap and stays folded.
@@ -179,7 +273,15 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **When you read**: the hours of the day you read in, from the reading sessions your CrossPoint device measures (firmware 2.1 or later), with how many sessions, a typical one and your longest.
 - **Your year** on the Stats tab, all in one place: Wrapped, the year's set of pictures, your top 10 or 20 as one ranked image, and the shelf poster.
 
+</details>
+
 ### 🧭 Before, during and after a book
+- **In a shop?** Scan a book: already yours? cheapest price? content warnings? how its series stands?
+- **Where was I?** The story up to your page and never past it, and your hard no's flagged everywhere.
+
+<details>
+<summary>Show all</summary>
+
 - **In a shop? Check a book**: scan its barcode (or long-press the app icon › Check a book) and see at once whether it's already yours (or lent out), the cheapest price online against the cover's, its ratings, content warnings and how its series stands. Your library and bookshop cards are there too, as barcodes to show at the counter.
 - **The series as a whole**, on a book's page: whether a next book is coming (and when), or the series has gone quiet for years; every entry in reading order, novellas between the books included, with the ones you've read ticked.
 - **Your hard no's**: tap any content warning to make it one, and books with it are flagged wherever they show up. A book's spice level, and how it ends (happy, bittersweet, a cliffhanger) behind a tap, when readers have tagged it.
@@ -196,7 +298,14 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Friends' shelves** (through your Goodreads): gift ideas from a friend's Want to Read with today's prices (Deals), and a shelf match (Stats) with what each of you should read next.
 - **Nearby** (Discover › Catalogs): bookshops, libraries and books set around you or a city you're travelling to, and events in the news for authors you read.
 
+</details>
+
 ### 📚 Your collection
+- **The books you own**, the gaps in your series, and your real bookcases drawn with every spine.
+
+<details>
+<summary>Show all</summary>
+
 - **The books you own**, with format, price paid and where: scan the barcodes on your shelves, or mark any book. Owned books you haven't started wait off your trackers, with what they're worth.
 - **Series gaps**: the books missing between the ones you own, and the next one to read, with price tracking in a tap.
 - **Your shelves, drawn**: build your real bookcases (tall, cube grid, floating ledges, low), each spine as thick as its page count in its cover's colour, arranged by series, author, genre or colour. A series wears matching spines (one colour, the same bands, its numbers at the foot). Tap a spine to lift the book out in 3D: turn it with a finger, and flip it to see your stars and review on the back.
@@ -204,36 +313,46 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **A calendar** of reading days, starts and finishes, books added, releases and price drops, and **stamps** for milestones.
 - **A journal page** for any book: cover taped on, your dates, stars, review and highlights, in handwriting, to share.
 
+</details>
+
 ### 🔭 Discover
+- **Releases** in your series counted down, **SFF news**, and all your **OPDS catalogs** searched at once.
+- **Prices in your country's shops**, with an alert when one drops under your target.
+- **Books in a post**: share a TikTok, Instagram or Threads post and the books it names are found.
+
+<details>
+<summary>Show all</summary>
+
 - **Discover › Catalogs**: the 50 newest books across all your OPDS servers, and every server searched at once, with download details and paste-a-list setup.
 - **Books in a post**: paste or share a TikTok, Instagram, Threads, X or YouTube post, or a quote (or screenshots or a screen recording of one, read on your phone frame by frame) and the books it names are found (caption, the words on every picture of a carousel, hashtags; comparisons like "X meets Y" left out), checked against Goodreads, Google Books and Open Library (a book the caption and cover both name is kept even before they list it), then added to Want to Read or price-tracked; tap a cover for Details (a short description, the rating on each of your sites and overall, and genres). Read in the background with a notification when done, so you can share and go back to scrolling. Missed one? Tap it among the words read on the picture, or type its title. With an on-device AI model that can see (Gemma 4), covers the text reader can't make out (stylised lettering, Bengali and other scripts) are read by the model, each cover shown with what it was taken for, and a live notification shows how far it's got.
 - **Copies for quotes**: books you're reading kept privately inside the app, for the lines around your quotes.
 - **Price tracker** in your country: pick where you buy books (Deals › Shops in…; it starts as your phone's country, and is kept on your phone). In India: Amazon.in, Bookswagon, Atlantic Books, Crossword, Champaca and Kitabay (and Boichitro for Bengali books); in the UK: Amazon.co.uk, Waterstones and Blackwell's; in the US, Germany, France, Spain, Italy and the Netherlands: that country's Amazon and Blackwell's; in Canada, Australia, Japan, Singapore, the UAE, Brazil and Mexico: that country's Amazon. Prices are shown in that country's money, and a pasted Amazon page from another country is tracked there. Everywhere, plus any other bookshop's page you give it (Flipkart, Ubuy…). Imported copies are marked (Atlantic's "ships in 18–21 days", Champaca's international titles, Ubuy's shipping and customs left out of its price), and Kitabay's used copies are shown but only count as the best price when no new one is in stock; with your own target price. Only the book's own author counts (a different book of the same name is left out), and an edition the shop can sell you comes before a sold-out one.
+  Add a book by sharing a bookshop's page to Readync (or pasting it), or import a whole list: an Amazon wish list, your Bookswagon, Atlantic Books, Crossword, Kitabay or Champaca wishlist, or a CSV file (a Goodreads or StoryGraph export included). It's checked twice a day in the background, and you're told when a price is under your target, or 10% under the lowest seen.
 - **Discover › Releases**: one page. At the top, the **waiting room**: the next book you're waiting for (or any one you tap), its cover big, the days to go, your series drawn as a strip (read, still to read, this one), how long ago you read the one before, its Goodreads rating and pages and today's price. Under it, your releases stand face-out on two ledges, out now and coming: the next book in each series you read, new books by authors you've finished (from Goodreads, with each book's expected day), and new manga and web-novel chapters. Each one shows where you are in the series (and what to read first), your highlights from the book before it as a catch-up, and the news that mentions it; want it, watch its price (or have it watched on release day), find it on your servers or put its day in your calendar in a tap. Delays are marked, and what's new since you last looked. **Coming soon**, further down the same page (chips narrow it to yours or to what's coming): every new fantasy, science fiction, horror, YA, romantasy and crossover book from Reactor's monthly lists, upcoming LitRPG and progression fantasy (Aethon's and Shadow Alley Press's catalogues, LitRPG Radar's release calendar and SequelWatch), manga (VIZ and Seven Seas) and comics (Marvel, Dark Horse, and with a free Metron API token, new #1s from every publisher), each book shown once however many places list it. With Metron, your Metron pull list's issues also come into your own releases, counted down and books announced in your News and socials, stood face-out on a ledge a week like a bookshop's new-arrivals wall (bigger the more readers want them), each with a tag giving its series and number or that it stands alone, its Goodreads rating and its day. Take one down for its pages, when it first came out, genres and translators, or sort a week as a deck: swipe right to want it, left to skip, up to watch its price. Comics and manga stand on their own shelf under each week's books. News and releases are looked at every few hours by themselves, even with the app closed.
 - **Discover › News**: SFF news set like a magazine, with a Screen view for films and series, and a clean reader.
-- **Price tracker**: share a bookshop's page to Readync (or paste it, or import a whole list: an Amazon wish list, your Bookswagon, Atlantic Books, Crossword, Kitabay or Champaca wishlist, or a CSV file, a Goodreads or StoryGraph export included) and it's tracked in the background, with a notification saying the price now (a pasted page closes as soon as it's read; the other shops are looked up while you carry on, shown on Deals); you're told when a price is under yours, or 10% under the lowest seen. Checked twice a day.
+
+</details>
 
 ### 🪄 Everyday touches
+- **Backups on a schedule** to the phone, Google Drive or WebDAV, ready to carry on from on a new phone.
+- **Widgets, Live Updates**, a Quick Settings tile, and touches you can feel.
+
+<details>
+<summary>Show all</summary>
+
 - **Reading log** under Sync › Your data: every book as an Excel or CSV file.
 - **Import your history** from Goodreads, StoryGraph, Hardcover, Seekquel or KOReader.
 - **Setting a book aside** (Did not finish): a short scene in its genre (embers for fantasy, stars for science fiction, petals for romance, rain for thrillers, loose pages for non-fiction, leaves for the rest), and your choice of taking it off your bookcases and counting it toward this year's books.
 - **Live Updates** (Android 16): a reading session's timer, a catalog download and a sync you started stay at the top of your notifications, with a chip by the clock.
 - **Things you can feel**: the Library's ribbon tightens under your finger and clicks when it opens your book; pull Library, Highlights, News or Sync down to sync or refresh (Releases to look for new books); cards dip under your finger where you press; hold a cover to lift and tilt it; hold a day on the Stats heatmap and slide to feel your way through the weeks; chips, switches and list ends each have their own touch feedback (it follows your phone's touch-feedback setting).
 - **Widgets**, a Quick Settings tile and app shortcuts.
-- **Backups on a schedule**, locked with a password: on the phone, and if you want in Google Drive or on a WebDAV server, with everything a new phone needs to carry on exactly where you were. Or a data-only copy to move phones.
+- **Backups on a schedule** (twice a day to weekly), locked with a password only you know: on the phone, and if you want in Google Drive or on a WebDAV server (Nextcloud, Koofr, a NAS). Each holds everything a new phone needs to carry on exactly where you were: your library and place in every book, highlights, sign-ins, settings, photos and book files. On a new phone, **Carry on from a backup** finds it (connecting Drive or WebDAV shows the backups already there). Or a data-only copy to merge into another phone.
 - **Share diagnostics** (Sync › Log): a file with what each tracker and book is doing, to send when something won't sync (never your passwords or sign-ins).
 - Optional **on-device AI**. Nothing leaves your phone.
 - **Catalogs** work with Calibre-Web, Calibre's server, Kavita, Komga, Stump, COPS and Project Gutenberg (OPDS 1 and 2). The same book on several servers shows once; sign-ins stay on the phone and go only to their own server.
 - **SFF news**: For you, Latest, Screen, Genres and Saved; articles in Lora with a drop cap and an AI menu to sum up or check for spoilers.
 - **Import** keeps what's already in Readync, sends nothing to your trackers, and brings day-by-day reading where the source has it.
 
-<details>
-<summary>More on these</summary>
-
-- **Catalogs** work with Calibre-Web, Calibre's server, Kavita, Komga, Stump, COPS and Project Gutenberg (OPDS 1 and 2). The same book on several servers shows once; sign-ins stay on the phone and go only to their own server.
-- **Price tracker**: share a bookshop's page to Readync (or paste it, or import a whole list: an Amazon wish list, your Bookswagon, Atlantic Books, Crossword, Kitabay or Champaca wishlist, or a CSV file, a Goodreads or StoryGraph export included) and it's tracked in the background, with a notification saying the price now (a pasted page closes as soon as it's read; the other shops are looked up while you carry on, shown on Deals); you're told when a price is under yours, or 10% under the lowest seen. Checked twice a day.
-- **SFF news**: For you, Latest, Screen, Genres and Saved; articles in Lora with a drop cap and an AI menu to sum up or check for spoilers.
-- **Import** keeps what's already in Readync, sends nothing to your trackers, and brings day-by-day reading where the source has it.
 </details>
 
 ## Coming next
@@ -248,6 +367,7 @@ Being built, not ready yet:
 2. Download `Readync.apk` under **Assets**.
 3. Open it. If Android asks, allow installs from your browser.
 4. Sign in to CrossPoint Sync (or pick "I don't use CrossPoint"), then add your sources and link your trackers under **Sync**.
+   Moving from another phone? Pick **Carry on from another phone's backup** on the welcome screen instead.
 
 Readync needs Android 8.0 or newer.
 
@@ -277,7 +397,7 @@ Either way, you stay signed in to all your trackers.
 | StoryGraph | ✅ | ✅ (journal) | ✅ | ✅ |
 | Fable | ✅ | optional | ✅ | ✅ |
 | Pagebound | ✅ | optional | ✅ | ✅ |
-| Seekquel | ✅ | ✅ | rating | source of dates |
+| Seekquel | ✅ (and your reading time and pages, day by day) | ✅ | rating | source of dates |
 | LibraryThing | — (it has none) | — | ✅ | ✅ (a reread gets its own dates) |
 | Literal | both ways | both ways (moments) | ✅ (half stars) | — |
 | BookWyrm | both ways | both ways (quotes) | ✅ | ✅ |
@@ -291,7 +411,7 @@ Either way, you stay signed in to all your trackers.
 | CrossPoint Sync | ✅ | ✅ | Your CrossPoint Sync account |
 | KOReader (KOSync) | ✅ | — | KOReader's own KOSync server or a self-hosted one |
 | KOReader on the same phone | — | ✅ | Its own files, no plugin needed |
-| KOReader elsewhere | — | ✅ | Over Wi-Fi through KOReader's own SSH server (no plugin), or the HighlightSync or AnnotationSync plugin on Koofr or any WebDAV |
+| KOReader elsewhere | ✅ (AnnotationSync) | ✅ | Over Wi-Fi through KOReader's own SSH server (no plugin), or the HighlightSync or AnnotationSync plugin on Koofr or any WebDAV |
 | Moon+ Reader | ✅ | ✅ | Its WebDAV sync (a free Koofr account works), read only |
 | Librera | ✅ | — | Its sync folder (Google Drive or another sync app keeps it current), read only |
 | Physical books | ✅ | ✅ | A photo of the page (page number and highlighted passage), barcode to add |
@@ -363,6 +483,7 @@ Either way, you stay signed in to all your trackers.
 | --- | --- |
 | Threads | Post in a tap, or let a book's new highlights go up after each sync (off until you turn it on) |
 | X | Opens the X app with the picture or video and words filled in; you post it |
+| Bluesky · Mastodon | What goes up on Threads goes up there too, same words and pictures |
 | Any app | Share or save the picture or video |
 
 ### Importing your history
@@ -400,7 +521,7 @@ All of them searched at once, with downloads into Downloads, and copies for quot
 | Champaca (India) | Print |
 | Kitabay (India) | Print (mostly used) |
 | Boichitro (Bengali books) | Print, for books in Bengali (or by ISBN, or a Boichitro page you share) |
-| Any other bookshop (Flipkart, Crossword, Sapna Online…) | The page you share, read from the price it gives search engines |
+| Any other bookshop (Flipkart, Sapna Online, Ubuy…) | The page you share, read from the price it gives search engines |
 
 </details>
 
@@ -430,7 +551,7 @@ token it needs.
 <summary><b>Does it work with KOReader?</b></summary>
 
 Yes. Add a KOSync server (KOReader's own, or a self-hosted one) under Sync, alongside your CrossPoint Sync account.
-Its highlights, notes and bookmarks come in from its own files: on the same phone, over your Wi-Fi from a Kindle, Kobo or PocketBook (switch on KOReader's SSH server; no plugin), or through the HighlightSync / AnnotationSync plugins on WebDAV. Your CrossPoint highlights and bookmarks can go to KOReader the same ways.
+Its highlights, notes and bookmarks come in from its own files (and its place in each book through AnnotationSync): on the same phone, over your Wi-Fi from a Kindle, Kobo or PocketBook (switch on KOReader's SSH server; no plugin), or through the HighlightSync / AnnotationSync plugins on WebDAV. Your CrossPoint highlights and bookmarks can go to KOReader the same ways.
 </details>
 
 <details>
@@ -443,6 +564,27 @@ Its highlights, notes and bookmarks come in from its own files: on the same phon
 - KOReader's bookmarks go to the device too (with "Also add them to CrossPoint"); the device finds the page in its own file.
 - Each bookmark goes once, a page that already has a bookmark on the other side isn't marked twice, and one deleted on the device is deleted in KOReader too (through AnnotationSync). Both directions need the book's EPUB in Readync, the same edition on both readers.
 - Kavita keeps bookmarks too: your CrossPoint bookmarks go to Kavita and Kavita's come to the device, each once, and one deleted on either side is deleted on the other.
+</details>
+
+<details>
+<summary><b>My KOReader progress or highlights aren't coming in. What can I check?</b></summary>
+
+- With AnnotationSync or HighlightSync, make sure the plugin syncs to the same WebDAV account you gave Readync (Koofr needs an app password, not your account password), and that KOReader was online when it synced.
+- Tap **Check now** on Sync › KOReader highlights: every file is read again, whatever date your storage gives it. Readync also does that by itself every 6 hours, and if it finds a change your storage didn't report, the KOReader light turns yellow and every file is read on each sync for a week.
+- A book you started recently with "Use filename instead of hash" off in AnnotationSync may have no title Readync can read until it has a highlight; turning that option on names it.
+- Still stuck? **Sync › Log › Share diagnostics** has a KOReader section with the files Readync sees and their dates.
+</details>
+
+<details>
+<summary><b>How do I move Readync to a new phone?</b></summary>
+
+Turn on **Backups on a schedule** (Sync › Backup & import) with a password, and keep them in Google Drive, on WebDAV or in a folder you copy over. On the new phone, pick **Carry on from another phone's backup** on the welcome screen (or Sync › Backup & import › Bring one back), find the backup, type the password, and Readync starts again exactly where the old phone was, signed in to everything. If you keep Readync on both phones, only one sends to your trackers.
+</details>
+
+<details>
+<summary><b>Does it work outside India?</b></summary>
+
+Yes. Syncing works anywhere. The price tracker follows the country you buy books in (Discover › Deals › Shops in…): its Amazon, plus Waterstones and Blackwell's in the UK and Blackwell's in the US and euro countries, in that country's money.
 </details>
 
 <details>
