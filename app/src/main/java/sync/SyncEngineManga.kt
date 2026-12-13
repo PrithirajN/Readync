@@ -49,8 +49,57 @@ import java.util.concurrent.locks.ReentrantLock
 /** Kept for callers of the old name: manga and comics from every source. */
 internal fun SyncEngine.pullMihon() = pullManga()
 
-/** Mihon's newest backup in the chosen folder, or null when there's none set (errors noted). */
+/**
+ * What you've read in Mihon: on this phone (its backups) and on another device (sent with Send to
+ * Readync), one series read on both counted once. Null when neither is set up.
+ */
 internal fun SyncEngine.readMihon(): List<io.github.prithirajn.readync.source.MihonBackup.Series>? {
+    val here = readMihonHere()
+    val sent = readMihonSent()
+    if (here == null && sent == null) return null
+    return io.github.prithirajn.readync.source.MihonSend.merge(here.orEmpty(), sent.orEmpty())
+}
+
+/**
+ * Looks for a new Send to Readync message and keeps it. True when one came. Errors are noted on
+ * the pairing and the last one received is still used.
+ */
+internal fun SyncEngine.pollMihonSend(): Boolean {
+    val p = store.snapshot.mangaLinks.sendPair ?: return false
+    val now = System.currentTimeMillis() / 1000
+    return try {
+        val got = io.github.prithirajn.readync.source.MihonSend.check(p.topic, p.key, p.lastId, p.relay)
+        if (got == null) {
+            store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(sendPair = s.mangaLinks.sendPair?.copy(checkedAt = now, error = null))) }
+            false
+        } else {
+            io.github.prithirajn.readync.source.MihonSend.keep(got.json)
+            val n = got.json.optJSONArray("s")?.length() ?: 0
+            val from = got.json.optString("from").takeIf { it.isNotBlank() }
+            store.update { s ->
+                s.copy(mangaLinks = s.mangaLinks.copy(sendPair = s.mangaLinks.sendPair?.copy(
+                    lastId = got.id, receivedAt = now, sentAt = got.json.optLong("at") / 1000, from = from, series = n, checkedAt = now, error = null,
+                )))
+            }
+            store.log("mihon", "Mihon on ${from ?: "another device"}: reading for $n series came in")
+            true
+        }
+    } catch (e: Exception) {
+        val msg = e.message ?: "Couldn't reach the relay"
+        store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(sendPair = s.mangaLinks.sendPair?.copy(checkedAt = now, error = msg))) }
+        false
+    }
+}
+
+/** What another device sent (looked for again first), or null when none is paired. */
+internal fun SyncEngine.readMihonSent(): List<io.github.prithirajn.readync.source.MihonBackup.Series>? {
+    store.snapshot.mangaLinks.sendPair ?: return null
+    pollMihonSend()
+    return io.github.prithirajn.readync.source.MihonSend.kept().orEmpty()
+}
+
+/** Mihon's newest backup in the chosen folder (or shared here), or null when there's none set (errors noted). */
+internal fun SyncEngine.readMihonHere(): List<io.github.prithirajn.readync.source.MihonBackup.Series>? {
     val src = store.snapshot.mihon ?: return null
     if (!src.enabled) return null
     val reader = io.github.prithirajn.readync.source.MihonBackup.reader ?: return null

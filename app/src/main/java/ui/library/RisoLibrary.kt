@@ -113,10 +113,10 @@ private fun DeskBook(book: Book, tilt: Float, onClick: () -> Unit) {
                 .drawBehind { drawRoundRect(ink, topLeft = Offset(4.dp.toPx(), 5.dp.toPx()), size = size, cornerRadius = CornerRadius(6.dp.toPx())) },
         ) { BookCover(book.coverUrl, book.displayTitle, 108.dp, 162.dp) }
         Spacer(Modifier.height(12.dp))
-        SegmentBar(book.percentage.toFloat(), height = 4.dp, on = ink)
+        SegmentBar(book.shownPercentage.toFloat(), height = 4.dp, on = ink)
         Spacer(Modifier.height(6.dp))
         Text(book.displayTitle.wholeWords(), fontFamily = DisplaySmall, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text("${book.percent}%", style = CpType.mono, color = c.quiet)
+        Text("${book.shownPercent}%", style = CpType.mono, color = c.quiet)
     }
 }
 
@@ -414,7 +414,7 @@ internal fun CoverRow(books: List<Book>, modifier: Modifier = Modifier, onOpen: 
                         .drawBehind { drawRoundRect(ink, topLeft = Offset(3.dp.toPx(), 4.dp.toPx()), size = size, cornerRadius = CornerRadius(6.dp.toPx())) },
                 ) { BookCover(b.coverUrl, b.displayTitle, maxWidth, maxHeight) }
                 Spacer(Modifier.height(10.dp))
-                SegmentBar(b.percentage.toFloat(), height = 3.dp, on = ink)
+                SegmentBar(b.shownPercentage.toFloat(), height = 3.dp, on = ink)
                 Spacer(Modifier.height(4.dp))
                 Text(b.displayTitle, style = CpType.small, color = c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

@@ -10,6 +10,7 @@ import io.github.prithirajn.readync.sync.pullKindle
 import io.github.prithirajn.readync.sync.pullKoHighlights
 import io.github.prithirajn.readync.sync.pullLibby
 import io.github.prithirajn.readync.sync.pullManga
+import io.github.prithirajn.readync.sync.pollMihonSend
 import io.github.prithirajn.readync.sync.pushToKoSsh
 import io.github.prithirajn.readync.sync.volumesFor
 
@@ -292,6 +293,8 @@ internal fun AppViewModel.readHistoryFrom(tracker: io.github.prithirajn.readync.
                     io.github.prithirajn.readync.trackers.SeekquelTracker -> io.github.prithirajn.readync.trackers.SeekquelTracker.history(session)
                     else -> tracker.library(session)
                 }
+                // A sign-in renewed on the way (BookOrbit, Audiobookshelf) is kept.
+                if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) }
                 if (items.isEmpty()) throw IllegalStateException("No books on your ${tracker.name} shelves")
                 // Books this app brought in from that tracker already are part of it: not matched again.
                 io.github.prithirajn.readync.sync.HistoryImport.plan(
@@ -1344,6 +1347,44 @@ internal fun AppViewModel.resumeSpotify(document: String, open: (String, String)
                     done(if (played) null else "Opened ${res.place.chapterName} in Spotify; press play there")
                 }
             }
+        }
+    }
+}
+
+/** Send to Readync: a new pairing for another device (its topic and key), checked every 15 minutes from now on. */
+internal fun AppViewModel.pairMihonSend() {
+    viewModelScope.launch {
+        io {
+            if (store.snapshot.mangaLinks.sendPair == null) {
+                val (topic, key) = io.github.prithirajn.readync.source.MihonSend.newPair()
+                store.update { it.copy(mangaLinks = it.mangaLinks.copy(sendPair = io.github.prithirajn.readync.data.MihonSendPair(topic, key, pairedAt = System.currentTimeMillis() / 1000))) }
+            }
+            io.github.prithirajn.readync.sync.MihonSendWorker.schedule(getApplication())
+        }
+    }
+}
+
+/** Another device unpaired: its link stops working here; the volumes it brought stay. */
+internal fun AppViewModel.unpairMihonSend() {
+    viewModelScope.launch {
+        io {
+            store.update { it.copy(mangaLinks = it.mangaLinks.copy(sendPair = null)) }
+            io.github.prithirajn.readync.source.MihonSend.forget()
+            io.github.prithirajn.readync.sync.MihonSendWorker.cancel(getApplication())
+        }
+        notify("Device unpaired", "Its link no longer reaches Readync. Your volumes remain in your library.")
+    }
+}
+
+/** Looked for now ("Check now"), and synced when something came. */
+internal fun AppViewModel.checkMihonSend() {
+    viewModelScope.launch {
+        val came = io { io.github.prithirajn.readync.sync.Primary.within("mihon") { io.github.prithirajn.readync.sync.SyncEngine(store).pollMihonSend() } }
+        val p = store.snapshot.mangaLinks.sendPair
+        when {
+            p?.error != null -> notify("Couldn't check", p.error, error = true)
+            came -> { notify("Reading came in", "From ${p?.from ?: "your other device"}: ${p?.series ?: 0} series. Sending it on to your trackers."); syncNow(quiet = true) }
+            else -> notify("Nothing new yet", "Share a Mihon backup to Send to Readync on your other device.")
         }
     }
 }

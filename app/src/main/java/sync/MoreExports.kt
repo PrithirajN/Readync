@@ -27,16 +27,16 @@ object MoreExports {
     /** A place: its id, name, a line on what it does, how to set it up, its settings, and whether old highlights go too. */
     data class Place(val id: String, val name: String, val what: String, val setup: String, val fields: List<Field>, val pastToo: Boolean, val kind: Kind = Kind.FIELDS)
 
-    enum class Kind { FIELDS, FOLDER, GOOGLE, ANKI }
+    enum class Kind { FIELDS, FOLDER, GOOGLE, ANKI, WEBHOOK }
 
     val places = listOf(
         Place("anki", "AnkiDroid", "Each highlight becomes a flashcard (the passage, then the book and your note), in a deck called Readync, for spaced repetition.",
             "Needs AnkiDroid on this phone; Readync asks for its permission to add cards.", emptyList(), pastToo = true, kind = Kind.ANKI),
         Place("logseq", "Logseq", "A page per book in your Logseq graph, as an outline: each passage a block, your note under it. Anything you add outside Readync's part is kept.",
             "Choose your graph's pages folder.", emptyList(), pastToo = true, kind = Kind.FOLDER),
-        Place("webhook", "Webhook", "Each new highlight sent as JSON (title, author, text, note, chapter, place, date) to an address of yours: a Zapier, Make, n8n or Home Assistant webhook, and from there anywhere.",
-            "Make a webhook trigger in your automation app and paste its address.",
-            listOf(Field("url", "Webhook address", "https://hooks.zapier.com/…"), Field("secret", "Secret (optional)", "Sent as X-Readync-Secret", secret = true, optional = true)), pastToo = false),
+        Place("webhook", "Webhook", "Your reading as JSON events to an address of yours, with a token: progress, started and finished, ratings and reviews, and new highlights. For Home Assistant, n8n, Node-RED, Zapier, Make or a script of yours.",
+            "Paste the address your automation gives you. The token goes as Authorization: Bearer, or in a header you name; each request is also signed with it (X-Readync-Signature).",
+            emptyList(), pastToo = false, kind = Kind.WEBHOOK),
         Place("telegram", "Telegram", "Each new highlight posted to a chat of yours by your own bot.",
             "Make a bot with @BotFather (/newbot) and copy its token; send your bot a message, then use your chat id (from @userinfobot) or a channel's @name with the bot added as admin.",
             listOf(Field("token", "Bot token", secret = true), Field("chat", "Chat id or @channel")), pastToo = false),
@@ -91,6 +91,8 @@ object MoreExports {
             settings.forEach { (k, v) -> o.put(k, v) }
             o.put("sent", JSONArray(existing))
         }
+        // The webhook starts from now: each book's state as it is, so only changes go.
+        if (id == Webhook.ID) Webhook.baseline(store)
     }
 
     private fun JSONObject.sent(): MutableSet<String> = optJSONArray("sent")?.let { a -> (0 until a.length()).mapTo(LinkedHashSet()) { a.optString(it) } } ?: LinkedHashSet()
@@ -108,13 +110,6 @@ object MoreExports {
         append("\n\n— ").append(byLine(b))
         place(i)?.let { append(" (").append(it).append(")") }
     }
-
-    private fun json(b: Book, i: Highlights.Item) = JSONObject()
-        .put("id", i.clip.id).put("type", if (isNote(i)) "note" else "highlight")
-        .put("book", JSONObject().put("title", b.displayTitle).put("author", b.author ?: JSONObject.NULL).put("isbn", b.isbn ?: JSONObject.NULL).put("document", b.document))
-        .put("text", i.clip.text).put("note", i.clip.note ?: JSONObject.NULL).put("chapter", i.clip.chapter ?: JSONObject.NULL)
-        .put("page", i.clip.page ?: JSONObject.NULL).put("percent", i.clip.percent ?: JSONObject.NULL)
-        .put("source", i.from).put("created", java.time.Instant.ofEpochSecond(i.clip.createdAt).toString())
 
     // ---- sending ----
 
@@ -149,14 +144,7 @@ object MoreExports {
     private fun bookKey(o: JSONObject, b: Book): String? = o.optJSONObject("books")?.optString(b.document)?.ifBlank { null }
     private fun keepBook(store: Store, id: String, b: Book, key: String) = update(store, id) { o -> o.put("books", (o.optJSONObject("books") ?: JSONObject()).put(b.document, key)) }
 
-    private fun webhook(store: Store) = each(store, "webhook") { o, b, items ->
-        val url = o.optString("url").ifBlank { throw Fail("No webhook address") }
-        for (i in items) {
-            val h = mutableMapOf("Content-Type" to "application/json", "User-Agent" to "Readync")
-            o.optString("secret").ifBlank { null }?.let { h["X-Readync-Secret"] = it }
-            ok(Http.request("POST", url, h, json(b, i).toString(), timeoutMs = 20_000), "The webhook")
-        }
-    }
+    private fun webhook(store: Store) = Webhook.run(store, io.github.prithirajn.readync.BuildConfig.VERSION_NAME)
 
     private fun telegram(store: Store) = each(store, "telegram") { o, b, items ->
         val token = o.optString("token"); val chat = o.optString("chat")
@@ -379,7 +367,7 @@ object MoreExports {
     }
 
     /** How many have gone to [id]. */
-    fun sentCount(s: Snapshot, id: String) = of(s, id)?.optJSONArray("sent")?.length() ?: 0
+    fun sentCount(s: Snapshot, id: String) = if (id == Webhook.ID) of(s, id)?.optInt("delivered") ?: 0 else of(s, id)?.optJSONArray("sent")?.length() ?: 0
 
     // ---- files ----
 

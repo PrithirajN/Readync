@@ -182,7 +182,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Rate once, everywhere**: stars in tenths and a Markdown review, spoiler tags included.
 - **Check before sending** (optional): mark each new highlight fine, a spoiler or private. No AI.
 - **One highlight, one tracker**: send a single passage to just the tracker you pick, even one with Send highlights off, or from a book you haven't sent anywhere. Highlights made before you turned Send highlights on can be sent too, in a tap. Where a tracker can be read back (Hardcover, StoryGraph), it's checked first so nothing doubles.
-- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or any webhook after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
+- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or your own webhook (with a token, and your progress and finishes too) after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
 - **Snap a page** from a paper book or a screenshot and the highlighted passage is saved.
 
 <details>
@@ -212,6 +212,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Backup).
 - **Send to CrossPoint** over your Wi-Fi (Sync › Devices): a book's copy, an EPUB from any app or catalog, or a web novel. **Find a web novel** on Royal Road, Scribble Hub or AO3 (search, a link, or Royal Road's lists by genre), download it as one EPUB with a cover, and **Update** / **Check all** / **Update all** add only new chapters, with your reading place and highlights kept.
 - **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Spotify, Storytel and Micro.blog.
+- **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved to "Send to Readync" in Mihon's save screen: at once) or automatically (within a minute or so), sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
 - **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
 
 <details>
@@ -371,6 +372,8 @@ Being built, not ready yet:
 
 Readync needs Android 8.0 or newer.
 
+**Mihon on a tablet or another phone?** Get [`Readync-Send.apk`](https://github.com/PrithirajN/Readync/releases/download/send/Readync-Send.apk) there (its own release, [Send to Readync](https://github.com/PrithirajN/Readync/releases/tag/send)), then pair it with Readync on your phone: **Sync › Sources › Manga & comics › On another device**. It checks for its own updates.
+
 > [!TIP]
 > ☕ **Enjoying Readync?** It's free, with no ads and nothing locked, and it's made by one person.
 > If it saves you time, [buy me a coffee](https://buymeacoffee.com/prithi) or [sponsor me on GitHub](https://github.com/sponsors/PrithirajN) to help keep it going.
@@ -417,6 +420,8 @@ Either way, you stay signed in to all your trackers.
 | Physical books | ✅ | ✅ | A photo of the page (page number and highlighted passage), barcode to add |
 | Reading timer | ✅ | — | Pages and minutes from a timed session |
 | MyAnimeList | ✅ (manga, both ways) | — | Your manga list read in, chapters you read sent back; MAL needs your own free API client ID |
+| Mihon on this phone | ✅ (manga and comics) | — | A backup shared to Readync, or its backup folder |
+| Mihon on another device | ✅ (manga and comics) | — | The small Send to Readync app there (or readync.github.io/send), paired once with a QR code |
 
 ### Reading apps and servers
 
@@ -427,7 +432,7 @@ Either way, you stay signed in to all your trackers.
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
 | Emby | both ways | — | Same as Jellyfin (beta) |
 | BookFusion | both ways | — | Opens at your exact place |
-| BookOrbit | both ways | ✅ | Highlights at their exact spot; sign in with an API key (3.8+) |
+| BookOrbit | both ways | ✅ | Highlights at their exact spot; Paused and Stopped show as On hold and Abandoned; sign in with a Read and write API key (3.8+) |
 | Readest | both ways | both ways | Highlights at their exact spot; yours made in Readest come back. Books you read only in Readest come in from your Readest Cloud library (turn on "Send my Readest reading to other trackers") with their place, status and highlights, and go on to your other trackers |
 | Kavita | both ways | both ways (with your notes) | Bookmarks both ways, deletions too; matched by the file itself, no title guessing; sign in with an API key |
 | Komga | both ways (to the chapter) | — | Through Komga's KOReader sync (1.23+); needs the KOReader Sync role |
@@ -460,7 +465,7 @@ Either way, you stay signed in to all your trackers.
 | Mem | A note per book |
 | Roam | A page per book, each passage a block (API token) |
 | Telegram · Discord | Each new highlight posted to a chat or channel of yours |
-| Webhook | Each new highlight as JSON to Zapier, Make, n8n, Home Assistant… |
+| Webhook | Your reading as JSON events with a token: progress, started and finished, ratings and reviews, new highlights. For Home Assistant, n8n, Node-RED, Zapier, Make or your own script |
 | Files | All of them at once as Markdown, CSV or Kindle's “My Clippings.txt” |
 
 <details>
@@ -526,6 +531,29 @@ All of them searched at once, with downloads into Downloads, and copies for quot
 </details>
 
 ## FAQ
+
+<details>
+<summary><b>Can Readync send my reading to my own webhook?</b></summary>
+
+Yes: Sync › Export highlights › Webhook (it sends more than highlights). Paste the address and, if your endpoint wants one, a token. It goes as `Authorization: Bearer <token>`, or in a header you name (`X-Api-Key` and so on). Pick what's sent: progress, started/finished/paused/didn't finish, ratings and reviews, new highlights. It starts from when you connect it; **Send everything again** sends what's already there.
+
+Each event is one POST of JSON:
+
+```json
+{
+  "type": "book.progress",
+  "id": "progress:…",
+  "occurred_at": "2026-12-12T14:05:00Z",
+  "schema": 1,
+  "app": { "name": "Readync", "version": "4.88.0" },
+  "book": { "id": "…", "title": "Middlemarch", "author": "George Eliot", "isbn": null, "pages": 880,
+            "status": "reading", "percent": 34, "page": 299, "started": "2026-11-30", "finished": null, "rating": null },
+  "data": { "percent": 34, "previous_percent": 31, "page": 299 }
+}
+```
+
+Types: `book.progress`, `book.status` (`data.from`, `data.to`), `book.review` (`data.rating`, `data.review`), `highlight.created` (`data.text`, `note`, `chapter`, `page`, `percent`) and `webhook.test`. Headers: `X-Readync-Event`, `X-Readync-Delivery` (the same id on a retry), `X-Readync-Timestamp`, and with a token `X-Readync-Signature: sha256=<hex HMAC-SHA256 of "timestamp.body", keyed by the token>`. Anything but a 2xx is tried again next sync, in order; `410 Gone` turns the webhook off.
+</details>
 
 <details>
 <summary><b>How do I sync my e-reader with Goodreads or StoryGraph?</b></summary>

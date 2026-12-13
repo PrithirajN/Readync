@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
@@ -97,59 +98,63 @@ internal fun MihonCard(
     val c = Cp.colors
     val m = state.mihon
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setMihonFolder(it) } }
-    Quiet("Manga become volumes (\u201CChainsaw Man, Vol. 5\u201D at 49%), using MangaDex to know which chapters each volume holds. Western comics are counted by the collected volume that holds each issue (\u201CSaga, Vol. 9\u201D), as trackers list them.", color = c.faint)
-    VSpace(12)
-    SectionTitle("Log it yourself")
+    Quiet("What you read comes in as volumes (\u201CChainsaw Man, Vol. 5\u201D at 49%) and goes on to your book trackers. Comics count toward the collected volume that holds each issue (\u201CSaga, Vol. 9\u201D).", color = c.faint)
+    VSpace(14)
+    MangaRouteGuide(state)
+    VSpace(18)
+    SectionTitle("Mihon")
     VSpace(8)
-    LoggedCard(vm, state)
-    VSpace(16)
-    SectionTitle("From any device")
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            SourceHead("Mihon", "On this phone", m?.let { mm -> mm.backupName ?: "No backup read yet" } ?: "Its backups, read here", listOf("Manga & comics", "To the page")) {
+                if (m != null) Health.mihon(state)?.let { h -> HealthLight(h) { vm.checkMihon() } }
+            }
+            if (m == null) {
+                VSpace(12)
+                Text("Whenever you like", style = CpType.label, color = c.text)
+                Quiet("In Mihon: Create backup, then tap Share on its \u201CBackup created\u201D notification and pick \u201CBring in Mihon progress\u201D. It comes in at once.")
+                VSpace(12)
+                Text("Or on its own", style = CpType.label, color = c.text)
+                Quiet("In Mihon: More \u2192 Settings \u2192 Data and storage: set a storage location and Automatic backups. Then choose that folder here; each new backup is read on the next sync.")
+                VSpace(12)
+                PillButton("Choose Mihon's backup folder", { pick.launch(null) })
+            } else {
+                val err = state.mihonError
+                if (err != null) { VSpace(6); AnimatedQuiet(err, color = c.errorText, maxLines = 3) }
+                else if (m.backupAt > 0) { VSpace(6); AnimatedQuiet("Backup made ${ago(m.backupAt * 1000)}" + if (m.folder.isBlank()) " \u00B7 shared from Mihon" else "", color = c.faint, maxLines = 1) }
+                VSpace(10)
+                Quiet("To bring it in now: Create backup in Mihon, tap Share on its \u201CBackup created\u201D notification and pick \u201CBring in Mihon progress\u201D.", color = c.faint)
+                VSpace(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(if (m.folder.isBlank()) "Choose backup folder" else "Change folder", { pick.launch(null) })
+                    PillButton("Disconnect", onRemove, danger = true)
+                }
+            }
+        }
+    }
+    VSpace(10)
+    MihonSendCard(vm, state)
+    VSpace(6)
+    Quiet("Series you've read in the last six weeks are kept in step. A volume you've finished comes in as Finished; your reader's own places aren't changed.", color = c.faint)
+    VSpace(18)
+    SectionTitle("Reading lists")
+    VSpace(4)
+    Quiet("Kept on any device and read here. They list manga, manhwa and manhua, not Western comics.", color = c.faint)
     VSpace(8)
     AniListCard(vm, state, onLinkAl, onRemoveAl)
     VSpace(10)
     MalCard(vm, state)
-    VSpace(16)
-    SectionTitle("On this phone")
-    VSpace(8)
-    CpCard {
-        Column(Modifier.padding(16.dp)) {
-            if (m == null) {
-                Quiet("Mihon on this phone? Its automatic backups also say the page you're on, so a chapter you're part-way through counts too. (Reading on another device? AniList above covers it.)")
-                VSpace(10)
-                Text("In Mihon first:", style = CpType.label, color = c.text)
-                Quiet("More \u2192 Settings \u2192 Data and storage: set a storage location, and Automatic backups to daily (or more often).")
-                VSpace(12)
-                PillButton("Choose Mihon's backup folder", { pick.launch(null) })
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ServiceTile("Mihon", 40.dp)
-                    HSpace(12)
-                    Column(Modifier.weight(1f)) {
-                        Text("Mihon", style = CpType.bodyStrong, color = c.text)
-                        Quiet(m.backupName ?: "No backup read yet", maxLines = 1)
-                        val err = state.mihonError
-                        if (err != null) AnimatedQuiet(err, color = c.errorText, maxLines = 3)
-                        else if (m.backupAt > 0) AnimatedQuiet("Backup made ${ago(m.backupAt * 1000)}", color = c.faint, maxLines = 1)
-                    }
-                    Health.mihon(state)?.let { h -> HealthLight(h) { vm.checkMihon() } }
-                }
-                VSpace(10)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("Change folder", { pick.launch(null) })
-                    PillButton("Disconnect", onRemove, danger = true)
-                }
-                VSpace(10)
-                Quiet("Series you've read in the last six weeks are kept in step. A volume you've finished comes in as Finished; your reader's own places aren't changed.", color = c.faint)
-            }
-        }
-    }
-    VSpace(16)
-    SectionTitle("Chapter tracker")
+    VSpace(18)
+    SectionTitle("Chapter trackers")
+    VSpace(4)
+    Quiet("Where you are, chapter by chapter, beside the volumes your book trackers get.", color = c.faint)
     VSpace(8)
     CpCard {
         val mu = state.mangaUpdates
         Column(Modifier.padding(16.dp)) {
             if (mu == null) {
+                SourceHead("MangaUpdates", "MangaUpdates", "Your Reading list there", listOf("Manga"))
+                VSpace(12)
                 Quiet("MangaUpdates keeps your place by chapter. Link it and the chapter you've reached (in Mihon here, or on AniList) goes to your Reading list there, beside the volumes your book trackers get.")
                 VSpace(12)
                 PillButton("Link MangaUpdates", onLinkMu)
@@ -174,6 +179,10 @@ internal fun MihonCard(
     }
     VSpace(10)
     MangaDexCard(vm, state)
+    VSpace(18)
+    SectionTitle("Log it yourself")
+    VSpace(8)
+    LoggedCard(vm, state)
     if (state.comicMaps.isNotEmpty()) {
         VSpace(16)
         SectionTitle("Comics as volumes")
@@ -262,7 +271,7 @@ internal fun LoggedCard(vm: AppViewModel, state: Snapshot) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             if (state.logged.isEmpty()) {
-                Quiet("Reading in Mihon on another device? Note the chapter or issue you're on here (and the page, if you're part-way), and the volume it's in is worked out and sent to your trackers.")
+                Quiet("Read somewhere Readync can't see, like a paper volume? Note the chapter or issue you're on (and the page, if you're part-way), and the volume it's in is worked out and sent to your trackers.")
                 VSpace(12)
             }
             for ((key, l) in state.logged.entries.sortedByDescending { it.value.loggedAt }) {
@@ -367,7 +376,9 @@ internal fun AniListCard(vm: AppViewModel, state: Snapshot, onLink: () -> Unit, 
     CpCard {
         Column(Modifier.padding(16.dp)) {
             if (a == null) {
-                Quiet("Read in Mihon on a tablet or another phone? No plugin needed: link AniList in Mihon there (More \u2192 Settings \u2192 Tracking), and link the same AniList here. Each chapter Mihon sends to AniList reaches your book trackers as volumes and issues.")
+                SourceHead("AniList", "AniList", "Your list there, read here", listOf("Manga", "By chapter"))
+                VSpace(12)
+                Quiet("Mihon on any device sends each chapter to AniList the moment you finish it (link it in Mihon: More \u2192 Settings \u2192 Tracking). Link the same AniList here and those chapters reach your book trackers as volumes.")
                 VSpace(12)
                 PillButton("Link AniList", onLink)
             } else {
@@ -422,6 +433,8 @@ internal fun MalCard(vm: AppViewModel, state: Snapshot) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             if (a == null) {
+                SourceHead("MyAnimeList", "MyAnimeList", "Your list there, read here", listOf("Manga", "By chapter"))
+                VSpace(12)
                 Quiet("Keep your manga on MyAnimeList? Link it: your MAL list (chapters read in Mihon or MAL's apps anywhere) reaches your book trackers as volumes, and chapters read here go to MAL.")
                 VSpace(12)
                 PillButton("Link MyAnimeList", { linking = true })
@@ -773,6 +786,8 @@ internal fun MangaDexCard(vm: AppViewModel, state: Snapshot) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             if (a == null) {
+                SourceHead("MangaDex", "MangaDex", "Chapters marked read there", listOf("Manga"))
+                VSpace(12)
                 Quiet("Read on MangaDex too? Link it and the chapters you reach here are marked read there, with the series followed and set to Reading. Never marks anything unread.")
                 VSpace(12)
                 PillButton("Link MangaDex", { linking = true })
@@ -851,6 +866,187 @@ private fun MangaDexSheet(vm: AppViewModel, onClose: () -> Unit) {
                 busy = busy,
                 enabled = user.isNotBlank() && pass.isNotBlank() && cid.isNotBlank() && secret.isNotBlank() && !busy,
             )
+        }
+    }
+}
+
+/**
+ * A source's head on this page: its own icon, what it is, one line of how it's going, and what it
+ * carries (manga and comics, or manga only; to the page or by chapter). [end] holds its light.
+ */
+@Composable
+internal fun SourceHead(tile: String, title: String, line: String, tags: List<String>, end: @Composable () -> Unit = {}) {
+    val c = Cp.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ServiceTile(tile, 40.dp)
+        HSpace(12)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = CpType.bodyStrong, color = c.text, maxLines = 1)
+            Quiet(line, maxLines = 1)
+            if (tags.isNotEmpty()) {
+                VSpace(4)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { tags.forEach { Chip(it) } }
+            }
+        }
+        end()
+    }
+}
+
+/**
+ * "Where do you read?": each way in, a word on what it takes, and a tick on the ones set up, so
+ * the right card below is easy to find.
+ */
+@Composable
+internal fun MangaRouteGuide(state: Snapshot) {
+    val c = Cp.colors
+    val rows = listOf(
+        Triple("Mihon on this phone", "Share a backup to Readync, or choose its backup folder", state.mihon != null),
+        Triple("Mihon on another device", "Send to Readync: pair it once below", state.mangaLinks.sendPair != null),
+        Triple("Any app, manga only", "AniList or MyAnimeList", state.anilist != null || state.mal != null),
+        Triple("On paper, or anywhere else", "Log it yourself, at the bottom", state.logged.isNotEmpty()),
+    )
+    RisoList {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            Text("Where do you read?", style = CpType.label, color = c.text, modifier = Modifier.padding(vertical = 6.dp))
+            rows.forEachIndexed { i, (where, how, on) ->
+                if (i > 0) RowDivider()
+                Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).then(if (on) Modifier.background(c.accent) else Modifier.border(1.5.dp, c.divider, CircleShape)), contentAlignment = Alignment.Center) {
+                        if (on) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.lucide_circle_check), contentDescription = "Set up", tint = c.page, modifier = Modifier.size(12.dp))
+                    }
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text(where, style = CpType.body, color = c.text)
+                        Quiet(how, color = c.faint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Send to Readync: Mihon on a device without Readync. Pair it once (a link or QR code holding a
+ * private topic and key); then a backup shared there reaches here within 15 minutes, or at once
+ * with the app open.
+ */
+@Composable
+internal fun MihonSendCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val p = state.mangaLinks.sendPair
+    var showing by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            val line = when {
+                p == null -> "Send to Readync, from a device without it"
+                p.receivedAt == 0L -> "Paired · waiting for the first backup"
+                else -> "From ${p.from ?: "your other device"} · sent ${ago(p.sentAt * 1000)}"
+            }
+            SourceHead("Mihon", "On another device", line, listOf("Manga & comics", "To the page")) {
+                if (p != null) Health.mihonSend(state)?.let { h -> HealthLight(h) { vm.checkMihonSend() } }
+            }
+            if (p == null) {
+                VSpace(12)
+                Quiet("Mihon on a tablet or another phone? Put the small Send to Readync app on it and pair it once: every Mihon backup there, made by you or automatically, brings your reading here, comics included. Sealed with a key only your two devices have.")
+                VSpace(12)
+                PillButton("Pair a device", { vm.pairMihonSend(); showing = true })
+            } else {
+                if (p.receivedAt > 0) { VSpace(6); Quiet("${p.series} series in the last one · picked up ${ago(p.receivedAt * 1000)}", color = c.faint, maxLines = 1) }
+                p.error?.let { VSpace(6); AnimatedQuiet(it, color = c.errorText, maxLines = 2) }
+                VSpace(10)
+                Quiet("On the other device, Send to Readync sends each Mihon backup: one you make (saved to Send to Readync) at once, automatic ones within a minute or so. It's here within 15 minutes, or as soon as you open Readync.", color = c.faint)
+                VSpace(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Check now", { vm.checkMihonSend() })
+                    PillButton("Pair or get the app", { showing = true })
+                    PillButton("Unpair", { removing = true }, danger = true)
+                }
+            }
+        }
+    }
+    if (showing) state.mangaLinks.sendPair?.let { pair -> MihonPairSheet(pair) { showing = false } }
+    if (removing) ConfirmSheet(
+        title = "Unpair the other device?",
+        body = "Its Send to Readync link stops reaching this phone. Your volumes remain in your library; pair again any time.",
+        action = "Unpair",
+        onConfirm = { vm.unpairMihonSend() },
+        onClose = { removing = false },
+    )
+}
+
+/** The pairing link and its QR code, with the three steps on the other device. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MihonPairSheet(pair: io.github.prithirajn.readync.data.MihonSendPair, onClose: () -> Unit) {
+    val c = Cp.colors
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val link = remember(pair.topic, pair.key) { io.github.prithirajn.readync.source.MihonSend.link(pair.topic, pair.key, pair.relay) }
+    // Two codes: the small app's download first (scan it on the other device), then pairing.
+    var showing by remember { mutableStateOf("app") }
+    val shown = if (showing == "app") io.github.prithirajn.readync.source.MihonSend.APP else link
+    val qr = remember(shown) {
+        runCatching {
+            val m = com.google.zxing.qrcode.QRCodeWriter().encode(shown, com.google.zxing.BarcodeFormat.QR_CODE, 600, 600, mapOf(com.google.zxing.EncodeHintType.MARGIN to 1))
+            val bmp = Bitmap.createBitmap(m.width, m.height, Bitmap.Config.ARGB_8888)
+            val px = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) 0xFF1A1216.toInt() else 0xFFFFFFFF.toInt() }
+            bmp.setPixels(px, 0, m.width, 0, 0, m.width, m.height)
+            bmp.asImageBitmap()
+        }.getOrNull()
+    }
+    var copied by remember { mutableStateOf(false) }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            Text("Pair another device", style = CpType.section, color = c.text)
+            VSpace(6)
+            Quiet(
+                if (showing == "app") "1. On the device with Mihon, scan this with the camera to get the small Send to Readync app, and install it."
+                else "2. Open Send to Readync there, tap Scan pairing code and scan this.",
+                color = c.faint,
+            )
+            VSpace(12)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("1 \u00B7 Get the app", { showing = "app" }, outlined = showing != "app")
+                PillButton("2 \u00B7 Pairing code", { showing = "pair" }, outlined = showing != "pair")
+            }
+            VSpace(16)
+            qr?.let {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Image(it, contentDescription = if (showing == "app") "Send to Readync download QR code" else "Pairing QR code", modifier = Modifier.size(220.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp))
+                }
+                VSpace(14)
+            }
+            if (showing == "pair") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(if (copied) "Copied" else "Copy link", { clipboard.setText(androidx.compose.ui.text.AnnotatedString(link)); copied = true })
+                    PillButton("Send link", {
+                        runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), "Send the pairing link")) }
+                    })
+                }
+                VSpace(8)
+                Quiet("No app there? The link also opens a web version in Chrome: share each backup to it from the Files app.", color = c.faint)
+            }
+            VSpace(18)
+            Text("Then, on that device", style = CpType.label, color = c.text)
+            VSpace(6)
+            listOf(
+                "Backups you make: in Mihon's Create backup, choose Send to Readync in the save screen (\u2630 menu). It's sent the moment you save.",
+                "Automatic backups: in Send to Readync, choose the autobackup folder inside Mihon's folder. Each new one is sent within a minute or so.",
+            ).forEach { t ->
+                Row(Modifier.padding(vertical = 4.dp)) {
+                    Text("\u2022", style = CpType.label, color = c.accentText, modifier = Modifier.width(16.dp))
+                    Quiet(t)
+                }
+            }
+            VSpace(14)
+            Quiet("The pairing code holds the key to your reading: show it only to your own devices. What's sent passes through ntfy.sh sealed, so it can't be read there, and is gone within hours.", color = c.faint)
         }
     }
 }

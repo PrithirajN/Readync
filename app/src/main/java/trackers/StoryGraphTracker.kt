@@ -513,6 +513,11 @@ object StoryGraphTracker : Tracker {
             throw ServiceException("StoryGraph's newest read has other days (${s0 ?: "?"} to ${f0 ?: "?"}), so it wasn't changed and no read was added; set $finished there by hand if it's this read")
         }
         val (path, formPage, form) = forms[choice]
+        submitDates(session, path, formPage, form, started, finished)
+    }
+
+    /** Sends a read's dates form back with [started] and [finished] filled in (a day not given stays as it was). */
+    private fun submitDates(session: Session, path: String, formPage: HttpResponse, form: DateForm, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
         val fields = form.fill(started, finished) ?: throw ServiceException("StoryGraph's read-dates form has no date fields")
         val token = fields["authenticity_token"] ?: csrfOf(formPage.body)
         val formPagePath = path.substringBefore('?')
@@ -534,6 +539,91 @@ object StoryGraphTracker : Tracker {
             ),
         )
         if (r.code != 200 && !r.isRedirect) throw ServiceException("StoryGraph didn't take the dates (HTTP ${r.code})")
+    }
+
+    /** One of a book's reads, from its reading-history page (newest first there). */
+    internal data class HistoryRead(val id: Long, val start: java.time.LocalDate?, val finish: java.time.LocalDate?, val editPath: String, val removePath: String?)
+
+    /** The reads on a book's reading-history page ("/read_instances/new?book_id=…"): days, edit and remove links. */
+    internal fun historyReads(html: String): List<HistoryRead> {
+        val summary = html.substringAfter("id=\"reading-summary\"", "")
+        if (summary.isEmpty()) return emptyList()
+        return summary.split(Regex("""<p\s+class="mt-5"\s*>""")).drop(1).mapNotNull { chunk ->
+            val edit = Regex("""href="(/read_instances/(\d+)/edit[^"]*)"""").find(chunk) ?: return@mapNotNull null
+            val days = Html.text(chunk.substringBefore("<br")).trim()
+            val parts = days.split(Regex("\\s+to\\s+"))
+            val (start, finish) = if (parts.size >= 2) readDay(parts[0]) to readDay(parts[1]) else null to readDay(parts[0])
+            val removeTag = Regex("""(?is)<a\b[^>]*remove this read instance[^>]*>""").find(chunk)?.value
+            val remove = removeTag?.let { DateForm.attr(it, "href") }?.takeIf { it.startsWith("/") }
+            HistoryRead(edit.groupValues[2].toLong(), start, finish, Html.decode(edit.groupValues[1]), remove)
+        }
+    }
+
+    private val readDayFormats = listOf("d MMMM yyyy", "d MMM yyyy", "MMMM d, yyyy", "MMM d, yyyy").map { java.time.format.DateTimeFormatter.ofPattern(it, java.util.Locale.ENGLISH) }
+
+    /** "12 December 2026" as a day; "No date" (or anything else) as null. */
+    internal fun readDay(text: String): java.time.LocalDate? {
+        val t = text.trim().replace(Regex("\\s+"), " ")
+        return readDayFormats.firstNotNullOfOrNull { f -> runCatching { java.time.LocalDate.parse(t, f) }.getOrNull() }
+    }
+
+    /**
+     * What to do with a book's reads when it's finished on [day] (12 Dec), as a plan for [historyReads]:
+     * the open read (started, no finish) to finish, and a read StoryGraph added for the finish alone
+     * (no start, finishing that day, newer than the open one) to remove. Marking a book Read while a
+     * read was open made that second read: "27 October to No date" plus "12 December".
+     */
+    internal data class FinishPlan(val finish: HistoryRead?, val remove: HistoryRead?)
+
+    internal fun finishPlan(reads: List<HistoryRead>, day: java.time.LocalDate): FinishPlan {
+        val open = reads.filter { it.start != null && it.finish == null && !it.start.isAfter(day) }.maxByOrNull { it.id }
+        val target = open ?: reads.filter { it.start != null && it.finish == day }.maxByOrNull { it.id }
+        val extra = target?.let { t -> reads.filter { it.id > t.id && it.start == null && it.finish == day && it.removePath != null }.maxByOrNull { it.id } }
+        return FinishPlan(open, extra)
+    }
+
+    private fun history(session: Session, bookId: String): List<HistoryRead> {
+        val r = request(session, "GET", "/read_instances/new?book_id=$bookId")
+        if (!r.ok) throw ServiceException("StoryGraph's reading history didn't open (HTTP ${r.code})")
+        return historyReads(r.body)
+    }
+
+    /** Gives [read] the finish day [day] through its own edit form. */
+    private fun finishRead(session: Session, read: HistoryRead, day: java.time.LocalDate) {
+        val fp = request(session, "GET", read.editPath)
+        if (!fp.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${fp.code})")
+        val form = DateForm.parse(fp.body) ?: throw ServiceException("StoryGraph's read-dates form wasn't found")
+        submitDates(session, read.editPath, fp, form, null, day)
+    }
+
+    /**
+     * Finishing a book (12 Dec): the open read gets today as its finish, so one reading stays one read.
+     * Then, if StoryGraph added a read of its own for the finish (no start, finishing today), that
+     * extra read goes, once the open read is shown finished. True when a read was finished here.
+     */
+    private fun finishOpenRead(session: Session, bookId: String, day: java.time.LocalDate): Boolean {
+        val plan = finishPlan(history(session, bookId), day)
+        val open = plan.finish ?: return false
+        finishRead(session, open, day)
+        return true
+    }
+
+    private fun dropExtraRead(session: Session, bookId: String, day: java.time.LocalDate): Boolean {
+        val reads = history(session, bookId)
+        val plan = finishPlan(reads, day)
+        plan.finish?.let { finishRead(session, it, day) }
+        val extra = plan.remove ?: return false
+        // Only once the reading's own read shows the finish: nothing is lost by removing the extra one.
+        val after = history(session, bookId)
+        if (after.none { it.id != extra.id && it.start != null && it.finish == day }) return false
+        val page = request(session, "GET", "/read_instances/new?book_id=$bookId")
+        val csrf = csrfOf(page.body)
+        val r = request(
+            session, "POST", extra.removePath!!,
+            Http.form("_method" to "delete", "authenticity_token" to csrf),
+            mapOf("X-CSRF-Token" to csrf, "Content-Type" to "application/x-www-form-urlencoded;charset=UTF-8", "Accept" to "text/html, application/xhtml+xml", "Origin" to BASE, "Referer" to "$BASE/read_instances/new?book_id=$bookId"),
+        )
+        return r.ok || r.isRedirect
     }
 
     /** Every read's edit link on the book page, newest first (the highest read id; they only grow). */
@@ -684,9 +774,16 @@ object StoryGraphTracker : Tracker {
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
-        val html = bookPage(session, link)
+        var html = bookPage(session, link)
         val now = statusFrom(html)
         if (now == status) return
+        val today = java.time.LocalDate.now()
+        // Finished with a read open (12 Dec): that read gets today's finish first. "Read" sent over an
+        // open read added a second one ("27 October to No date" and "12 December"), a reread by mistake.
+        if (status == ReadStatus.FINISHED && runCatching { finishOpenRead(session, id, today) }.getOrDefault(false)) {
+            html = bookPage(session, link)
+            if (statusFrom(html) == ReadStatus.FINISHED) return
+        }
         // Its status not read off the page (5 Dec): "read" isn't sent blind. Sent to a book already
         // read, StoryGraph adds another read, and the next date sync gives it the same days: the
         // same book three times over in the Read list, all "Finished" the same day. A finished read
@@ -709,6 +806,8 @@ object StoryGraphTracker : Tracker {
             r = request(session, "POST", "/update-status.js?book_id=$id&status=rereading", body, ajaxHeaders(csrf, "$BASE/books/$id"))
         }
         if (!(r.ok || r.isRedirect)) throw ServiceException("StoryGraph didn't accept the status (HTTP ${r.code})")
+        // Marked Read: a read StoryGraph added for the finish alone, beside the reading's own, goes.
+        if (status == ReadStatus.FINISHED) runCatching { dropExtraRead(session, id, today) }
     }
 
     /** A progress entry carries its day (the journal's date), so yesterday's reading lands on yesterday. */

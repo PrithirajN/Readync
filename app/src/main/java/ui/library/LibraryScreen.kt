@@ -1054,16 +1054,16 @@ private fun BookSheet(
                     }
                     VSpace(18)
                     Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(book.percent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text)
+                        RollingNumber(book.shownPercent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text)
                         Text("%", style = CpType.screenSmall, color = c.accentText, modifier = Modifier.padding(start = 3.dp, bottom = 9.dp))
                         Fill()
                         if (facts?.rating != null || facts?.year != null) Box(Modifier.padding(bottom = 10.dp)) { RatingLine(facts) }
                     }
                     VSpace(8)
-                    SegmentBar(book.percentage.toFloat(), height = 9.dp, on = bookInk)
+                    SegmentBar(book.shownPercentage.toFloat(), height = 9.dp, on = bookInk)
                     book.pageCount?.let { total ->
                         VSpace(6)
-                        Text("page ${(book.percentage * total).toInt().coerceIn(0, total)} of $total", style = CpType.mono, color = c.quiet)
+                        Text("page ${(book.shownPercentage * total).toInt().coerceIn(0, total)} of $total", style = CpType.mono, color = c.quiet)
                     }
                     VSpace(16)
                     // The everyday actions as stamps: Rate inked in the section's colour until the book is rated.

@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync
 
+import io.github.prithirajn.readync.sync.pollMihonSend
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -54,6 +55,16 @@ class MainActivity : ComponentActivity() {
         io.github.prithirajn.readync.ai.LocalModel.onScreen = true
         // The recent-apps card wears the same icon colour as the app (not the one it was opened from).
         io.github.prithirajn.readync.ui.IconSwitcher.applyToTask(this)
+        // Mihon on another device: what it sent is looked for as soon as you open the app.
+        val app = application as ReadyncApp
+        Thread({
+            runCatching {
+                val p = app.store.snapshot.mangaLinks.sendPair ?: return@runCatching
+                if (System.currentTimeMillis() / 1000 - p.checkedAt < 45) return@runCatching
+                val engine = io.github.prithirajn.readync.sync.SyncEngine(app.store)
+                if (engine.pollMihonSend()) io.github.prithirajn.readync.sync.SyncWorker.runNow(app)
+            }
+        }, "mihon-send-open").start()
     }
 
     override fun onStop() {

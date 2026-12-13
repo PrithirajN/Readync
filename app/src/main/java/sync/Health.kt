@@ -168,8 +168,21 @@ object Health {
             !m.enabled -> Status(Level.OFF, "Mihon sync is off", "Its backups aren't read until you switch it back on.")
             error != null -> Status(Level.BAD, "Mihon needs attention", error)
             s.mihonOkAt == 0L -> Status(Level.WARN, "Mihon not read yet", "Its newest backup is read on the next sync. Tap to read it now.")
+            m.backupAt > 0 && now / 1000 - m.backupAt > 3 * 86_400 && m.folder.isBlank() -> Status(Level.WARN, "Mihon's backup is old", "The last backup you shared is from a few days ago. In Mihon, Create backup and share it to Readync (or choose its backup folder here).")
             m.backupAt > 0 && now / 1000 - m.backupAt > 3 * 86_400 -> Status(Level.WARN, "Mihon's backup is old", "The newest backup is from a few days ago. Mihon makes them on its own schedule (Settings \u2192 Data and storage \u2192 Automatic backups); daily keeps volumes current.")
             else -> Status(Level.GOOD, "Mihon is healthy", "Chapters you read in Mihon reach your trackers as volumes.")
+        }
+    }
+
+    /** Mihon on another device, through Send to Readync. */
+    fun mihonSend(s: Snapshot, now: Long = System.currentTimeMillis()): Status? {
+        val p = s.mangaLinks.sendPair ?: return null
+        val n = now / 1000
+        return when {
+            p.error != null -> Status(Level.WARN, "Couldn't check for sent reading", "${p.error}. It's tried again every 15 minutes.")
+            p.receivedAt == 0L -> Status(Level.WARN, "Nothing sent yet", "On your other device, share a Mihon backup to Send to Readync.")
+            n - p.sentAt > 7 * 86_400 -> Status(Level.WARN, "Last sent a while ago", "The last reading from ${p.from ?: "your other device"} was sent over a week ago.")
+            else -> Status(Level.GOOD, "Your other device is paired", "What it sends reaches your trackers as volumes and issues.")
         }
     }
 

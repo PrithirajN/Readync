@@ -210,6 +210,39 @@ data class MihonSource(
 }
 
 /** MangaUpdates: your username and its session (kept encrypted). */
+/**
+ * "Send to Readync" from another device (see MihonSend): the private topic and key from pairing,
+ * the last message picked up, and what it held.
+ */
+data class MihonSendPair(
+    val topic: String,
+    val key: String,
+    val relay: String = io.github.prithirajn.readync.source.MihonSend.RELAY,
+    val lastId: String? = null,
+    /** When the last one arrived here, and when it was sent (unix seconds). */
+    val receivedAt: Long = 0L,
+    val sentAt: Long = 0L,
+    /** The other device's name, and how many series it sent. */
+    val from: String? = null,
+    val series: Int = 0,
+    val checkedAt: Long = 0L,
+    val error: String? = null,
+    val pairedAt: Long = 0L,
+) {
+    fun toJson(sealedKey: String): JSONObject = JSONObject().put("topic", topic).put("key", sealedKey).put("relay", relay)
+        .put("lastId", lastId ?: JSONObject.NULL).put("receivedAt", receivedAt).put("sentAt", sentAt).put("from", from ?: JSONObject.NULL)
+        .put("series", series).put("checkedAt", checkedAt).put("error", error ?: JSONObject.NULL).put("pairedAt", pairedAt)
+
+    companion object {
+        fun fromJson(o: JSONObject, key: String) = MihonSendPair(
+            o.optString("topic"), key, o.optString("relay").ifBlank { io.github.prithirajn.readync.source.MihonSend.RELAY },
+            o.optString("lastId").takeIf { it.isNotBlank() && it != "null" }, o.optLong("receivedAt"), o.optLong("sentAt"),
+            o.optString("from").takeIf { it.isNotBlank() && it != "null" }, o.optInt("series"), o.optLong("checkedAt"),
+            o.optString("error").takeIf { it.isNotBlank() && it != "null" }, o.optLong("pairedAt"),
+        )
+    }
+}
+
 data class MangaUpdatesAccount(val username: String, val token: String, val enabled: Boolean = true) {
     fun toJson(sealedToken: String? = null): JSONObject = JSONObject().put("username", username).put("token", sealedToken ?: token).put("enabled", enabled)
 
@@ -958,6 +991,12 @@ data class Book(
     val place: String? = null,
 ) {
     val percent: Int get() = Math.round(percentage * 100).toInt().coerceIn(0, 100)
+    /**
+     * Progress as shown: a finished book is read to the end, even when the reader stopped a few
+     * pages short (acknowledgements, notes). The stored position stays as it is.
+     */
+    val shownPercentage: Double get() = if (status == ReadStatus.FINISHED) 1.0 else percentage
+    val shownPercent: Int get() = Math.round(shownPercentage * 100).toInt().coerceIn(0, 100)
     /** A manga or comic volume (or single issue) counted from chapters: not a web novel, not a novel. */
     val isMangaOrComic: Boolean get() = (listOf(document) + aliases).any { it.startsWith("manga:") || it.startsWith("comic:") }
     /** Without web-novel tags: "The Doomsday Reaver [LitRPG, …]" shows as "The Doomsday Reaver". */
@@ -1768,6 +1807,8 @@ data class MangaLinks(
     val malError: String? = null,
     val malSeries: Map<String, Long> = emptyMap(),
     val malSent: Map<String, Int> = emptyMap(),
+    /** Mihon on another device, sending through Send to Readync. */
+    val sendPair: MihonSendPair? = null,
 )
 
 data class Snapshot(

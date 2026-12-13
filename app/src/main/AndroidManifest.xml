@@ -96,6 +96,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/epub+zip" />
             </intent-filter>
+            <!-- A Mihon backup shared from its "Backup created" notification: its progress comes in at once. -->
+            <intent-filter android:label="@string/share_mihon_backup">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-protobuf+gzip" />
+            </intent-filter>
         </activity>
 
         <!-- The app's icon on the home screen, one entry per colour; only one is ever on. With

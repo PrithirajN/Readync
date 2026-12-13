@@ -94,6 +94,8 @@ data class ServerLogin(
     val keptNote: String,
     /** Filled in already (a public server). */
     val defaultServer: String? = null,
+    /** The username may be left empty (an API key instead of a password). */
+    val userOptional: Boolean = false,
 )
 
 /** A sign-in page opened for [SignInKind.OAUTH], and what finishing it needs. */

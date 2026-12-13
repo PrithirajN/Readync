@@ -21,4 +21,5 @@
     <string name="widget_description">Your current book, when it last synced, and a sync button.</string>
     <string name="share_find_books">Find the books</string>
     <string name="share_send_crosspoint">Send to CrossPoint</string>
+    <string name="share_mihon_backup">Bring in Mihon progress</string>
 </resources>

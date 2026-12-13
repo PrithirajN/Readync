@@ -33,8 +33,6 @@ object BookOrbitTracker : Tracker {
     override val highlightsKeyedById = true
     override val name = "BookOrbit"
     override val signInKind = SignInKind.SERVER
-    override val beta = true
-    override val betaNote = "Beta: follows crosspoint-sync's BookOrbit connection (BookOrbit 3.6 or newer works best)."
     override val highlights = HighlightSupport.PRIVATE_JOURNAL
     override val highlightsNote = "Added as highlights in BookOrbit's own copy of the book, at their exact place, with your notes."
     override val oneEntryPerHighlight = true
@@ -42,15 +40,16 @@ object BookOrbitTracker : Tracker {
     override val privacy = PrivacySupport.PRIVATE_ONLY
     override val privacyNote = "Your own server: nothing is shared."
     override val readsProgress = true
-    override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
+    override val statuses = setOf(ReadStatus.READING, ReadStatus.PAUSED, ReadStatus.FINISHED, ReadStatus.DNF)
     override val hint = "Syncs your place both ways with your BookOrbit library"
     override val bringsPositions = true
     override val serverLogin = ServerLogin(
         serverPlaceholder = "https://books.example.com",
         userLabel = "Username (leave empty with an API key)",
         secretLabel = "API key or password",
-        help = "Your BookOrbit server's address, then an API key (BookOrbit 3.8+: Settings › API keys) with the username left empty, or your username and password.",
+        help = "Your BookOrbit server's address, then an API key (BookOrbit 3.8+: Settings › API keys, with Read and write access) with the username left empty, or your username and password.",
         keptNote = "An API key is kept encrypted on this phone. A password is used once to sign in; only BookOrbit's sign-in token is kept.",
+        userOptional = true,
     )
 
     private fun api(session: Session) = (session.data.str("server") ?: throw AuthException("Link BookOrbit again")) + "/api/v1"
@@ -66,17 +65,19 @@ object BookOrbitTracker : Tracker {
 
     override fun signInWithServer(server: String, user: String, secret: String): SignInResult {
         val b = serverBase(server)
-        if (user.isBlank()) {
+        // An API key (bok_…) works whether or not a username was typed too.
+        if (user.isBlank() || secret.trim().startsWith("bok_")) {
             // An API key: checked against the account it belongs to, and kept as it is.
             val key = secret.trim()
             val r = Http.request("GET", "$b/api/v1/auth/me", json + ("X-Api-Key" to key))
             if (r.code == 401 || r.code == 403) throw ServiceException("BookOrbit didn't accept that API key (keys need BookOrbit 3.8 or newer)")
+            if (r.code == 429) throw ServiceException(TOO_MANY)
             if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your BookOrbit address?")
             val me = jsonOrNull(r.body)?.str("username") ?: throw ServiceException("BookOrbit gave no account for that key")
             val s = Session(JSONObject().put("server", b).put("key", key).put("user", me).toString())
             return SignInResult(s.encode(), "$me @ ${b.removePrefix("https://").removePrefix("http://")} (API key)")
         }
-        val s = Session(JSONObject().put("server", b).toString())
+        val s = Session(JSONObject().put("server", b).put("user", user.trim()).toString())
         val body = JSONObject().put("username", user).put("password", secret).put("clientKind", "native").put("deviceLabel", "Readync")
         var r = Http.request("POST", "$b/api/v1/auth/login", json, body.toString())
         // Older servers refuse the native-app fields: once more without them.
@@ -84,21 +85,47 @@ object BookOrbitTracker : Tracker {
             r = Http.request("POST", "$b/api/v1/auth/login", json, JSONObject().put("username", user).put("password", secret).toString())
         }
         if (r.code == 401 || r.code == 403) throw ServiceException("BookOrbit didn't accept that username and password")
+        if (r.code == 429) throw ServiceException(TOO_MANY)
         if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your BookOrbit address?")
         keep(s, jsonOrNull(r.body) ?: throw ServiceException("BookOrbit gave no sign-in token"))
         if (s.data.str("refresh") == null) throw ServiceException("This BookOrbit server doesn't give apps a lasting sign-in; update BookOrbit and try again")
         return SignInResult(s.encode(), "$user @ ${b.removePrefix("https://").removePrefix("http://")}")
     }
 
-    private fun token(session: Session): String {
+    private const val TOO_MANY = "BookOrbit is turning away sign-ins for a moment (too many tries). Wait a minute and try again."
+
+    /** How this session signs its calls: its API key, else its sign-in token. */
+    private fun auth(session: Session): Pair<String, String> =
+        session.data.str("key")?.let { "X-Api-Key" to it } ?: ("Authorization" to "Bearer ${token(session)}")
+
+    /**
+     * The newest sign-in tokens for each account, shared by every copy of its session in this app.
+     * BookOrbit hands out a new refresh token each time one is used, and an old one used again
+     * (after 30 seconds) signs the whole session out. So a sync, the book page and an import running
+     * side by side, each with its own copy, all use the newest, and only one renews at a time.
+     */
+    private class Tokens(val refresh: String, val access: String, val expires: Long, val from: Set<String>)
+    private val newest = HashMap<String, Tokens>()
+
+    private fun account(session: Session) = "${session.data.str("server")}|${session.data.str("user") ?: ""}"
+
+    private fun token(session: Session): String = synchronized(newest) {
+        val now = System.currentTimeMillis() / 1000
+        val mine = session.data.str("refresh") ?: throw AuthException("Sign in to BookOrbit again")
+        // Another copy of this session renewed it already: take its tokens.
+        newest[account(session)]?.takeIf { it.refresh != mine && mine in it.from }?.let { t ->
+            session.put("refresh", t.refresh); session.put("access", t.access); session.put("expires", t.expires)
+        }
         val exp = session.data.optLong("expires", 0)
-        session.data.str("access")?.takeIf { exp - 60 > System.currentTimeMillis() / 1000 }?.let { return it }
-        val refresh = session.data.str("refresh") ?: throw AuthException("Sign in to BookOrbit again")
+        session.data.str("access")?.takeIf { exp - 60 > now }?.let { return it }
+        val refresh = session.data.str("refresh")!!
         val r = Http.request("POST", api(session) + "/auth/refresh", json, JSONObject().put("refreshToken", refresh).toString())
         if (r.code in 400..403) throw AuthException("BookOrbit's sign-in expired. Link it again.")
         check(r)
         keep(session, jsonOrNull(r.body) ?: throw ServiceException("BookOrbit gave no sign-in token"))
-        return session.data.str("access")!!
+        val earlier = newest[account(session)]?.takeIf { refresh == it.refresh || refresh in it.from }?.from.orEmpty()
+        newest[account(session)] = Tokens(session.data.str("refresh")!!, session.data.str("access")!!, session.data.optLong("expires"), (earlier + refresh).toList().takeLast(20).toSet())
+        session.data.str("access")!!
     }
 
     private fun call(session: Session, method: String, path: String, body: Any? = null): HttpResponse {
@@ -232,7 +259,7 @@ object BookOrbitTracker : Tracker {
     /** BookOrbit's copy of the book (its EPUB file), kept briefly. */
     private fun epub(session: Session, file: String): EpubCfi.Book =
         EpubCfi.cached("bookorbit|${api(session)}|$file") {
-            Http.bytes(api(session) + "/books/files/${Http.enc(file)}/serve", 200_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000)
+            Http.bytes(api(session) + "/books/files/${Http.enc(file)}/serve", 200_000_000, mapOf(auth(session)), 60_000)
                 ?: throw ServiceException("Couldn't download BookOrbit's copy of the book")
         }
 
@@ -279,7 +306,11 @@ object BookOrbitTracker : Tracker {
                 put(session, link, 100)
                 check(call(session, "PATCH", "/books/${Http.enc(bookId)}/status", JSONObject().put("status", "read")))
             }
-            // Reading follows from the position sent next (BookOrbit's other status names aren't known here).
+            // Paused and stopped are BookOrbit's On hold and Abandoned; Reading follows from the position.
+            ReadStatus.PAUSED, ReadStatus.DNF -> {
+                val name = if (status == ReadStatus.PAUSED) "on_hold" else "abandoned"
+                check(call(session, "PATCH", "/books/${Http.enc(bookId)}/status", JSONObject().put("status", name)))
+            }
             else -> Unit
         }
     }

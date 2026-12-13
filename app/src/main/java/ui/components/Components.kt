@@ -596,9 +596,14 @@ fun serviceLogo(name: String): Int? {
             "kindle" in n -> "kindle"
             "kosync" in n || "koreader" in n -> "koreader"
             "moon" in n -> "moonreader"
+            "readwise reader" in n -> "readwisereader"
             "readwise" in n -> "readwise"
             "crosspoint" in n -> "crosspoint"
             "manga & comics" in n -> "mihon"
+            "grimmory" in n || "booklore" in n -> "grimmory"
+            "calibre" in n -> "calibreweb"
+            "pocketbook" in n -> "pocketbook"
+            "kobo" in n -> "kobo"
             else -> n.filter { it.isLetterOrDigit() }
         }
     }
@@ -609,27 +614,46 @@ fun serviceLogo(name: String): Int? {
 // Each service's own app icon (from its app store listing or project), in res/drawable-nodpi.
 private val LOGOS = mapOf(
     "anilist" to io.github.prithirajn.readync.R.drawable.svc_anilist,
+    "ankidroid" to io.github.prithirajn.readync.R.drawable.svc_ankidroid,
+    "discord" to io.github.prithirajn.readync.R.drawable.svc_discord,
+    "emby" to io.github.prithirajn.readync.R.drawable.svc_emby,
+    "googledocs" to io.github.prithirajn.readync.R.drawable.svc_googledocs,
+    "logseq" to io.github.prithirajn.readync.R.drawable.svc_logseq,
+    "mem" to io.github.prithirajn.readync.R.drawable.svc_mem,
+    "readwisereader" to io.github.prithirajn.readync.R.drawable.svc_readwisereader,
+    "reflect" to io.github.prithirajn.readync.R.drawable.svc_reflect,
+    "roam" to io.github.prithirajn.readync.R.drawable.svc_roam,
+    "tana" to io.github.prithirajn.readync.R.drawable.svc_tana,
+    "telegram" to io.github.prithirajn.readync.R.drawable.svc_telegram,
+    "webhook" to io.github.prithirajn.readync.R.drawable.svc_webhook,
+    "zotero" to io.github.prithirajn.readync.R.drawable.svc_zotero,
     "audible" to io.github.prithirajn.readync.R.drawable.svc_audible,
     "audiobookshelf" to io.github.prithirajn.readync.R.drawable.svc_audiobookshelf,
     "bluesky" to io.github.prithirajn.readync.R.drawable.svc_bluesky,
     "bookfusion" to io.github.prithirajn.readync.R.drawable.svc_bookfusion,
     "bookorbit" to io.github.prithirajn.readync.R.drawable.svc_bookorbit,
     "bookwyrm" to io.github.prithirajn.readync.R.drawable.svc_bookwyrm,
+    "calibreweb" to io.github.prithirajn.readync.R.drawable.svc_calibreweb,
     "crosspoint" to io.github.prithirajn.readync.R.drawable.svc_crosspoint,
     "everand" to io.github.prithirajn.readync.R.drawable.svc_everand,
     "fable" to io.github.prithirajn.readync.R.drawable.svc_fable,
     "goodreads" to io.github.prithirajn.readync.R.drawable.svc_goodreads,
     "googlebooks" to io.github.prithirajn.readync.R.drawable.svc_googlebooks,
+    "grimmory" to io.github.prithirajn.readync.R.drawable.svc_grimmory,
     "hardcover" to io.github.prithirajn.readync.R.drawable.svc_hardcover,
     "hoopla" to io.github.prithirajn.readync.R.drawable.svc_hoopla,
     "jellyfin" to io.github.prithirajn.readync.R.drawable.svc_jellyfin,
     "kavita" to io.github.prithirajn.readync.R.drawable.svc_kavita,
     "kindle" to io.github.prithirajn.readync.R.drawable.svc_kindle,
+    "kitsu" to io.github.prithirajn.readync.R.drawable.svc_kitsu,
+    "kobo" to io.github.prithirajn.readync.R.drawable.svc_kobo,
     "komga" to io.github.prithirajn.readync.R.drawable.svc_komga,
     "koreader" to io.github.prithirajn.readync.R.drawable.svc_koreader,
     "libby" to io.github.prithirajn.readync.R.drawable.svc_libby,
+    "librera" to io.github.prithirajn.readync.R.drawable.svc_librera,
     "librarything" to io.github.prithirajn.readync.R.drawable.svc_librarything,
     "literal" to io.github.prithirajn.readync.R.drawable.svc_literal,
+    "mangadex" to io.github.prithirajn.readync.R.drawable.svc_mangadex,
     "mangaupdates" to io.github.prithirajn.readync.R.drawable.svc_mangaupdates,
     "microblog" to io.github.prithirajn.readync.R.drawable.svc_microblog,
     "mastodon" to io.github.prithirajn.readync.R.drawable.svc_mastodon,
@@ -640,12 +664,16 @@ private val LOGOS = mapOf(
     "obsidian" to io.github.prithirajn.readync.R.drawable.svc_obsidian,
     "openlibrary" to io.github.prithirajn.readync.R.drawable.svc_openlibrary,
     "pagebound" to io.github.prithirajn.readync.R.drawable.svc_pagebound,
+    "plex" to io.github.prithirajn.readync.R.drawable.svc_plex,
+    "pocketbook" to io.github.prithirajn.readync.R.drawable.svc_pocketbook,
     "readest" to io.github.prithirajn.readync.R.drawable.svc_readest,
     "readwise" to io.github.prithirajn.readync.R.drawable.svc_readwise,
     "seekquel" to io.github.prithirajn.readync.R.drawable.svc_seekquel,
     "spotify" to io.github.prithirajn.readync.R.drawable.svc_spotify,
+    "storytel" to io.github.prithirajn.readync.R.drawable.svc_storytel,
     "storygraph" to io.github.prithirajn.readync.R.drawable.svc_storygraph,
     // The posting and highlight places on Sync › Sharing: their marks (Simple Icons, CC0) on their colours.
+    "stump" to io.github.prithirajn.readync.R.drawable.svc_stump,
     "threads" to io.github.prithirajn.readync.R.drawable.svc_threads,
     "x" to io.github.prithirajn.readync.R.drawable.svc_x,
 )

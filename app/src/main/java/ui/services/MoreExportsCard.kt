@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.prithirajn.readync.data.Snapshot
@@ -71,8 +72,14 @@ private fun MorePlaceCard(vm: AppViewModel, state: Snapshot, p: MoreExports.Plac
     }
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text(p.name, style = CpType.bodyStrong, color = c.text)
-            if (on) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ServiceTile(p.name, 36.dp)
+                HSpace(12)
+                Text(p.name, style = CpType.bodyStrong, color = c.text)
+            }
+            if (on && p.kind == MoreExports.Kind.WEBHOOK) {
+                WebhookOn(vm, state)
+            } else if (on) {
                 val err = o?.optString("error")?.ifBlank { null }
                 if (err != null) Quiet(err, color = c.errorText, maxLines = 3)
                 else o?.optLong("okAt")?.takeIf { it > 0 }?.let { Quiet("Up to date ${ago(it * 1000)}", color = c.faint, maxLines = 1) }
@@ -96,6 +103,7 @@ private fun MorePlaceCard(vm: AppViewModel, state: Snapshot, p: MoreExports.Plac
                             BigButton("Connect", { start(p.fields.associate { it.key to (values[it.key] ?: "") }) }, busy = busy,
                                 enabled = p.fields.all { it.optional || !values[it.key].isNullOrBlank() })
                         }
+                        MoreExports.Kind.WEBHOOK -> WebhookSetup(busy = busy, error = error) { settings -> start(settings) }
                         MoreExports.Kind.FOLDER -> {
                             error?.let { Text(it, style = CpType.small, color = c.errorText); VSpace(6) }
                             PillButton("Choose the folder", { folder.launch(null) })

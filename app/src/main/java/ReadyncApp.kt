@@ -195,6 +195,8 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             }
             // News and releases, on their own every three hours.
             runCatching { io.github.prithirajn.readync.sync.FeedsWorker.schedule(this) }
+            // Mihon on another device (Send to Readync): looked for every 15 minutes while paired.
+            if (store.snapshot.mangaLinks.sendPair != null) runCatching { io.github.prithirajn.readync.sync.MihonSendWorker.schedule(this) }
             // The Sunday reading recap (on unless turned off on Stats).
             runCatching { io.github.prithirajn.readync.sync.WeeklyRecap.schedule(this) }
             runCatching { io.github.prithirajn.readync.sync.AutoBackup.cleanUp(this); io.github.prithirajn.readync.sync.BackupWorker.schedule(this) }

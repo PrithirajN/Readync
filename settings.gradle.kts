@@ -22,3 +22,6 @@ if (file("app/src/private/room-app").exists()) {
     include(":room")
     project(":room").projectDir = file("app/src/private/room-app")
 }
+
+// Send to Readync: a small app for a device with Mihon but without Readync (public).
+include(":send-app")

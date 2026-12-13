@@ -884,7 +884,9 @@ class SyncEngine(internal val store: Store) {
                     val chosenBack = (store.snapshot.backAt[book.document] ?: 0L) * 1000 > link.updatedAt
                     // Trackers never go back on their own: further along there (read back), or further
                     // along in what this app last sent (trackers that can't be read back).
-                    val there = if (tracker.readsProgress) remote.percent else link.lastPercent
+                    // Read back, but never below what this app itself last sent there on this read: a read-back
+                    // that came back low or empty let 99% go out after 100% (StoryGraph journal, 12 Dec).
+                    val there = if (tracker.readsProgress) listOfNotNull(remote.percent, link.lastPercent).maxOrNull() else link.lastPercent
                     val behind = there != null && percent < there && !grewSince && !rereading && !forcedBack && !chosenBack
                     when {
                         // Said on the book (and once in the log), never a silent nothing: StoryGraph went
@@ -892,7 +894,7 @@ class SyncEngine(internal val store: Store) {
                         privateSkip && !stale && tracker.takesProgress && there != percent ->
                             note = "Progress isn't sent to ${tracker.name} while “Who can see updates” is Only me (Sync › Trackers › ${tracker.name})"
                         skipProgress -> Unit
-                        behind -> note = if (tracker.readsProgress) "${tracker.name} is further along (${remote.percent}%)" else "${tracker.name} already has $there% from here; it isn't moved back"
+                        behind -> note = if (tracker.readsProgress) "${tracker.name} is further along ($there%)" else "${tracker.name} already has $there% from here; it isn't moved back"
                         // Already there: read back where possible, else what this app last sent.
                         // Already there (read back): recorded as what it has, so it shows like the others.
                         tracker.readsProgress && remote.percent == percent -> alreadyThere = true
@@ -926,6 +928,10 @@ class SyncEngine(internal val store: Store) {
                 if (target !in tracker.statuses) {
                     note = "${tracker.name} has no ${target.label} status"
                 } else if (remote.status != target) {
+                    // Seekquel: the last days' reading goes first, so the finish isn't all its timeline shows for the day.
+                    if (target == ReadStatus.FINISHED && tracker.id == io.github.prithirajn.readync.trackers.SeekquelTracker.id) {
+                        runCatching { sendReadingTimeBeforeFinish(book, session) }.onFailure { if (it is io.github.prithirajn.readync.net.AuthException) throw it }
+                    }
                     tracker.setStatus(session, link, target)
                     did = target.label
                     extras += target.label

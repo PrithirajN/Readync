@@ -343,12 +343,18 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 trailing = { Health.everand(state)?.let { h -> HealthLight(h) { vm.checkEverand() } } },
                             ) { page = "everand" }
                         }
-                        if (state.mihon != null || state.anilist != null) { RowDivider()
+                        val mangaOn = state.mihon != null || state.anilist != null || state.mal != null || state.mangaLinks.sendPair != null
+                        if (mangaOn) { RowDivider()
                             NavRow(
-                                R.drawable.lucide_book_open, "Manga & comics", tile = if (state.mihon == null && state.anilist != null) "AniList" else "Mihon", tags = listOf("\u21C4 Two-way"),
+                                R.drawable.lucide_book_open, "Manga & comics", tile = if (state.mihon == null && state.mangaLinks.sendPair == null && state.anilist != null) "AniList" else "Mihon", tags = listOf("\u21C4 Two-way"),
                                 summary = when {
                                     state.mihonError != null || state.anilistError != null -> "Needs attention"
-                                    else -> listOfNotNull(state.mihon?.let { "Mihon" }, state.anilist?.let { "AniList" }).joinToString(" + ")
+                                    else -> listOfNotNull(
+                                        state.mihon?.let { "Mihon here" },
+                                        state.mangaLinks.sendPair?.let { p -> p.from ?: "another device" },
+                                        state.anilist?.let { "AniList" },
+                                        state.mal?.let { "MyAnimeList" },
+                                    ).joinToString(" + ")
                                 },
                                 summaryWarn = (state.mihon != null && state.mihonError != null) || (state.anilist != null && state.anilistError != null),
                                 trailing = {
@@ -388,7 +394,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         if (full && state.audible == null) add(Triple("audible", "Audible", "Audiobook listening progress"))
                         if (full && state.hoopla == null) add(Triple("hoopla", "hoopla", "Borrowed ebooks and audiobooks"))
                         if (full && state.everand == null) add(Triple("everand", "Everand", "Ebooks and audiobooks"))
-                        if (state.mihon == null && state.anilist == null) add(Triple("mihon", "Manga & comics", "Mihon, AniList, MangaUpdates"))
+                        if (!(state.mihon != null || state.anilist != null || state.mal != null || state.mangaLinks.sendPair != null)) add(Triple("mihon", "Manga & comics", "Mihon on any device, AniList, MyAnimeList"))
                         if (state.kosync == null) add(Triple("kosync", "KOSync server", "KOReader's progress sync"))
                         if (state.moon == null) add(Triple("moon", "Moon+ Reader", "Its WebDAV sync"))
                         if (io.github.prithirajn.readync.source.Librera.folder(state) == null) add(Triple("librera", "Librera", "Its sync folder"))

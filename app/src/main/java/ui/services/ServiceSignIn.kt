@@ -84,7 +84,7 @@ fun ServerSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
                     }
                 },
                 busy = busy,
-                enabled = server.isNotBlank() && secret.isNotEmpty() && (login.userLabel == null || user.isNotBlank()),
+                enabled = server.isNotBlank() && secret.isNotEmpty() && (login.userLabel == null || login.userOptional || user.isNotBlank()),
             )
             VSpace(12)
             Quiet(login.keptNote, color = c.faint)

@@ -845,13 +845,18 @@ object SeekquelTracker : Tracker {
      * into hours that add up to it). False while Seekquel hasn't matched the book (409) or has no
      * such document yet (404).
      */
-    fun sendReadingTime(session: Session, document: String, days: List<io.github.prithirajn.readync.sync.ReadingTime.Day>): Boolean {
+    fun sendReadingTime(session: Session, document: String, days: List<io.github.prithirajn.readync.sync.ReadingTime.Day>, pageCount: Int? = null): Boolean {
         for (chunk in days.chunked(400)) {
             val list = JSONArray()
             for (d in chunk) {
                 val hours = JSONObject()
                 d.hours.forEach { (h, secs) -> hours.put(h.toString(), secs) }
-                list.put(JSONObject().put("date", d.date).put("seconds", d.seconds).put("hours", hours))
+                val day = JSONObject().put("date", d.date).put("seconds", d.seconds).put("hours", hours)
+                // How much of the book the day covered (12 Dec): Seekquel shows it as pages read, and
+                // prefers the share of the book over a page count, which we send too where we know one.
+                d.fraction?.let { day.put("fraction", Math.round(it * 10_000) / 10_000.0) }
+                d.pages(pageCount)?.let { day.put("pages", it) }
+                list.put(day)
             }
             val r = send(session, "POST", "/sessions", JSONObject().put("document", document).put("days", list))
             if (notLinked(r) || r.code == 404) return false

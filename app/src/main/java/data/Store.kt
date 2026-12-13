@@ -361,6 +361,7 @@ class Store(private val file: File, private val secrets: Secrets) {
         o.put("malError", s.malError ?: JSONObject.NULL)
         o.put("malSeries", JSONObject().also { r -> s.malSeries.forEach { (k, v) -> r.put(k, v) } })
         o.put("malSent", JSONObject().also { r -> s.malSent.forEach { (k, v) -> r.put(k, v) } })
+        s.mangaLinks.sendPair?.let { o.put("mihonSend", it.toJson(secrets.seal(it.key))) }
         o.put("comicMaps", JSONObject().also { r -> s.comicMaps.forEach { (k, v) -> r.put(k, v.toJson()) } })
         o.put("comicMissing", JSONObject().also { r -> s.comicMissing.forEach { (k, v) -> r.put(k, v) } })
         o.put("comicPerVolume", JSONObject().also { r -> s.comicPerVolume.forEach { (k, v) -> r.put(k, v) } })
@@ -672,6 +673,7 @@ class Store(private val file: File, private val secrets: Secrets) {
             malError = o.str("malError"),
             malSeries = o.obj("malSeries")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             malSent = o.obj("malSent")?.let { r -> r.keys().asSequence().associateWith { r.optInt(it) } } ?: emptyMap(),
+            sendPair = o.obj("mihonSend")?.let { m -> secrets.open(m.optString("key"))?.let { MihonSendPair.fromJson(m, it) } },
             ),
             comicMaps = o.obj("comicMaps")?.let { r -> r.keys().asSequence().mapNotNull { k -> r.optJSONObject(k)?.let { k to io.github.prithirajn.readync.source.ComicCollections.Map.fromJson(it) } }.toMap() } ?: emptyMap(),
             comicMissing = o.obj("comicMissing")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),

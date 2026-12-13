@@ -276,6 +276,26 @@ class CrossPointClient(private val account: Account) {
         return out
     }
 
+    /**
+     * Each day's move for up to 50 books (the same GET /api/v1/stats/activity/books as [bookDays]):
+     * print pages and the furthest position before and after the day (0..1; 0 on a day with time only).
+     */
+    fun bookMoves(documents: List<String>, tzOffsetMinutes: Int): Map<String, Map<String, io.github.prithirajn.readync.sync.ReadingTime.Move>> {
+        if (documents.isEmpty()) return emptyMap()
+        val o = get("/api/v1/stats/activity/books?tz=$tzOffsetMinutes&documents=" + documents.take(50).joinToString(",") { Http.enc(it) })
+        val out = HashMap<String, Map<String, io.github.prithirajn.readync.sync.ReadingTime.Move>>()
+        for (b in o.arr("books")?.objects() ?: emptyList()) {
+            val days = (b.arr("days")?.objects() ?: emptyList()).mapNotNull { d ->
+                val day = d.str("day") ?: return@mapNotNull null
+                val m = io.github.prithirajn.readync.sync.ReadingTime.Move(d.num("pages")?.toInt() ?: 0, d.num("from")?.toDouble() ?: 0.0, d.num("to")?.toDouble() ?: 0.0)
+                if (m.pages <= 0 && m.to <= m.from) null else day to m
+            }.toMap()
+            val asked = b.arr("requested")?.strings().orEmpty().ifEmpty { listOfNotNull(b.str("document")) }
+            for (d in asked) out[d] = days
+        }
+        return out
+    }
+
     /** The book's start and finish dates, from the server's reading activity. */
     fun dates(document: String, tzOffsetMinutes: Int): BookDates? {
         val o = get("/api/v1/stats/activity?tz=$tzOffsetMinutes")
