@@ -93,7 +93,27 @@ object Anchors {
         val all = session.data.optJSONObject("anchors") ?: JSONObject()
         if (anchor == null) all.remove(externalId) else all.put(externalId, JSONObject().put("text", anchor.text).put("audio", anchor.audio))
         session.put("anchors", all)
+        if (anchor != null) trustYours(session, externalId, anchor)
     }
+
+    /**
+     * Your "Not the right spot?" point wins over places found by listening: the ones on the wrong
+     * side of it go. When the rest looked like another edition, they all go and listening starts
+     * over from your point (it had stopped for this audiobook).
+     */
+    private fun trustYours(session: Session, externalId: String, yours: Anchor) {
+        val before = heard(session, externalId)
+        if (before.isEmpty()) return
+        val wasOther = fit(before + yours, before).otherEdition
+        val kept = if (wasOther) emptyList() else before.filter { agrees(it, yours) }
+        if (kept.size == before.size) return
+        val all = session.data.optJSONObject("heard") ?: JSONObject()
+        all.put(externalId, JSONArray().also { arr -> kept.forEach { arr.put(JSONArray().put(it.text).put(it.audio)) } })
+        session.put("heard", all)
+        if (wasOther) session.data.optJSONObject("heardAt")?.let { at -> at.remove(externalId); session.put("heardAt", at) }
+    }
+
+    private fun agrees(a: Anchor, b: Anchor) = (a.text < b.text && a.audio < b.audio) || (a.text > b.text && a.audio > b.audio)
 
     private fun through(x: Double, from: Double, to: Double): Double {
         if (!(from > 0 && from < 1 && to > 0 && to < 1)) return x
@@ -170,6 +190,38 @@ object Anchors {
      */
     fun matchChapters(tracks: Tracks, headings: List<io.github.prithirajn.readync.source.EpubText.Heading>): List<ChapterPair>? {
         if (tracks.totalMs <= 0 || tracks.tracks.size < 2 || headings.size < 2) return null
+        // An audiobook can number its chapters off by one or two from the book (its "Chapter 001" an
+        // intro, 15 Dec: This Is How You Lose the Time War's "Chapter 008" is the book's Chapter 7).
+        // Each shift is tried. Where they line up isn't enough (front matter the narrator skips moves the
+        // book ahead too): the right pairing is the one where each chapter takes as long to hear as its
+        // length in the book says, so chapters of different lengths tell the shifts apart.
+        val tries = (-3..3).mapNotNull { k -> matchChapters(tracks, headings, k)?.let { k to it } }
+        if (tries.isEmpty()) return null
+        val most = tries.maxOf { it.second.size }
+        return tries.filter { it.second.size >= most * 0.7 }
+            .minWithOrNull(compareBy({ uneven(it.second, tracks, headings) }, { kotlin.math.abs(it.first) }))?.second
+    }
+
+    /**
+     * How unevenly the matched chapters' listening times follow their lengths in the book: the spread
+     * (coefficient of variation) of seconds per share of the book. Small when each audio chapter is its book chapter.
+     */
+    internal fun uneven(pairs: List<ChapterPair>, tracks: Tracks, headings: List<io.github.prithirajn.readync.source.EpubText.Heading>): Double {
+        val starts = headings.map { it.share }.sorted()
+        val rates = pairs.mapNotNull { p ->
+            val dur = tracks.tracks.getOrNull(p.track)?.durationMs?.takeIf { it > 0 } ?: return@mapNotNull null
+            val next = starts.firstOrNull { it > p.text + 1e-9 } ?: return@mapNotNull null
+            val len = next - p.text
+            if (len <= 0.002) null else dur / len
+        }
+        if (rates.size < 3) return 0.0
+        val mean = rates.average()
+        val sd = kotlin.math.sqrt(rates.sumOf { (it - mean) * (it - mean) } / rates.size)
+        return sd / mean
+    }
+
+    /** [matchChapters] with the audiobook's chapter numbers taken as [shift] more than the book's. */
+    private fun matchChapters(tracks: Tracks, headings: List<io.github.prithirajn.readync.source.EpubText.Heading>, shift: Int): List<ChapterPair>? {
         val keys = headings.map { key(it.title) }
         val out = ArrayList<ChapterPair>()
         var from = 0
@@ -181,8 +233,8 @@ object Anchors {
             val hit = (from until headings.size).firstOrNull { hi ->
                 val (hn, hw) = keys[hi]
                 when {
-                    tn != null && hn != null -> tn == hn && (tw.isEmpty() || hw.isEmpty() || tw.any { it in hw })
-                    tn == null && hn == null -> tw.isNotEmpty() && tw == hw
+                    tn != null && hn != null -> tn - shift == hn && (tw.isEmpty() || hw.isEmpty() || tw.any { it in hw })
+                    tn == null && hn == null -> shift == 0 && tw.isNotEmpty() && tw == hw
                     else -> false
                 }
             } ?: continue
@@ -216,14 +268,69 @@ object Anchors {
     /** Every point places are mapped through for this audiobook: your "Not the right spot?" one, the places found by listening, and its matched chapters, in that order of trust. */
     fun points(session: Session, link: Link): List<Anchor> {
         val chapters = chapterMap(session, link.externalId)?.pairs.orEmpty().map { Anchor(it.text, it.audio) }
-        fun agrees(a: Anchor, b: Anchor) = (a.text < b.text && a.audio < b.audio) || (a.text > b.text && a.audio > b.audio)
         val kept = ArrayList<Anchor>()
         of(session, link)?.let { kept += it }
-        for (a in heard(session, link.externalId).asReversed()) if (kept.all { agrees(a, it) }) kept += a
+        // Places heard in what looks like another edition would pull everything off; your point and the chapters still count.
+        if (!otherEdition(session, link)) for (a in heard(session, link.externalId).asReversed()) if (kept.all { agrees(a, it) }) kept += a
         for (a in chapters) if (kept.all { agrees(a, it) }) kept += a
         return kept.filter { it.text > 0 && it.text < 1 && it.audio > 0 && it.audio < 1 }.sortedBy { it.text }
             .fold(ArrayList<Anchor>()) { acc, a -> if (acc.isEmpty() || (a.text > acc.last().text && a.audio > acc.last().audio)) acc += a; acc }
     }
+
+    // ---- Do the places found by listening agree? (15 Dec) ----
+
+    /**
+     * How well the places found by listening agree: each of [checked] is held against lines
+     * through the other [points] around it (your point, the other places heard, the chapters; the
+     * two nearest on each side, so one stray place doesn't count against its neighbours), and
+     * [agree] of them fall near one. "Near" grows with the gap to the points it's held against,
+     * since narration speeds up and slows down between two points far apart.
+     */
+    data class Fit(val checked: Int, val agree: Int) {
+        val share: Double get() = if (checked == 0) 1.0 else agree.toDouble() / checked
+        /** Most places heard don't fit the rest: likely another edition (abridged, another translation) than the book's copy. */
+        val otherEdition: Boolean get() = checked >= EDITION_MIN && share < EDITION_SHARE
+    }
+
+    /** At least this far off is still near (0.4% of the audiobook, about 2½ minutes of a 10-hour one). */
+    internal const val NEAR_MIN = 0.004
+    /** And near grows by this share of the gap to the points a place is held against. */
+    internal const val NEAR_PER_GAP = 0.08
+    /** Places heard needed before calling it another edition. */
+    internal const val EDITION_MIN = 5
+    /** Fewer than this share of them fitting is another edition. */
+    internal const val EDITION_SHARE = 0.5
+
+    private fun inBook(a: Anchor) = a.text > 0 && a.text < 1 && a.audio > 0 && a.audio < 1
+
+    /** [checked] (each one of [points]) held against the rest of [points]. */
+    fun fit(points: List<Anchor>, checked: List<Anchor>): Fit {
+        var ok = 0
+        for (c in checked) {
+            val others = points.filter { it != c && inBook(it) }.sortedBy { it.text }
+                .fold(ArrayList<Anchor>()) { acc, a -> if (acc.isEmpty() || (a.text > acc.last().text && a.audio > acc.last().audio)) acc += a; acc }
+            val below = (listOf(Anchor(0.0, 0.0)) + others.filter { it.text < c.text }).takeLast(2)
+            val above = (others.filter { it.text > c.text } + Anchor(1.0, 1.0)).take(2)
+            val fits = below.any { b ->
+                above.any { a ->
+                    val line = b.audio + (c.text - b.text) * (a.audio - b.audio) / (a.text - b.text)
+                    kotlin.math.abs(line - c.audio) <= maxOf(NEAR_MIN, NEAR_PER_GAP * minOf(c.text - b.text, a.text - c.text))
+                }
+            }
+            if (fits) ok++
+        }
+        return Fit(checked.size, ok)
+    }
+
+    /** How the places found by listening for this audiobook agree with the rest of its points. */
+    fun fit(session: Session, link: Link): Fit {
+        val heard = heard(session, link.externalId)
+        val rest = listOfNotNull(of(session, link)) + chapterMap(session, link.externalId)?.pairs.orEmpty().map { Anchor(it.text, it.audio) }
+        return fit(rest + heard, heard)
+    }
+
+    /** The audiobook looks like another edition than the book: listening stops for it until you pick "Not the right spot?". */
+    fun otherEdition(session: Session, link: Link): Boolean = fit(session, link).otherEdition
 
     private fun piecewise(x: Double, xs: List<Double>, ys: List<Double>): Double {
         val px = listOf(0.0) + xs + 1.0
@@ -239,6 +346,9 @@ object Anchors {
     fun textToAudio(f: Double, points: List<Anchor>) = if (points.isEmpty()) f else piecewise(f, points.map { it.text }, points.map { it.audio })
     fun audioToText(f: Double, points: List<Anchor>) = if (points.isEmpty()) f else piecewise(f, points.map { it.audio }, points.map { it.text })
 
+    /** Chapter matches made before this (15 Dec 2026) didn't try shifted chapter numbers. */
+    private const val SHIFT_TRIED_AT = 1_797_350_000L
+
     /** Worked out again after this long when nothing matched (a copy of the book may have come in since). */
     private const val RETRY_SEC = 3 * 24 * 3600L
 
@@ -251,7 +361,8 @@ object Anchors {
         val id = link.externalId ?: return
         val now = System.currentTimeMillis() / 1000
         val have = chapterMap(session, id)
-        if (have != null && (have.manual || !have.none || now - have.at < RETRY_SEC)) return
+        // Matches made before shifted chapter numbers were tried (15 Dec) are worked out again once.
+        if (have != null && (have.manual || ((!have.none || now - have.at < RETRY_SEC) && have.at >= SHIFT_TRIED_AT))) return
         val pairs = runCatching {
             val bytes = epub() ?: return@runCatching null
             val t = tracks() ?: return@runCatching null
@@ -259,6 +370,35 @@ object Anchors {
         }.getOrNull()
         setChapterMap(session, id, ChapterMap(pairs.orEmpty(), manual = false, at = now, none = pairs == null))
     }
+
+    // ---- CrossPoint's percentage and the book's characters (15 Dec) ----
+
+    /** Whether a book is read on CrossPoint (its percentage is by file size); set by the sync engine. */
+    @Volatile var onCrossPoint: ((String) -> Boolean)? = null
+
+    private val scales = object : LinkedHashMap<String, Pair<Long, io.github.prithirajn.readync.source.EpubText.Scale?>>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, io.github.prithirajn.readync.source.EpubText.Scale?>>?) = size > 6
+    }
+
+    /**
+     * The scale between characters and CrossPoint's percentage for [document], from its copy on this
+     * phone; null for a book not read on CrossPoint, or with no copy (then both are taken as the same).
+     */
+    private fun scaleOf(document: String): io.github.prithirajn.readync.source.EpubText.Scale? {
+        if (onCrossPoint?.invoke(document) != true) return null
+        val ctx = io.github.prithirajn.readync.source.BookCopies.appContext ?: return null
+        val copy = io.github.prithirajn.readync.source.BookCopies.get(ctx, document) ?: return null
+        synchronized(scales) { scales[document]?.takeIf { it.first == copy.at }?.let { return it.second } }
+        val sc = phoneCopy(document)?.let { io.github.prithirajn.readync.source.EpubText.scale(it) }
+        synchronized(scales) { scales[document] = copy.at to sc }
+        return sc
+    }
+
+    /** Your reader's percentage for [document] as a share of the book's characters (the mapping's measure). */
+    fun readerToChars(document: String, f: Double): Double = scaleOf(document)?.toChars(f) ?: f
+
+    /** A share of the book's characters as your reader's percentage for [document]. */
+    fun charsToReader(document: String, f: Double): Double = scaleOf(document)?.toReader(f) ?: f
 
     /** The copy of [document] kept on this phone (Catalogs › keep a copy), if there is one. */
     fun phoneCopy(document: String): ByteArray? {

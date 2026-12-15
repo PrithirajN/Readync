@@ -16,7 +16,8 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Mihon's automatic backups: its "autobackup" folder, chosen once (read only). Android wakes this
+ * Mihon's backups: its folder, chosen once (read only). Manual backups saved there and automatic
+ * ones (its "autobackup" folder) are both found. Android wakes this
  * app when files change on the device (its own file index), and a check runs every 15 minutes
  * in case it doesn't. A check only reads the newest backup's name, date and size, so a burst of
  * downloads costs next to nothing; a backup is read and sent only when it's new.
@@ -26,20 +27,38 @@ object Watch {
         val stamp get() = "$name|$modified|$size"
     }
 
-    /** The newest backup in the chosen folder, or null. */
+    private val cols = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_MIME_TYPE,
+    )
+
+    /** Folders inside Mihon's own that hold backups. Its downloads and local source are never opened. */
+    private val backupDirs = setOf("autobackup", "backup", "backups")
+
+    /**
+     * The newest backup in the chosen folder, or null. The folder is Mihon's storage location (manual
+     * backups saved there, automatic ones in its "autobackup" folder) or a backup folder itself.
+     */
     fun newest(context: Context): Newest? {
         val tree = Prefs(context).folder?.let(Uri::parse) ?: return null
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE)
         var best: Newest? = null
-        context.contentResolver.query(children, cols, null, null, null)?.use { c ->
-            while (c.moveToNext()) {
-                val name = c.getString(1) ?: continue
-                if (!(name.endsWith(".tachibk", true) || name.endsWith(".proto.gz", true))) continue
-                val n = Newest(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name, c.getLong(2), c.getLong(3))
-                if (best == null || n.modified > best!!.modified) best = n
+        fun look(docId: String, depth: Int) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+            context.contentResolver.query(children, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    if (c.getString(4) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth == 0 && name.lowercase() in backupDirs) look(id, 1)
+                        continue
+                    }
+                    if (!(name.endsWith(".tachibk", true) || name.endsWith(".proto.gz", true))) continue
+                    val n = Newest(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, c.getLong(2), c.getLong(3))
+                    if (best == null || n.modified > best!!.modified) best = n
+                }
             }
         }
+        look(DocumentsContract.getTreeDocumentId(tree), 0)
         return best
     }
 
@@ -52,7 +71,7 @@ object Watch {
         // Still being written (the size is still changing): the next wake-up sends it.
         val bytes = context.contentResolver.openInputStream(n.uri)?.use { it.readBytes() } ?: return false
         if (bytes.size.toLong() != n.size && n.size > 0) return false
-        Sender.send(context, bytes, "automatic")
+        Sender.send(context, bytes, if (n.uri.toString().contains("autobackup")) "automatic" else "saved")
         prefs.folderSent = n.stamp
         return true
     }

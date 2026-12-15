@@ -131,7 +131,8 @@ internal fun TodayPanel(data: ActivityData) {
             for ((n, label) in listOf((todayPages ?: 0) to "today", streak to "day streak", mp to "this month", mf to "finished", mh to "marked")) {
                 Column(Modifier.weight(1f)) {
                     RollingNumber(n, CpType.screenSmall, c.text)
-                    Text(label, style = CpType.mono, color = c.accentText, maxLines = 2)
+                    // A word a line, each whole (14 Dec: "FINISHE / D" at large Font sizes).
+                    for (w in label.split(' ')) FitText(w, style = CpType.mono, color = c.accentText, modifier = Modifier.fillMaxWidth().padding(end = 4.dp), minSize = 7f, align = Alignment.CenterStart)
                 }
             }
         }

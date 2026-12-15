@@ -36,12 +36,49 @@ private val TRACKERS = setOf("hardcover", "goodreads", "storygraph", "fable", "p
 
 private class Step(val title: String, val line: String, val done: Boolean, val go: () -> Unit)
 
-private fun steps(s: Snapshot): List<Step> = listOf(
+private fun steps(s: Snapshot): List<Step> = answeredSteps(s) ?: listOf(
     Step("Connect where you read", "Your CrossPoint account, KOReader, a reading app, or add a paper book", s.account != null || s.services.values.any { it.linked && it.id !in TRACKERS } || s.books.isNotEmpty()) { AppActions.pending.value = AppAction.Services },
     Step("Link a book tracker", "Hardcover, Goodreads, StoryGraph, Fable, Pagebound or Seekquel", s.services.values.any { it.linked && it.id in TRACKERS }) { AppActions.pending.value = AppAction.Services },
-    Step("Sync for the first time", "Pull down on Library, or tap the ribbon at the top", s.services.values.any { it.lastSync > 0 }) { AppActions.pending.value = AppAction.Sync },
+    Step("Sync for the first time", "Pull down on Library, or tap the ribbon at the top", s.lastRun > 0 || s.services.values.any { it.lastSync > 0 }) { AppActions.pending.value = AppAction.Sync },
     Step("Set this year's goal", "How many books you'd like to read, on Stats", s.settings.yearGoal > 0) { AppActions.pending.value = AppAction.StatsTab },
 )
+
+/**
+ * The first steps from the first-run answers (13 Dec): connecting each place you said you read,
+ * then linking the tracker you named, then the first sync. Null when there are no answers (an
+ * install from before), and the general steps are used.
+ */
+private fun answeredSteps(s: Snapshot): List<Step>? {
+    val reads = FirstRun.reads(s).takeIf { it.isNotEmpty() } ?: return null
+    val linkedSource = s.account != null || s.services.values.any { it.linked && it.id !in TRACKERS } || s.books.isNotEmpty()
+    val names = FirstRun.readers.associate { it.id to it.name }
+    val out = mutableListOf<Step>()
+    for (r in reads.take(2)) {
+        val done = when (r) {
+            "crosspoint" -> s.account != null
+            "kobo", "pocketbook" -> s.service(r).linked
+            "mihon" -> s.mihon != null || s.mangaLinks.sendPair != null
+            "paper" -> s.books.isNotEmpty()
+            else -> linkedSource
+        }
+        val name = names[r] ?: "where you read"
+        out += Step(if (r == "paper") "Add the book you're reading" else "Connect $name", when (r) {
+            "crosspoint" -> "Sign in to CrossPoint Sync"
+            "koreader" -> "AnnotationSync (WebDAV or Koofr) brings your books in; KOSync keeps their places"
+            "paper" -> "A photo of its cover or barcode"
+            "mihon" -> "Its backups, on this phone or another"
+            else -> "Readync reads where you are, nothing else"
+        }, done) { AppActions.pending.value = FirstRun.goTo(r) }
+    }
+    FirstRun.tracker(s)?.let { id ->
+        val name = FirstRun.trackers.firstOrNull { it.first == id }?.second ?: id
+        out += Step("Link $name", "Where your progress, finished books and ratings will go", s.service(id).linked) { AppActions.pending.value = AppAction.ServicePage("link:$id") }
+    } ?: run {
+        out += Step("Link a book tracker", "Hardcover, Goodreads, StoryGraph… whichever you use", s.services.values.any { it.linked && it.id in TRACKERS }) { AppActions.pending.value = AppAction.Services }
+    }
+    out += Step("Sync for the first time", "Pull down on Library, or tap the ribbon at the top", s.lastRun > 0 || s.services.values.any { it.lastSync > 0 }) { AppActions.pending.value = AppAction.Sync }
+    return out
+}
 
 /** Whether Library should show Getting started: some step left, and not put away. */
 internal fun showGettingStarted(s: Snapshot) = s.extras["gettingStarted.hidden"] != "1" && steps(s).any { !it.done }

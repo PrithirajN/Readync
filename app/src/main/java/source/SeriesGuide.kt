@@ -21,6 +21,8 @@ private val RX_1 = Regex("""/book/show/(\d+)""")
  * From Goodreads' series page (else Hardcover's list), kept on the phone for a week.
  */
 object SeriesGuide {
+    /** Guides made before this (15 Dec 2026) read Goodreads' year-only dates as none: looked up again. */
+    private const val FORMAT_AT = 1_797_336_000L
     data class Entry(val position: Double, val title: String, val cover: String?, val date: Long?) {
         /** A whole number is a main book; 2.5 is a novella or story between them. */
         val main: Boolean get() = position % 1.0 == 0.0
@@ -54,7 +56,7 @@ object SeriesGuide {
      */
     fun get(context: Context, s: Snapshot, name: String, title: String?, author: String?, isbn: String?, goodreadsId: String? = null): Guide? {
         val now = System.currentTimeMillis() / 1000
-        cached(context, name)?.takeIf { now - it.at < WEEK && it.entries.isNotEmpty() }?.let { return it }
+        cached(context, name)?.takeIf { now - it.at < WEEK && it.entries.isNotEmpty() && it.at >= FORMAT_AT }?.let { return it }
         val gr = s.service("goodreads").takeIf { it.linked && !it.needsReauth }?.let { Session(it.credential) }
         val fromGr = gr?.let { se ->
             runCatching {
@@ -66,15 +68,41 @@ object SeriesGuide {
                 GoodreadsTracker.seriesBooks(se, url).map { Entry(it.position, it.title, it.coverUrl, it.date) }
             }.getOrNull()
         }.orEmpty()
-        val entries = fromGr.ifEmpty {
-            s.service("hardcover").takeIf { it.linked && !it.needsReauth }?.let { Session(it.credential) }?.let { hc ->
-                runCatching { HardcoverTracker.seriesBooks(hc, name).map { Entry(it.position, it.title, it.coverUrl, it.releaseDate) } }.getOrNull()
-            }.orEmpty()
-        }
+        val fromHc = s.service("hardcover").takeIf { it.linked && !it.needsReauth }?.let { Session(it.credential) }?.let { hc ->
+            runCatching { HardcoverTracker.seriesBooks(hc, name).map { Entry(it.position, it.title, it.coverUrl, it.releaseDate) } }.getOrNull()
+        }.orEmpty()
+        val entries = merged(fromGr, fromHc)
         if (entries.isEmpty()) return cached(context, name)
-        val g = Guide(name, entries.sortedBy { it.position }, if (fromGr.isNotEmpty()) "Goodreads" else "Hardcover", now)
+        val source = when {
+            fromGr.isEmpty() -> "Hardcover"
+            entries.size > fromGr.size || entries.count { it.date != null } > fromGr.count { it.date != null } -> "Goodreads and Hardcover"
+            else -> "Goodreads"
+        }
+        val g = Guide(name, entries.sortedBy { it.position }, source, now)
         save(context, g)
         return g
+    }
+
+    /**
+     * Goodreads' list, with what Hardcover knows where Goodreads is silent: a main book it doesn't
+     * list (its series page can leave one out), and a release day it doesn't give (often only a year).
+     */
+    internal fun merged(gr: List<Entry>, hc: List<Entry>): List<Entry> {
+        if (gr.isEmpty()) return hc
+        if (hc.isEmpty()) return gr
+        val byPos = hc.groupBy { it.position }.mapValues { it.value.first() }
+        val out = gr.map { e ->
+            val h = byPos[e.position]?.takeIf { titleNear(it.title, e.title) }
+            if (e.date == null && h?.date != null) e.copy(date = h.date) else e
+        }.toMutableList()
+        val have = out.map { it.position }.toSet()
+        out += hc.filter { it.main && it.position !in have && out.none { o -> titleNear(o.title, it.title) } }
+        return out.sortedBy { it.position }
+    }
+
+    private fun titleNear(a: String, b: String): Boolean {
+        val x = Matcher.baseTitle(a); val y = Matcher.baseTitle(b)
+        return x == y || x.startsWith(y) || y.startsWith(x)
     }
 
     /** How the series stands, in a line: "Book 4 out 12 May 2027", "3 books; the last in 2011, nothing announced since". */

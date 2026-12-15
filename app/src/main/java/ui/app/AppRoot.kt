@@ -133,8 +133,13 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         Crossfade(state.account == null && state.extras[NO_CROSSPOINT] != "1", animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
             if (signedOut && !welcomed) {
                 // First run: what Readync does, then sign in, or the sample library first.
-                WelcomeScreen(onStart = { Welcomed.mark(context); welcomed = true }, onSample = { Welcomed.mark(context); welcomed = true; vm.startSample() },
+                // A new install starts with the simpler layout (13 Dec); the two questions come next.
+                WelcomeScreen(onStart = { vm.setExtra(FirstRun.SIMPLE, "1"); Welcomed.mark(context); welcomed = true },
+                    onSample = { vm.setExtra(FirstRun.SIMPLE, "1"); Welcomed.mark(context); welcomed = true; vm.startSample() },
                     onBackup = { BackupAsk.open.value = true; Welcomed.mark(context); welcomed = true })
+            } else if (signedOut && FirstRun.simple(state) && state.extras[FirstRun.ASKED] != "1" && !sample) {
+                // Where you read, and which tracker: then only what those need.
+                SetupQuestions { reads, tracker -> vm.finishFirstRun(reads, tracker) }
             } else if (signedOut) {
                 SignInScreen(vm)
             } else {
@@ -165,6 +170,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             // Stats opens the recap itself (and clears the action).
                             AppAction.Recap -> scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) }
                             AppAction.StatsTab -> { AppActions.pending.value = null; scope.launch { pager.animateScrollToPage(Tab.STATS.ordinal) } }
+                            is AppAction.GoogleSignedIn -> {
+                                val a = pendingAction as AppAction.GoogleSignedIn
+                                AppActions.pending.value = null
+                                val t = io.github.prithirajn.readync.trackers.Trackers.byId(a.trackerId)
+                                if (t is io.github.prithirajn.readync.trackers.GoogleViaWeb) {
+                                    scope.launch { pager.animateScrollToPage(Tab.SYNC.ordinal) }
+                                    vm.linkTracker(t, { t.signInWithRefreshToken(a.refreshToken, a.email) }) { e ->
+                                        android.widget.Toast.makeText(context, e?.let { "${t.name}: $it" } ?: "Signed in to ${t.name} with Google", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
                             AppAction.Posts, AppAction.Deals, AppAction.Catalogs -> {
                                 if (pendingAction == AppAction.Posts) { CatalogsGo.mode.value = "Posts"; DiscoverGo.section.value = DiscoverSection.CATALOGS }
                                 else if (pendingAction == AppAction.Catalogs) DiscoverGo.section.value = DiscoverSection.CATALOGS
@@ -197,6 +213,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                         val order = Tab.entries.indices.sortedBy { kotlin.math.abs(it - pager.currentPage) }
                         for (i in order) {
                             if (i in built) continue
+                            // Tabs the simpler layout hides are made only when gone to.
+                            if (Tab.entries[i] !in FirstRun.tabs(state)) continue
                             built = built + i
                             // A frame to draw it, then a pause, before the next.
                             androidx.compose.runtime.withFrameNanos { }
@@ -285,7 +303,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                         )
                     }
-                    TabBar(Tab.entries[pager.targetPage], Modifier.align(Alignment.BottomCenter)) { t ->
+                    TabBar(Tab.entries[pager.targetPage], FirstRun.tabs(state), Modifier.align(Alignment.BottomCenter)) { t ->
                         if (t == Tab.LIBRARY) libraryHome++
                         scope.launch {
                             // Firm and smooth: no overshoot when the whole page moves.
@@ -312,7 +330,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
  * a book's pages. The chosen one rises with a spring and gets a dot; a press pushes a cut down.
  */
 @Composable
-private fun TabBar(current: Tab, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
+private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
     val c = Cp.colors
     val view = androidx.compose.ui.platform.LocalView.current
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -330,7 +348,8 @@ private fun TabBar(current: Tab, modifier: Modifier = Modifier, onSelect: (Tab) 
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        for (t in Tab.entries) {
+        // The simpler layout shows only some tabs (FirstRun.tabs); the rest are still there to be sent to.
+        for (t in tabs) {
             val on = t == current
             val ink = c.inks[t.ink].ink
             val lift by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 420f), label = "cutLift")
@@ -356,7 +375,11 @@ private fun TabBar(current: Tab, modifier: Modifier = Modifier, onSelect: (Tab) 
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 LucideIcon(t.icon, Modifier.size(17.dp).graphicsLayer { rotationZ = -8f * push }, c.onAccent)
-                Text(t.label, style = CpType.mono.copy(fontSize = CpType.small.fontSize), color = c.onAccent, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                // The tab's name in the cut's width, whatever the Font and Display size (14 Dec: "LIBRAR",
+                // "HIGHLI" at the largest sizes): the type comes down until the whole word fits, the
+                // cuts keep their height; TalkBack reads the full name either way.
+                FitText(t.label, style = CpType.mono.copy(fontSize = (CpType.small.fontSize.value / androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)).sp), color = c.onAccent,
+                    modifier = Modifier.fillMaxWidth().padding(start = 3.dp, end = 3.dp, top = 2.dp), minSize = 7f)
                 Box(
                     Modifier
                         .padding(top = 3.dp)

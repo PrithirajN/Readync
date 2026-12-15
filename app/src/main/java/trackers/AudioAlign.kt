@@ -10,7 +10,10 @@ import java.io.File
  * 1. By the narrator's pauses: a minute and a half of the audio around the place is fetched and
  *    its quiet stretches lined up with where the book's sentences and paragraphs end
  *    ([AlignCore]). Sure answers pin the place to the sentence; no model needed.
- * 2. By ear, when the pauses aren't sure: a few seconds are played to the on-device model
+ * 2. By voice, when the pauses aren't sure (15 Dec): the phone's own offline voice reads the
+ *    stretch of the book and its sound is laid along the narrator's ([VoiceMatch]); taken only
+ *    when it clearly fits. Works on any phone with an offline voice for the book's language.
+ * 3. By ear, when neither is sure: a few seconds are played to the on-device model
  *    (Gemma 4, which hears) and the words it takes down are found in the book.
  *
  * Every place found is kept as a match point for that audiobook ([Anchors.heard]), so later
@@ -21,6 +24,9 @@ object AudioAlign {
     class BookText(val pieces: List<AlignCore.Piece>, val total: Int, private val starts: IntArray, private val lengths: IntArray, private val book: EpubText.Book) {
         /** Book character of the place [frac] (0–1) of the way through chapter [spine]. */
         fun charIn(spine: Int, frac: Double): Int? = starts.getOrNull(spine)?.let { it + (frac.coerceIn(0.0, 1.0) * lengths[spine]).toInt() }
+
+        /** The book's language, as its package file gives it. */
+        val language: String? get() = book.language
 
         /** The book's visible text from character [from] to [to] (across chapters). */
         fun text(from: Int, to: Int): String {
@@ -112,7 +118,7 @@ object AudioAlign {
     }
 
     /** How a place was found, for the log. */
-    enum class By { PAUSES, EAR }
+    enum class By { PAUSES, VOICE, EAR }
 
     data class Found(val char: Int, val second: Double, val by: By)
 
@@ -133,6 +139,8 @@ object AudioAlign {
             val t = fit.timeAt(char)
             if (t in 2.0..(len - 2.0)) return Found(char, part.start + from + t, By.PAUSES)
         }
+        // By voice: the phone reads the stretch and its sound is laid along the narrator's.
+        voiceToAudio(bt, pcm, char, cps)?.let { t -> if (t in 0.0..len) return Found(char, part.start + from + t, By.VOICE) }
         // By ear: a few seconds where it's thought to be, then a step to where the words say.
         var at = (if (fit != null && fit.sure) fit.timeAt(char) else local - from).coerceIn(0.0, len - 12)
         repeat(2) {
@@ -155,11 +163,51 @@ object AudioAlign {
         val at = local - from
         val fit = AlignCore.fit(bt.pieces, AlignCore.gaps(pcm, AudioClip.RATE), len, guess - (at * cps).toInt(), (120 * cps).toInt(), cps)
         if (fit != null && fit.sure) return Found(fit.charAt(at), second, By.PAUSES)
+        voiceToText(bt, pcm, at, guess, cps)?.let { return Found(it, second, By.VOICE) }
         val heard = hearAt(pcm, at, at + 10) ?: return null
         val span = (100 * cps).toInt()
         val c = AlignCore.locate(heard, bt.text(guess - span, guess + span), maxOf(0, guess - span)) ?: return null
         return Found(c, second, By.EAR)
     }
+
+    // ---- By voice ----
+
+    /** The book's sentences from character [from] to [to], ready for the voice. */
+    private fun sentencesFor(bt: BookText, from: Int, to: Int): List<Triple<Int, Int, String>> =
+        bt.pieces.filter { it.end > from && it.start < to }.flatMap { p ->
+            val t = bt.text(p.start, p.end).trim()
+            if (t.length <= 400) listOfNotNull(Triple(p.start, p.end, t).takeIf { t.isNotEmpty() }) else VoiceMatch.sentences(t, p.start)
+        }
+
+    /** The phone's voice reading [sentences]; null without an offline voice for the book's language. */
+    private fun voiceRead(bt: BookText, sentences: List<Triple<Int, Int, String>>): Pair<ShortArray, List<VoiceMatch.Said>>? {
+        if (sentences.isEmpty()) return null
+        val ctx = io.github.prithirajn.readync.source.BookCopies.appContext ?: return null
+        val voice = runCatching { PhoneVoice.open(ctx, bt.language) }.getOrNull() ?: return null
+        return try { runCatching { voice.read(sentences) }.getOrNull() } finally { voice.close() }
+    }
+
+    /** The second of [pcm] where the narrator says book character [char]: about 25 s of the book read and laid along the clip. */
+    private fun voiceToAudio(bt: BookText, pcm: ShortArray, char: Int, cps: Double): Double? = runCatching {
+        val (syn, said) = voiceRead(bt, sentencesFor(bt, char - (8 * cps).toInt(), char + (17 * cps).toInt())) ?: return null
+        val l = VoiceMatch.find(VoiceMatch.print(syn), VoiceMatch.print(pcm)) ?: return null
+        val s = VoiceMatch.sampleOf(said, char) ?: return null
+        l.rowOf[(s / VoiceMatch.HOP).toInt().coerceIn(0, l.rowOf.lastIndex)] * VoiceMatch.STEP_S
+    }.getOrNull()
+
+    /**
+     * The book character the narrator says at second [at] of [pcm]: 25 s of the clip around it laid
+     * along the voice's reading of the book a minute each side of [guess].
+     */
+    private fun voiceToText(bt: BookText, pcm: ShortArray, at: Double, guess: Int, cps: Double): Int? = runCatching {
+        val rate = VoiceMatch.RATE
+        val a = ((at - 12) * rate).toInt().coerceIn(0, pcm.size); val b = ((at + 13) * rate).toInt().coerceIn(a, pcm.size)
+        if (b - a < rate * 10) return null
+        val (syn, said) = voiceRead(bt, sentencesFor(bt, guess - (60 * cps).toInt(), guess + (60 * cps).toInt())) ?: return null
+        val l = VoiceMatch.find(VoiceMatch.print(pcm.copyOfRange(a, b)), VoiceMatch.print(syn)) ?: return null
+        val row = ((at * rate - a) / VoiceMatch.HOP).toInt().coerceIn(0, l.rowOf.lastIndex)
+        VoiceMatch.charOf(said, l.rowOf[row] * VoiceMatch.HOP.toDouble())
+    }.getOrNull()
 
     /** What the on-device model hears from [from] to [to] seconds of [pcm]; null without a model that hears. */
     private fun hearAt(pcm: ShortArray, from: Double, to: Double): String? {

@@ -36,7 +36,8 @@ private val RX_1 = Regex("""(\d+(?:\.\d+)?)""")
 /**
  * On a manga or comic volume's page: where you are in it, and logging the next bit without
  * leaving the library. "Log page" opens the log with this series filled in; "Done" is
- * one tap; "Volumes" sets which issues each volume of a comic holds.
+ * one tap; "Issues in it" sets which issues this volume holds; issues a volume and how Mihon
+ * lists the series (single issues or collected editions) are set here too.
  */
 @Composable
 fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<String, String, Boolean>) {
@@ -49,55 +50,108 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
     var logAt by remember { mutableStateOf<Double?>(null) }
     var pagesSheet by remember { mutableStateOf(false) }
     var daysFor by remember { mutableStateOf<Double?>(null) }
+    val whole = state.extras[io.github.prithirajn.readync.sync.Collected.nowKey(volumesKey)] == io.github.prithirajn.readync.sync.Collected.WHOLE
+    val chosen = state.extras[io.github.prithirajn.readync.sync.Collected.formKey(volumesKey)]
+    val fromMihon = state.extras[io.github.prithirajn.readync.sync.Collected.nowKey(volumesKey)] != null
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text("Your place in this volume", style = CpType.label, color = c.text)
+            Text(if (whole) "Your place in this book" else "Your place in this volume", style = CpType.label, color = c.text)
             VSpace(4)
             Quiet(
-                book.place?.takeIf { book.status != ReadStatus.FINISHED }
+                book.shownPlace
+                    ?.let { p -> if (whole && book.pageCount != null && p.startsWith("Page ")) "$p of ${book.pageCount}" else p }
                     ?: if (book.status == ReadStatus.FINISHED) "Finished" else "Not logged yet",
                 color = c.accentText,
             )
+            if (whole && book.pageCount == null) Quiet("Counted against ${io.github.prithirajn.readync.sync.Collected.TYPICAL_PAGES} pages until its page count is found (or set Print pages in ⋯).", color = c.faint)
             val map = state.comicMaps[volumesKey]
-            if (comic && map != null) {
-                val v = map.volumes.firstOrNull { it.number == io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") }
+            if (!whole && comic && map != null) {
+                val v = map.volumes.firstOrNull { it.number == io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") }?.takeIf { it.issues.isNotEmpty() }
                 v?.let { Quiet("This volume: issues #${io.github.prithirajn.readync.sync.ComicIssues.label(it.issues.min())}–${io.github.prithirajn.readync.sync.ComicIssues.label(it.issues.max())}" +
                     (state.comicCustom[volumesKey]?.let { " · set by you" } ?: if (map.exact) " · from ${io.github.prithirajn.readync.source.ComicCollections.sourceName(map)}" else " · estimated"), color = c.faint) }
             }
-            VSpace(12)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Log page", { logging = true; logAt = null })
-                // Finished the one you're part-way through.
-                if (log != null && !log.finished) PillButton("Done", { vm.logNext(logKey) })
-                PillButton(if (comic) "Issues in it" else "Chapters in it", { volumes = true })
-            }
-            // Pages in a chapter or issue, for the one you're part-way through.
-            val per = state.pagesPer[volumesKey]
-            val usual = if (comic) io.github.prithirajn.readync.sync.ComicIssues.TYPICAL_ISSUE_PAGES else io.github.prithirajn.readync.sync.MangaVolumes.TYPICAL_CHAPTER_PAGES
-            val mdPages = !comic && state.mangaMaps[volumesKey]?.let { m -> m.source == "mangadex" && m.volumes.any { v -> v.chapters.any { it.pages != null } } } == true
-            VSpace(10)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Quiet(
-                    if (mdPages && per == null) "Pages per chapter: from MangaDex"
-                    else "Pages per ${if (comic) "issue" else "chapter"}: ${per ?: usual}" + (if (per == null) " (usual)" else " (yours)"),
-                    Modifier.weight(1f), color = c.faint,
-                )
-                PillButton("Change", { pagesSheet = true })
-            }
-            val est = !comic && state.mangaMaps[volumesKey]?.estimated == true
-            if (est) { VSpace(6); Quiet("MangaDex doesn't list this series' volumes, so it's counted as ${io.github.prithirajn.readync.sync.MangaVolumes.TYPICAL_PER_VOLUME} chapters a volume. Set the real ones under Volumes.", color = c.faint) }
-            // What's in this volume: each issue (with its cover) or chapter, and how far you are in it.
-            val volNo = io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "")
-            val numbers: List<Double> = if (comic) state.comicMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.issues.orEmpty()
-                else state.mangaMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.chapters?.map { it.number }.orEmpty()
-            if (numbers.isNotEmpty()) {
+
+            // How it's read in Mihon: whole books, or single issues (chapters) gathered into volumes.
+            if (fromMihon) {
                 VSpace(14)
                 RowDivider()
-                IssueList(vm, state, title, comic, numbers, state.seriesRead[volumesKey], log?.dates.orEmpty()) { n ->
-                    // One you've read (or are in): its days. One further on: logging your place there.
-                    val r = state.seriesRead[volumesKey]
-                    if (r?.isRead(n) == true || (log != null && r?.current?.let { kotlin.math.abs(it - n) < 1e-6 } == true)) daysFor = n
-                    else { logAt = n; logging = true }
+                VSpace(12)
+                Text("Read in Mihon as", style = CpType.label, color = c.text)
+                VSpace(8)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(if (comic) "Single issues" else "Chapters", { if (whole || chosen != io.github.prithirajn.readync.sync.Collected.PARTS) vm.setSeriesForm(volumesKey, io.github.prithirajn.readync.sync.Collected.PARTS) }, outlined = whole)
+                    PillButton(if (comic) "Collected editions" else "Whole volumes", { if (!whole || chosen != io.github.prithirajn.readync.sync.Collected.WHOLE) vm.setSeriesForm(volumesKey, io.github.prithirajn.readync.sync.Collected.WHOLE) }, outlined = !whole)
+                }
+                VSpace(6)
+                Quiet(
+                    when {
+                        chosen != null -> "Set by you."
+                        whole -> "Mihon lists ${if (comic) "trades, a graphic novel or omnibuses" else "whole volumes or a one-shot"} here, so each is a book of its own, placed by your page in it."
+                        comic -> "Mihon lists single issues here, so they're gathered into the collected volumes trackers list."
+                        else -> "Mihon lists chapters here, so they're gathered into volumes."
+                    },
+                    color = c.faint,
+                )
+                if (chosen != null) { VSpace(6); PillButton("Go by Mihon's names", { vm.setSeriesForm(volumesKey, null) }) }
+            }
+
+            if (!whole) {
+                VSpace(12)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Log page", { logging = true; logAt = null })
+                    // Finished the one you're part-way through.
+                    if (log != null && !log.finished) PillButton("Done", { vm.logNext(logKey) })
+                    PillButton(if (comic) "Issues in it" else "Chapters in it", { volumes = true })
+                }
+                // Issues a volume (comics): from a tracker's volumes, yours, or the usual six.
+                if (comic && map != null && map.volumes.any { it.issues.isNotEmpty() }) {
+                    val per = state.comicPerVolume[volumesKey]
+                    VSpace(12)
+                    when {
+                        state.comicCustom[volumesKey] != null -> Quiet("Volumes set by you; later ones the size of your last.", color = c.faint)
+                        map.exact && per == null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Quiet("Volumes from ${io.github.prithirajn.readync.source.ComicCollections.sourceName(map)}" +
+                                (map.lastIssue?.let { "; issues after #${io.github.prithirajn.readync.sync.ComicIssues.label(it)} count singly until their volume is out" } ?: ""), Modifier.weight(1f), color = c.faint)
+                            PillButton("Set my own", { vm.setComicPerVolume(volumesKey, map.volumes.firstOrNull()?.issues?.size ?: 6) })
+                        }
+                        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val n = per ?: map.perVolume ?: 6
+                            Quiet("Issues a volume" + if (per == null) " (usual)" else "", Modifier.weight(1f), color = c.faint)
+                            PillButton("−", { if (n > 1) vm.setComicPerVolume(volumesKey, n - 1) })
+                            Text("$n", style = CpType.label, color = c.text)
+                            PillButton("+", { if (n < 50) vm.setComicPerVolume(volumesKey, n + 1) })
+                            if (per != null) PillButton("Reset", { vm.setComicPerVolume(volumesKey, null) })
+                        }
+                    }
+                }
+                // Pages in a chapter or issue, for the one you're part-way through.
+                val per = state.pagesPer[volumesKey]
+                val usual = if (comic) io.github.prithirajn.readync.sync.ComicIssues.TYPICAL_ISSUE_PAGES else io.github.prithirajn.readync.sync.MangaVolumes.TYPICAL_CHAPTER_PAGES
+                val mdPages = !comic && state.mangaMaps[volumesKey]?.let { m -> m.source == "mangadex" && m.volumes.any { v -> v.chapters.any { it.pages != null } } } == true
+                VSpace(10)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Quiet(
+                        if (mdPages && per == null) "Pages per chapter: from MangaDex"
+                        else "Pages per ${if (comic) "issue" else "chapter"}: ${per ?: usual}" + (if (per == null) " (usual)" else " (yours)"),
+                        Modifier.weight(1f), color = c.faint,
+                    )
+                    PillButton("Change", { pagesSheet = true })
+                }
+                val est = !comic && state.mangaMaps[volumesKey]?.estimated == true
+                if (est) { VSpace(6); Quiet("MangaDex doesn't list this series' volumes, so it's counted as ${io.github.prithirajn.readync.sync.MangaVolumes.TYPICAL_PER_VOLUME} chapters a volume. Set the real ones under Chapters in it.", color = c.faint) }
+                // What's in this volume: each issue (with its cover) or chapter, and how far you are in it.
+                val volNo = io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "")
+                val numbers: List<Double> = if (comic) state.comicMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.issues.orEmpty()
+                    else state.mangaMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.chapters?.map { it.number }.orEmpty()
+                if (numbers.isNotEmpty()) {
+                    VSpace(14)
+                    RowDivider()
+                    IssueList(vm, state, title, comic, numbers, state.seriesRead[volumesKey], log?.dates.orEmpty()) { n ->
+                        // One you've read (or are in): its days. One further on: logging your place there.
+                        val r = state.seriesRead[volumesKey]
+                        if (r?.isRead(n) == true || (log != null && r?.current?.let { kotlin.math.abs(it - n) < 1e-6 } == true)) daysFor = n
+                        else { logAt = n; logging = true }
+                    }
                 }
             }
         }

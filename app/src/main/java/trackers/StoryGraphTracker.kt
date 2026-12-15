@@ -381,12 +381,20 @@ object StoryGraphTracker : Tracker {
         return r.body
     }
 
-    private fun statusFrom(html: String): ReadStatus? {
-        // The status button's words, also when they sit inside a span or after an icon.
-        val raw = (Regex("class=\"read-status-label[^\"]*\"[^>]*>\\s*([^<]*?)\\s*</button>").find(html)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
-            ?: Regex("(?s)class=\"read-status-label[^\"]*\"[^>]*>(?:\\s*<[^>]+>)*\\s*([^<]+?)\\s*<").find(html)?.groupValues?.get(1))
+    internal fun statusFrom(html: String): ReadStatus? {
+        // The status button: its own label first ("Book marked as read"), else its words. Its attributes can
+        // hold a ">" (15 Dec: data-action="click->status-menu#toggle"), so the tag's end is found by its quotes.
+        val at = html.indexOf("read-status-label").takeIf { it >= 0 } ?: return null
+        val open = html.lastIndexOf('<', at).takeIf { it >= 0 } ?: return null
+        var i = open; var quote = false
+        while (i < html.length && (quote || html[i] != '>')) { if (html[i] == '"') quote = !quote; i++ }
+        val tag = html.substring(open, minOf(i + 1, html.length))
+        val raw = Regex("""(?i)aria-label="Book marked as ([^"]+)"""").find(tag)?.groupValues?.get(1)
+            ?: Regex("""(?i)title="Book marked as ([^"]+)"""").find(tag)?.groupValues?.get(1)
+            ?: html.substring(minOf(i + 1, html.length), html.indexOf("</button>", i).takeIf { it > i } ?: return null)
+                .replace(Regex("<[^>]+>"), " ").trim().takeIf { it.isNotEmpty() }
             ?: return null
-        val t = Html.decode(raw).lowercase()
+        val t = Html.decode(raw).lowercase().trim()
         return when {
             "currently reading" in t || "rereading" in t -> ReadStatus.READING
             "to-read" in t || "to read" in t -> ReadStatus.TO_READ
@@ -486,6 +494,79 @@ object StoryGraphTracker : Tracker {
      * the site shows it: its day, month and year fields found by their names and filled the way
      * its menus list them; everything else on it is sent back as it was.
      */
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "$BASE/books/$it" }
+
+    // ---- Favourites, owned and tags ----
+
+    override val takesShelves = true
+    override val shelfWord = "tag"
+    override val takesFavorites = true
+    override val takesOwned = true
+
+    private fun xhr(id: String, csrf: String) = mapOf(
+        "X-CSRF-Token" to csrf, "X-Requested-With" to "XMLHttpRequest", "Referer" to "$BASE/books/$id",
+        "Accept" to "text/javascript, application/javascript, text/html, */*",
+        "Content-Type" to "application/x-www-form-urlencoded;charset=UTF-8",
+    )
+
+    /** A button on the book page that switches on ([onPath]) and off ([offPath]); [offPath] there means it's on. */
+    private fun toggle(session: Session, link: Link, onPath: String, offPath: String, on: Boolean, what: String): Boolean {
+        val id = link.externalId ?: throw ServiceException("Book isn't linked")
+        val page = bookPage(session, link)
+        if ((offPath in page) == on) return false
+        if ((if (on) onPath else offPath) !in page) throw ServiceException("StoryGraph has no $what button on the book page")
+        val csrf = csrfOf(page)
+        val r = request(session, if (on) "POST" else "DELETE", if (on) onPath else offPath, "authenticity_token=" + Http.enc(csrf), xhr(id, csrf))
+        if (!r.ok) throw ServiceException("StoryGraph didn't take the change to $what (HTTP ${r.code})")
+        if ((offPath in bookPage(session, link)) != on) throw ServiceException("StoryGraph didn't keep the change to $what")
+        return true
+    }
+
+    override fun setFavorite(session: Session, link: Link, on: Boolean): Boolean {
+        val id = link.externalId ?: throw ServiceException("Book isn't linked")
+        val add = "/favorites/add/$id"; val remove = "/favorites/remove/$id"
+        return toggle(session, link, add, remove, on, "favourites")
+    }
+
+    override fun setOwned(session: Session, link: Link, owned: Boolean): Boolean {
+        val id = link.externalId ?: throw ServiceException("Book isn't linked")
+        return toggle(session, link, "/mark-as-owned?book_id=$id", "/remove-owned-book?book_id=$id", owned, "owned")
+    }
+
+    private fun jsonList(session: Session, path: String): org.json.JSONArray {
+        val r = request(session, "GET", path, extra = mapOf("Accept" to "application/json", "X-Requested-With" to "XMLHttpRequest"))
+        if (r.code == 204) return org.json.JSONArray()
+        if (!r.ok) throw ServiceException("StoryGraph $path answered HTTP ${r.code}")
+        return runCatching { org.json.JSONArray(r.body) }.getOrNull() ?: throw ServiceException("StoryGraph $path didn't answer with a list")
+    }
+
+    /** (your tags by lowercase name -> id, the ids on this book), as StoryGraph's own tag editor loads them. */
+    private fun tags(session: Session, id: String): Pair<Map<String, String>, List<String>> {
+        val all = jsonList(session, "/user_tag_options")
+        val names = (0 until all.length()).mapNotNull { i -> all.optJSONArray(i)?.takeIf { it.length() == 2 }?.let { it.optString(0).trim().lowercase() to it.optString(1) } }.toMap()
+        val mine = jsonList(session, "/book_user_tags?book_id=${Http.enc(id)}")
+        return names to (0 until mine.length()).map { mine.optString(it) }
+    }
+
+    /** Your shelf as a tag. The form replaces all of a book's tags, so the others go back with it. */
+    override fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean {
+        val id = link.externalId ?: throw ServiceException("Book isn't linked")
+        val (names, have) = tags(session, id)
+        val tag = names[name.trim().lowercase()]
+        if ((tag != null && tag in have) == on) return false
+        if (!names.values.toSet().containsAll(have)) throw ServiceException("Couldn't read all this book's tags on StoryGraph, so they were left alone")
+        val csrf = csrfOf(bookPage(session, link))
+        val next = if (on) have + (tag ?: name.trim()) else have.filter { it != tag }
+        val body = (listOf("authenticity_token" to csrf, "book_id" to id) + next.ifEmpty { listOf("") }.map { "user_tags[]" to it })
+            .joinToString("&") { (k, v) -> Http.enc(k) + "=" + Http.enc(v) }
+        val r = request(session, "POST", "/update-book-user-tags", body, xhr(id, csrf))
+        if (!(r.ok || r.isRedirect)) throw ServiceException("StoryGraph didn't take the tags (HTTP ${r.code})")
+        val (names2, now) = tags(session, id)
+        val t2 = names2[name.trim().lowercase()]
+        if ((t2 != null && t2 in now) != on) throw ServiceException("StoryGraph didn't keep the change to this book's tags")
+        return true
+    }
+
     override fun setDates(session: Session, link: Link, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
         // A start day alone isn't sent. StoryGraph records the start itself when the book goes to
         // Currently reading, and its read-dates form is for a read: filled with only a start day it

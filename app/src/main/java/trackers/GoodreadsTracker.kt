@@ -186,6 +186,76 @@ object GoodreadsTracker : Tracker {
         }
     }
 
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "$BASE/book/show/$it" }
+
+    // ---- Your shelves, favourites and owned ----
+
+    override val takesShelves = true
+    override val takesFavorites = true
+    override val takesOwned = true
+
+    /** Goodreads' shelves your reading uses: a shelf of yours with one of these names becomes "<name>-list". */
+    private val statusShelves = setOf("read", "currently-reading", "to-read", "paused", "did-not-finish")
+
+    private fun shelfName(name: String): String? {
+        val n = name.lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').take(35)
+        if (n.isEmpty()) return null
+        return if (n in statusShelves) "$n-list" else n
+    }
+
+    private fun myUid(session: Session): String {
+        session.data.str("uid")?.let { return it }
+        val home = request(session, "GET", "/")
+        val uid = Regex("/user/show/(\\d+)").find(home.body)?.groupValues?.get(1) ?: throw ServiceException("Couldn't find your Goodreads user id; sign in again")
+        session.put("uid", uid)
+        return uid
+    }
+
+    /** The book is on your [shelf]. A shelf that doesn't exist yet lists your whole library, so only a real one counts. */
+    private fun onShelf(session: Session, shelf: String, id: String): Boolean {
+        val uid = myUid(session)
+        for (page in 1..50) {
+            val r = request(session, "GET", "/review/list/$uid?shelf=${Http.enc(shelf)}&per_page=100&view=table&page=$page")
+            if (!r.ok) throw ServiceException("Goodreads shelf \"$shelf\" answered HTTP ${r.code}")
+            if (page == 1 && !Regex("class=\"selectedShelf\"[^>]*[?&;]tag=" + Regex.escape(shelf) + "(?:&|\")").containsMatchIn(r.body)) return false
+            val rows = r.body.split("<tr id=\"review_").drop(1)
+            if (rows.any { Regex("href=\"/book/show/(\\d+)").find(it)?.groupValues?.get(1) == id.takeWhile { c -> c.isDigit() } }) return true
+            if (rows.size < 100) return false
+        }
+        return false
+    }
+
+    private fun putOnShelf(session: Session, link: Link, shelf: String, on: Boolean): Boolean {
+        val id = link.externalId ?: throw ServiceException("Book isn't linked")
+        if (onShelf(session, shelf, id) == on) return false
+        val form = Http.form("book_id" to id, "name" to shelf, "a" to if (on) "" else "remove")
+        var r = request(session, "POST", "/shelf/add_to_shelf", form, ajax(csrf(session)))
+        if (!r.ok) r = request(session, "POST", "/shelf/add_to_shelf", form, ajax(csrf(session)))
+        if (!r.ok) throw ServiceException("Goodreads didn't take the change to your \"$shelf\" shelf (HTTP ${r.code})")
+        if (onShelf(session, shelf, id) != on) throw ServiceException("Goodreads didn't keep the change to your \"$shelf\" shelf")
+        return true
+    }
+
+    override fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean {
+        val shelf = shelfName(name) ?: throw io.github.prithirajn.readync.net.SkipException("Goodreads can't have a shelf called \"$name\"")
+        return putOnShelf(session, link, shelf, on)
+    }
+
+    override fun setFavorite(session: Session, link: Link, on: Boolean): Boolean = putOnShelf(session, link, "favorites", on)
+
+    /** Goodreads' "I own a copy of this edition", set in the review editor with everything else sent back as it is. */
+    override fun setOwned(session: Session, link: Link, owned: Boolean): Boolean {
+        val id = link.externalId ?: throw ServiceException("Link this book on Goodreads first")
+        val (editUrl, html, state) = editor(session, id)
+        if (state.owned == owned) return false
+        val next = GoodreadsEditor.State(state.bookId, state.sessions, state.reviewText, state.privateNotes, state.postToBlog, state.addToFeed, state.spoiler, owned, state.everyRead)
+        submit(session, id, editUrl, html, GoodreadsEditor.body(next, state.reviewText, state.sessions, state.sessions), needsReview = false)
+        val after = editor(session, id).third
+        if (after.owned != owned) throw ServiceException("Goodreads didn't keep the change to owned")
+        if (after.sessions.length() != state.sessions.length()) throw ServiceException("Goodreads changed this book's reads while marking it owned; check it there")
+        return true
+    }
+
     override fun setDates(session: Session, link: Link, started: java.time.LocalDate?, finished: java.time.LocalDate?) {
         val id = link.externalId ?: throw ServiceException("Link this book on Goodreads first")
         val day = finished ?: return // Goodreads' "date read" is the finish; a start rides along with it.
@@ -362,6 +432,32 @@ object GoodreadsTracker : Tracker {
      * A Goodreads book page's details: description, pages, ISBN, ASIN, cover, from the data the
      * page is built from (and its schema.org block as a fallback).
      */
+    /**
+     * The print pages of the book's hardcover edition, from its work's editions list filtered to
+     * hardcovers (most-rated first), English first. Signed in only: the list sends a visitor to a bot check.
+     */
+    fun hardcoverPages(session: Session, bookId: String): Int? {
+        val book = request(session, "GET", "/book/show/${Http.enc(bookId)}")
+        if (!book.ok) return null
+        val work = Regex("""/work/editions/(\d+)""").find(book.body)?.groupValues?.get(1) ?: return null
+        val r = request(session, "GET", "/work/editions/$work?utf8=%E2%9C%93&sort=num_ratings&filter_by_format=Hardcover&per_page=50")
+        if (!r.ok) return null
+        return parseHardcoverPages(r.body)
+    }
+
+    /** The first English (or unnamed-language) "Hardcover, N pages" edition on an editions list. */
+    internal fun parseHardcoverPages(html: String): Int? {
+        val blocks = html.split(Regex("""(?i)<div class=["']editionData["']""")).drop(1)
+        val found = blocks.mapNotNull { b ->
+            val text = Html.text(b).replace(Regex("\\s+"), " ")
+            val m = Regex("""(?i)\b(hardcover|hardback|library binding)\s*,\s*(\d{2,4})\s+pages""").find(text) ?: return@mapNotNull null
+            if (Regex("(?i)\\b(sneak peek|sampler|excerpt|preview)\\b").containsMatchIn(text)) return@mapNotNull null
+            val lang = Regex("""(?i)edition language:\s*([A-Za-z]+)""").find(text)?.groupValues?.get(1)
+            Triple(m.groupValues[2].toInt(), lang, m.groupValues[1])
+        }.filter { it.first in 20..5000 }
+        return (found.firstOrNull { it.second == null || it.second.equals("English", true) } ?: return null).first
+    }
+
     fun bookDetails(session: Session, bookId: String): io.github.prithirajn.readync.source.BookDetails? {
         val r = request(session, "GET", "/book/show/${Http.enc(bookId)}")
         if (!r.ok) return null
@@ -499,6 +595,15 @@ object GoodreadsTracker : Tracker {
         return parseSeriesPage(r.body)
     }
 
+    /**
+     * "published 2018": a year with no day. A past year counts as out (1 January); this year or
+     * later says nothing about the day, so it stays unknown (an announced book).
+     */
+    internal fun yearOnly(t: String, today: java.time.LocalDate = java.time.LocalDate.now()): java.time.LocalDate? {
+        val y = Regex("""^\s*(1[5-9]\d\d|20\d\d)\s*$""").find(t)?.groupValues?.get(1)?.toInt() ?: return null
+        return if (y < today.year) java.time.LocalDate.of(y, 1, 1) else null
+    }
+
     internal fun parseSeriesPage(html: String): List<SeriesBook> {
         val out = ArrayList<SeriesBook>()
         // The list is a React component whose data sits in the page: books, and a header per book ("Book 3").
@@ -518,6 +623,7 @@ object GoodreadsTracker : Tracker {
                     runCatching { java.time.LocalDate.parse(t, java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.US)) }.getOrNull()
                         ?: runCatching { java.time.LocalDate.parse(t, java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)) }.getOrNull()
                         ?: runCatching { java.time.LocalDate.parse(t.take(10)) }.getOrNull()
+                        ?: yearOnly(t)
                 }?.atTime(9, 0)?.atZone(java.time.ZoneId.systemDefault())?.toEpochSecond()
                 val author = b.optJSONObject("author")?.optString("name")?.takeIf { it.isNotBlank() }
                 out += SeriesBook(pos, id, Html.decode(title), b.optString("imageUrl").takeIf { it.startsWith("http") }, day, author)

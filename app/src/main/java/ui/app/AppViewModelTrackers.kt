@@ -379,3 +379,21 @@ internal fun AppViewModel.syncTracker(tracker: Tracker) {
         syncNow(quiet = true)
     }
 }
+
+/**
+ * The two first-run answers kept (13 Dec): where you read and which tracker. Not reading on
+ * CrossPoint goes straight past its sign-in, to setting up the first place you read.
+ */
+internal fun AppViewModel.finishFirstRun(reads: List<String>, tracker: String?) {
+    viewModelScope.launch {
+        val noCp = "crosspoint" !in reads
+        io {
+            store.update { s ->
+                var e = s.extras + (FirstRun.ASKED to "1") + (FirstRun.READS to reads.joinToString(",")) + (FirstRun.TRACKER to (tracker ?: "none"))
+                if (noCp) e = e + (NO_CROSSPOINT to "1")
+                s.copy(extras = e)
+            }
+        }
+        if (noCp) AppActions.pending.value = reads.firstOrNull()?.let { FirstRun.goTo(it) } ?: AppAction.ServicePage("add-source")
+    }
+}

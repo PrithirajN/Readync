@@ -40,13 +40,20 @@ object Translations {
         val r = Http.request("GET", "https://openlibrary.org$work/editions.json?limit=200", mapOf("Accept" to "application/json"))
         if (!r.ok) return null
         val a = JSONObject(r.body).optJSONArray("entries") ?: return null
+        val found = ArrayList<Edition>()
         for (i in 0 until a.length()) {
             val e = a.optJSONObject(i) ?: continue
             val ls = e.optJSONArray("languages")?.let { l -> (0 until l.length()).map { l.optJSONObject(it)?.optString("key").orEmpty() } }.orEmpty()
             if (ls.none { it.endsWith("/$lang") }) continue
+            val title = e.optString("title")
+            if (NOT_THE_BOOK.containsMatchIn(title + " " + e.optString("subtitle")) || e.optString("physical_format").contains("sampler", true)) continue
             val isbn = e.optJSONArray("isbn_13")?.optString(0) ?: e.optJSONArray("isbn_10")?.optString(0)
-            return Edition(e.optString("title"), isbn?.takeIf { it.isNotBlank() }, e.optJSONArray("publishers")?.optString(0))
+            found += Edition(title, isbn?.takeIf { it.isNotBlank() }, e.optJSONArray("publishers")?.optString(0))
         }
-        return null
+        // An edition with an ISBN (one the shops can price) first.
+        return found.firstOrNull { it.isbn != null } ?: found.firstOrNull()
     }
+
+    /** A sample, preview or excerpt is listed with a work's editions but isn't the book. */
+    internal val NOT_THE_BOOK = Regex("(?i)\\b(sneak peek|sampler|sample|excerpt|preview|first \\d+ chapters|chapter one|free chapters?|teaser)\\b")
 }

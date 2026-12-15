@@ -184,6 +184,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
             is AppAction.OpenBook -> { open = a.document; AppActions.pending.value = null }
             is AppAction.ScanShelf -> { scanningShelf = true; scanFromRoom = a.fromRoom; AppActions.pending.value = null }
             is AppAction.AddFromShare -> { addQuery = a.query; adding = true; AppActions.pending.value = null }
+            is AppAction.AddStory -> { AppActions.pending.value = null; vm.addStory(a.url) { doc, _ -> if (doc != null) { tab = ReadStatus.TO_READ; open = doc } } }
             is AppAction.Snap -> {
                 // The physical book you were last on; none yet means adding one first.
                 val latest = all.filter { ManualBooks.isManual(it) && it.status != ReadStatus.FINISHED }.maxByOrNull { it.timestamp }
@@ -580,7 +581,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                             lastRead = lastReadLabel(book),
                             where = where,
                             held = book.held,
-                            place = book.place?.takeIf { book.status != ReadStatus.FINISHED },
+                            place = book.shownPlace,
                             modifier = Modifier.animateItem(fadeInSpec = Motion.medium(), placementSpec = Motion.springy(), fadeOutSpec = Motion.fast()),
                         ) { open = book.document }
                     }
@@ -826,7 +827,7 @@ private fun BookRow(book: Book, state: Snapshot, linked: List<Tracker>, modifier
             Text(book.displayTitle, style = CpType.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             book.author?.let { Quiet(it, maxLines = 1) }
             // A manga or comic volume: where you are in it.
-            book.place?.takeIf { book.status != ReadStatus.FINISHED }?.let { Quiet(it, maxLines = 1, color = c.accentText) }
+            book.shownPlace?.let { Quiet(it, maxLines = 1, color = c.accentText) }
             VSpace(10)
             ProgressBar(book.percentage.toFloat(), coverUrl = book.coverUrl)
             VSpace(6)
@@ -1149,12 +1150,12 @@ private fun BookSheet(
                     val home = remember(book.document) { io.github.prithirajn.readync.data.SpinePhotos.get(appContext, book.document)?.home }
                     home?.let { h -> VSpace(12); Quiet("On your shelf: ${h.shelf}, ${nth(h.pos)} from the left", color = c.accentText) }
                     FeelCard(state.facts[book.document])
+                    // Awards it was up for, from ISFDB (SF, fantasy and horror).
+                    AwardsCard(state.facts[book.document])
                     // The series as a whole: how it stands, and its reading order with where you are.
                     SeriesCard(vm, state, book)
                     // A film or series of it in the news: read it before you watch.
                     OnScreenCard(state, book)
-                    // Out in other languages (Indian ones first), with that edition's title and price.
-                    LanguagesCard(vm, book)
                 
                 BookSection("Reading")
                 // A reading session with the timer, and (with the on-device model) who's who so far.
@@ -1182,7 +1183,7 @@ private fun BookSheet(
                     BigButton("\u2726 Book recap: video & carousel", { recap = true }, look = KeyKind.INK)
                 }
                     // Where the position comes from, how the reading went, and what's linked to it.
-                    ReadingStatsCard(book)
+                    ReadingStatsCard(book, state.readingDays[book.document])
                     BookTimeCard(book, state.readingDays[book.document])
                     DayByDayCard(state.readingDays[book.document])
                     FitsYourGap(book, state.readingDays[book.document])
@@ -1263,7 +1264,16 @@ private fun BookSheet(
                                         link.externalId == null -> link.note ?: "Needs a match"
                                         else -> "“${link.title ?: link.externalId}”" + (link.author?.let { " · $it" } ?: "")
                                     }
-                                    Quiet(line, maxLines = 2)
+                                    // A matched book: its title opens it on the tracker's site, to check the book and edition.
+                                    if (link != null && link.source != LinkSource.NONE && link.externalId != null) {
+                                        Row(
+                                            Modifier.clickable(onClickLabel = "Open on ${t.name}") { vm.openMatchPage(t, book.document) },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(line, style = CpType.small.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+                                                color = c.textMid, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                        }
+                                    } else Quiet(line, maxLines = 2)
                                     // A first match: nothing goes there until you say it's the right book.
                                     if (link != null && link.externalId != null && !link.confirmed && link.source != LinkSource.NONE) {
                                         Text("Is this the right book? Nothing is sent to ${t.name} until you confirm.", style = CpType.small, color = c.warn)
@@ -1611,7 +1621,7 @@ internal fun PageTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit
                         .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(t, style = if (on) CpType.bodyStrong else CpType.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    FitText(t, style = if (on) CpType.bodyStrong else CpType.label, color = tint)
                 }
             }
         }

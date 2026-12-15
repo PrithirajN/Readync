@@ -20,6 +20,8 @@ import org.json.JSONObject
  */
 object KitsuTracker : Tracker {
     override val id = "kitsu"
+
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "https://kitsu.app/manga/$it" }
     override val name = "Kitsu"
     override val signInKind = SignInKind.PASSWORD
     override val privacy = PrivacySupport.PRIVATE_ONLY

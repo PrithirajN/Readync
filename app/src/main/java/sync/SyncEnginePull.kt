@@ -345,10 +345,15 @@ internal fun SyncEngine.importRatings(source: Tracker, items: List<LibraryBook>)
                 if (ownLink != null && b.rating == r) links[ownLink.key] = ownLink.copy(reviewSent = reviewPrint(b))
             }
             // ---- start and finish days ----
-            if (item.startedAt != null || item.finishedAt != null) {
+            // Taken only when Seekquel's days changed since last time: otherwise another source that dates the
+            // book differently (BookOrbit's "finished" day) and Seekquel set it back and forth every sync.
+            val seekquelDays = "${item.startedAt ?: ""}|${item.finishedAt ?: ""}"
+            // Also when the days here are only a mark (start and finish at the same moment) and Seekquel has a real, earlier start.
+            val onlyMarked = b.startedAt != null && b.startedAt == b.finishedAt && item.startedAt != null && item.startedAt < b.startedAt!!
+            if ((item.startedAt != null || item.finishedAt != null) && (seenDates[doc] != seekquelDays || onlyMarked)) {
                 val started = item.startedAt ?: b.startedAt
                 val finished = item.finishedAt ?: b.finishedAt
-                seenDates[doc] = "${item.startedAt ?: ""}|${item.finishedAt ?: ""}"
+                seenDates[doc] = seekquelDays
                 if (started != b.startedAt || finished != b.finishedAt) {
                     b = b.copy(startedAt = started, finishedAt = finished)
                     dated += b.displayTitle
@@ -681,6 +686,7 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
         val books = HashMap(s.books)
         val pending = HashMap(s.pending)
         val links = HashMap(s.links)
+        val newExtras = HashMap(s.extras)
         // Books also read on CrossPoint come from there, with their exact progress: known by
         // the ids the source gave the copies this app sent, else by title and author.
         val onCrossPoint = s.books.values.filter { (it.origin == null || it.origin == ManualBooks.ORIGIN) && it.title != null }
@@ -818,6 +824,18 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
             val held = old?.held ?: (item.status != ReadStatus.READING)
             // Progress you set by hand stays until Seekquel reports reading after it.
             val manual = old?.manualAt != null && item.updatedAt <= old.manualAt
+            // The source's days are taken when they're new or changed since it last sent them, so days another
+            // source set since (Seekquel's real start and finish) aren't put back every sync. A start at the very
+            // moment of the finish (BookOrbit marks both when only "finished" was set) doesn't replace an earlier start.
+            val daysKey = "libDays.${source.id}.$doc"
+            val itemDays = "${item.startedAt ?: ""}|${item.finishedAt ?: ""}"
+            val daysNew = old == null || newExtras[daysKey] != itemDays
+            if (item.startedAt != null || item.finishedAt != null) newExtras[daysKey] = itemDays
+            val markedOnly = item.startedAt != null && item.startedAt == item.finishedAt
+            val startedDay = if (!daysNew) old?.startedAt
+                else if (markedOnly && old?.startedAt != null && old.startedAt < item.startedAt!!) old.startedAt
+                else item.startedAt ?: old?.startedAt
+            val finishedDay = if (!daysNew) old?.finishedAt else item.finishedAt ?: old?.finishedAt
             val book = Book(
                 document = doc,
                 title = item.title,
@@ -834,8 +852,8 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
                 descriptionSource = old?.descriptionSource ?: item.description?.takeIf { it.isNotBlank() }?.let { source.name },
                 detailsFetched = old?.detailsFetched ?: false,
                 origin = source.id,
-                finishedAt = item.finishedAt ?: old?.finishedAt,
-                startedAt = item.startedAt ?: old?.startedAt,
+                finishedAt = finishedDay,
+                startedAt = startedDay,
                 held = held,
                 rating = old?.rating,
                 review = old?.review,
@@ -894,7 +912,7 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
         val summary = org.json.JSONObject().put("at", now).put("listed", items.size).put("added", added + history).put("moved", changedCount)
             .put("left", leftOut.size).put("hl", s.extras[summaryKey(source.id)]?.let { runCatching { org.json.JSONObject(it).optInt("hl") }.getOrNull() } ?: 0)
         s.copy(books = books, pending = pending, links = links, removedBooks = removed, historyClips = clips, readingDays = days,
-            extras = if (bridgeOnly) s.extras else s.extras + (summaryKey(source.id) to summary.toString()))
+            extras = if (bridgeOnly) s.extras else newExtras + (summaryKey(source.id) to summary.toString()))
     }
     if (handed > 0) store.log(source.id, "$handed book${if (handed == 1) "" else "s"} read in ${source.name} ${if (handed == 1) "is" else "are"} now on CrossPoint too: carried on there, with ${if (handed == 1) "its" else "their"} matches and highlights")
     if (added > 0) store.log(source.id, "Brought in $added book${if (added == 1) "" else "s"} you're reading on ${source.name}")
@@ -955,7 +973,8 @@ internal fun SyncEngine.crossPointDays(force: Boolean = false) {
         for ((doc, list) in found) {
             if (doc !in s.books || list.isEmpty()) continue
             val have = days[doc] ?: emptyMap()
-            val add = list.filterKeys { d -> have[d]?.let { it.source == "crosspoint" } ?: true }
+            // A day worked out from the book's moves gives way to the one the reader measured.
+            val add = list.filterKeys { d -> have[d]?.let { it.source == "crosspoint" || it.source == ReadPace.SOURCE } ?: true }
                 .mapValues { (_, v) -> io.github.prithirajn.readync.data.ReadDay(pages = v.first.takeIf { it > 0 }, minutes = (v.second / 60).takeIf { it > 0 }, source = "crosspoint") }
             if (add.isNotEmpty()) days[doc] = have + add
         }

@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.findOnKosync
 import io.github.prithirajn.readync.sync.copyBooksFromKoSsh
 import io.github.prithirajn.readync.sync.pullLibrera
 import io.github.prithirajn.readync.sync.pullAudible
@@ -488,6 +489,15 @@ internal fun AppViewModel.unlinkKosync(document: String, id: String) {
 }
 
 /** The KOSync ID KOReader gives a file when it matches by file name: the MD5 of the name. */
+/** Looks for your books on the KOSync server (its list, your books under their file names, [names] typed); then a sync. */
+internal fun AppViewModel.findOnKosync(names: List<String>, onDone: (io.github.prithirajn.readync.sync.KosyncFind.Report?, String?) -> Unit) {
+    viewModelScope.launch {
+        val r = runCatching { io { io.github.prithirajn.readync.sync.SyncEngine(store).findOnKosync(names) } }
+        onDone(r.getOrNull(), r.exceptionOrNull()?.message)
+        if (r.getOrNull()?.let { it.listed + it.named + it.guessed } ?: 0 > 0) syncNow(quiet = true)
+    }
+}
+
 internal fun AppViewModel.kosyncIdForFileName(name: String): String = io.github.prithirajn.readync.source.CrossPointClient.md5(name.trim())
 
 internal fun AppViewModel.removeKosync() {
@@ -1212,11 +1222,11 @@ internal fun AppViewModel.checkKosync() {
     }
 }
 
-// ---- Audiobooks (Audiobookshelf, Spotify): where you're listening, calibration, Resume ----
+// ---- Audiobooks (Audiobookshelf, Spotify, Jellyfin, Emby): where you're listening, calibration, Resume ----
 
-/** The audiobook services this book is matched on (confirmed), for its Audiobook card. */
+/** The audiobook services this book is matched on (confirmed), for its Audiobook card. A Jellyfin or Emby match to an ebook shows no card. */
 internal fun AppViewModel.audiobookLinks(s: Snapshot, document: String): List<Pair<Tracker, io.github.prithirajn.readync.data.Link>> =
-    listOf(io.github.prithirajn.readync.trackers.AudiobookshelfTracker, io.github.prithirajn.readync.trackers.SpotifyTracker).mapNotNull { t ->
+    listOf(io.github.prithirajn.readync.trackers.AudiobookshelfTracker, io.github.prithirajn.readync.trackers.SpotifyTracker, io.github.prithirajn.readync.trackers.JellyfinTracker, io.github.prithirajn.readync.trackers.EmbyTracker).mapNotNull { t ->
         val svc = s.service(t.id)
         val link = s.link(t.id, document)?.takeIf { it.externalId != null && it.confirmed && it.source != LinkSource.NONE }
         if (svc.linked && link != null) t to link else null
@@ -1232,6 +1242,8 @@ internal fun AppViewModel.audiobookTracks(document: String, trackerId: String, d
                 val session = Session(s.service(trackerId).credential)
                 val t = when (trackerId) {
                     io.github.prithirajn.readync.trackers.SpotifyTracker.id -> io.github.prithirajn.readync.trackers.SpotifyTracker.tracks(session, link)
+                    io.github.prithirajn.readync.trackers.JellyfinTracker.id -> io.github.prithirajn.readync.trackers.JellyfinTracker.tracks(session, link)
+                    io.github.prithirajn.readync.trackers.EmbyTracker.id -> io.github.prithirajn.readync.trackers.EmbyTracker.tracks(session, link)
                     else -> io.github.prithirajn.readync.trackers.AudiobookshelfTracker.tracks(session, link)
                 }
                 if (session.changed) store.updateService(trackerId) { it.copy(credential = session.encode()) }
@@ -1251,12 +1263,16 @@ internal fun AppViewModel.audiobookChapters(document: String, trackerId: String,
                 val link = s.link(trackerId, document) ?: return@runCatching null
                 val session = Session(s.service(trackerId).credential)
                 val isSpotify = trackerId == io.github.prithirajn.readync.trackers.SpotifyTracker.id
+                // Jellyfin and Emby keep no EPUB with an audiobook: the book's copy on this phone, as for Spotify.
+                val media = listOf(io.github.prithirajn.readync.trackers.JellyfinTracker, io.github.prithirajn.readync.trackers.EmbyTracker).firstOrNull { it.id == trackerId }
+                val phoneOnly = isSpotify || media != null
                 val tracks = (if (isSpotify) io.github.prithirajn.readync.trackers.SpotifyTracker.tracks(session, link)
+                    else if (media != null) media.tracks(session, link, withPlace = false)
                     else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.tracks(session, link, withPlace = false))
                     ?: throw io.github.prithirajn.readync.net.ServiceException("No chapters for this audiobook")
-                val bytes = (if (isSpotify) A.phoneCopy(document) else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.epub(session, link))
+                val bytes = (if (phoneOnly) A.phoneCopy(document) else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.epub(session, link))
                     ?: throw io.github.prithirajn.readync.net.ServiceException(
-                        if (isSpotify) "Keep a copy of the book first (⋯ › Keep a copy), so its chapters can be read" else "No EPUB for it on the server or this phone; keep a copy of the book first (⋯ › Keep a copy)")
+                        if (phoneOnly) "Keep a copy of the book first (⋯ › Keep a copy), so its chapters can be read" else "No EPUB for it on the server or this phone; keep a copy of the book first (⋯ › Keep a copy)")
                 val headings = io.github.prithirajn.readync.source.EpubText.outline(bytes)
                 if (headings.isEmpty()) throw io.github.prithirajn.readync.net.ServiceException("Couldn't read the book's chapters")
                 if (session.changed) store.updateService(trackerId) { it.copy(credential = session.encode()) }
@@ -1308,7 +1324,7 @@ internal fun AppViewModel.calibrateAudiobook(document: String, trackerId: String
             val anchor = track?.let { i ->
                 val t = tracks.tracks.getOrNull(i) ?: return@let null
                 val audio = if (tracks.totalMs > 0) t.startMs.toDouble() / tracks.totalMs else return@let null
-                io.github.prithirajn.readync.trackers.Anchors.Anchor(book.percentage, audio)
+                io.github.prithirajn.readync.trackers.Anchors.Anchor(io.github.prithirajn.readync.trackers.Anchors.readerToChars(document, book.percentage), audio)
             }
             io.github.prithirajn.readync.trackers.Anchors.set(session, id, anchor)
             store.updateService(trackerId) { it.copy(credential = session.encode()) }

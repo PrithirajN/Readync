@@ -41,6 +41,14 @@ private val RX_6 = Regex("(?i)^(insert_book|create_book|createbook|book_create|i
 object HardcoverTracker : Tracker {
     override val id = "hardcover"
     override val name = "Hardcover"
+
+    /** hardcover.app/books/<slug>, the slug asked for once. */
+    override fun bookPageUrl(session: Session, link: Link): String? {
+        val id = link.externalId?.toIntOrNull() ?: return null
+        val d = gql(session, "query (\$id: Int!) { books(where: { id: { _eq: \$id } }) { slug } }", JSONObject().put("id", id))
+        val slug = d.arr("books")?.objects()?.firstOrNull()?.str("slug") ?: return null
+        return "https://hardcover.app/books/$slug"
+    }
     /**
      * Readync's own Hardcover OAuth client, for signing in with a code instead of pasting a key
      * (device authorization, as ShelfSync 1.5.0 does). Hardcover gives each app its own client id;
@@ -611,6 +619,24 @@ object HardcoverTracker : Tracker {
     data class EditionCover(val url: String, val label: String)
 
     /**
+     * The print pages of a book's hardcover edition, the one the most readers have (English first);
+     * null when Hardcover lists no hardcover with a page count.
+     */
+    fun hardcoverPages(session: Session, bookId: String): Int? {
+        val id = bookId.toLongOrNull() ?: return null
+        val data = gql(
+            session,
+            """query (${"$"}id: Int!) { editions(where: { book_id: { _eq: ${"$"}id }, pages: { _gt: 0 }, edition_format: { _ilike: "%hardcover%" } },
+                order_by: { users_count: desc_nulls_last }, limit: 20) { pages edition_format language { code2 } } }""",
+            JSONObject().put("id", id),
+        )
+        val eds = data.arr("editions")?.objects().orEmpty()
+            .filter { e -> e.str("edition_format").orEmpty().let { f -> f.contains("hardcover", true) && !f.contains("audio", true) } }
+        val english = eds.filter { it.obj("language")?.str("code2").let { c -> c == null || c == "en" } }
+        return (english.ifEmpty { eds }).firstNotNullOfOrNull { e -> e.int("pages")?.takeIf { it in 20..5000 } }
+    }
+
+    /**
      * The covers of a book's editions (hardcover, paperback, other countries', special editions),
      * the most-owned first. Empty when Hardcover has none, or doesn't answer.
      */
@@ -928,12 +954,19 @@ object HardcoverTracker : Tracker {
             res?.str("error")?.let { throw ServiceException("Hardcover: $it") }
             if (res?.obj("user_book")?.long("id") == null) throw ServiceException("Hardcover didn't confirm the shelf change")
         } else {
+            // Paused → Reading: Hardcover starts a new, empty read; the paused one's start, pages and edition are
+            // carried into it below (as crosspoint-sync does, 1e23a9a).
+            val pausedRead = if (current == 4 && target == 2) c.openReads.firstOrNull() else null
             val data = gql(
                 session,
                 """mutation (${"$"}id: Int!, ${"$"}s: Int!) { update_user_book(id: ${"$"}id, object: { status_id: ${"$"}s }) { error user_book { id } } }""",
                 JSONObject().put("id", ub.long("id")).put("s", target),
             )
-            data.obj("update_user_book")?.str("error")?.let { throw ServiceException("Hardcover: $it") }
+            val res = data.obj("update_user_book")
+            res?.str("error")?.let { throw ServiceException("Hardcover: $it") }
+            // No user_book back means the change didn't happen: failed, so it's tried again.
+            if (res?.obj("user_book")?.long("id") == null) throw ServiceException("Hardcover didn't confirm the shelf change")
+            if (pausedRead != null) runCatching { carryPausedRead(session, id, pausedRead) }
         }
         // Finishing closes the open read at the last page, as the server connector does.
         if (status == ReadStatus.FINISHED) {
@@ -942,6 +975,18 @@ object HardcoverTracker : Tracker {
             val edition = after.edition ?: return
             writeRead(session, read, null, edition, edition.second, finishedAt = today())
         }
+    }
+
+    /** After a resume: Hardcover's new empty read takes the paused read's start date, pages and edition. */
+    private fun carryPausedRead(session: Session, bookId: Long, paused: JSONObject) {
+        val after = ctx(session, bookId)
+        val newest = after.openReads.firstOrNull() ?: return
+        if (newest.long("id") == paused.long("id")) return // no new read: the paused one carries on
+        if ((newest.int("progress_pages") ?: 0) > 0) return // already has pages: leave it
+        val pe = paused.obj("edition")
+        val edition = pe?.long("id")?.let { eid -> pe.int("pages")?.takeIf { it > 0 }?.let { eid to it } } ?: after.edition ?: return
+        val read = JSONObject().put("id", newest.long("id")).put("started_at", paused.str("started_at") ?: newest.str("started_at") ?: today())
+        writeRead(session, read, null, edition, paused.int("progress_pages") ?: 0, finishedAt = null)
     }
 
     private fun writeRead(

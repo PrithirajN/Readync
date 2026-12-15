@@ -449,6 +449,58 @@ object BookCopies {
         return c
     }
 
+    /** Where a copy came from when it wasn't a catalog (shown as "from …"). */
+    const val FROM_FILE = "a file on this phone"
+    const val FROM_READER = "your CrossPoint"
+
+    /**
+     * Keeps [bytes] (an EPUB you gave it, or the file on your reader) as [book]'s copy (15 Dec).
+     * Only a readable EPUB is kept; whether it matches the book is checked and said beside it,
+     * but it's kept either way (you chose it). Blocking.
+     */
+    fun keepOwn(context: Context, book: Book, bytes: ByteArray, from: String, name: String?): Copy {
+        val epub = EpubText.open(bytes) ?: throw CopyException("That file isn't a readable EPUB")
+        val (ok, wrong) = check(book, bytes, epub)
+        val file = "own-" + Integer.toHexString(book.document.hashCode()) + "-" + System.currentTimeMillis() / 1000 + ".epub"
+        File(dir(context), file).writeBytes(bytes)
+        val all = LinkedHashMap(load(context))
+        all[book.document]?.let { old -> if (!shared(all, old.file, book.document)) File(dir(context), old.file).delete() }
+        val c = Copy(book.document, file, from, name ?: book.displayTitle, bytes.size.toLong(), System.currentTimeMillis() / 1000, ok ?: "⚠ $wrong (kept because you chose it)")
+        all[book.document] = c
+        synchronized(opened) { opened.remove(book.document) }
+        save(context, all)
+        setStatus(book.document, Status(Status.KEPT, "From $from"))
+        return c
+    }
+
+    /**
+     * The book's file fetched from your CrossPoint over Wi-Fi (File transfer open on the reader) and
+     * kept as its copy: the exact file you read, so places in it match. Found where Readync last
+     * sent it, else by its document ID (a CrossPoint book's ID comes from its file name). Blocking.
+     */
+    fun fromReader(context: Context, store: io.github.prithirajn.readync.data.Store, book: Book): Copy {
+        _busy.value = _busy.value + book.document
+        try {
+            setStatus(book.document, Status(Status.LOOKING, "Looking for your CrossPoint on the Wi-Fi"))
+            val host = io.github.prithirajn.readync.sync.DeviceSends.reader(store)
+                ?: throw CopyException("Your CrossPoint isn't reachable: open File transfer on it, on the same Wi-Fi as this phone")
+            setStatus(book.document, Status(Status.LOOKING, "Finding the book on your CrossPoint"))
+            val recorded = store.snapshot.extras[io.github.prithirajn.readync.sync.DeviceSends.pathKey(book.document)]?.substringBefore('\u0001')
+            val path = recorded ?: (listOf(book.document) + book.aliases).firstNotNullOfOrNull { d ->
+                runCatching { io.github.prithirajn.readync.source.CrossPointDevice.findByDocument(host, d)?.path }.getOrNull()
+            } ?: throw CopyException("Couldn't find this book on your CrossPoint")
+            setStatus(book.document, Status(Status.DOWNLOADING, "from your CrossPoint"))
+            val bytes = io.github.prithirajn.readync.source.CrossPointDevice.download(host, path)
+                ?: throw CopyException("Your CrossPoint didn't send the file")
+            return keepOwn(context, book, bytes, FROM_READER, path.substringAfterLast('/'))
+        } catch (e: Exception) {
+            setStatus(book.document, Status(Status.FAILED, e.message))
+            throw e
+        } finally {
+            _busy.value = _busy.value - book.document
+        }
+    }
+
     /** Checks a copy kept before checks were made (or again): what it found, kept with the copy. Blocking. */
     fun recheck(context: Context, book: Book): String? {
         val c = get(context, book.document) ?: return null

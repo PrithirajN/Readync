@@ -51,8 +51,29 @@ object MangaSources {
     fun seriesTitleOf(title: String): String {
         var t = title.trim()
         repeat(3) { t = t.replace(VOL_TAIL, "").replace(EDITION_TAIL, "").trim() }
-        return t.ifEmpty { title.trim() }
+        return unshout(t.ifEmpty { title.trim() })
     }
+
+    private val SMALL = setOf("a", "an", "and", "as", "at", "but", "by", "for", "in", "of", "on", "or", "the", "to", "vs", "with")
+
+    /**
+     * A name a source writes in capitals ("MONSTERS", "THE WALKING DEAD") in ordinary title case;
+     * one with lower case in it is left as written (an acronym in a mixed title stays).
+     */
+    fun unshout(t: String): String {
+        val letters = t.filter { it.isLetter() }
+        if (letters.length < 3 || letters.any { it.isLowerCase() }) return t
+        var first = true
+        return Regex("""[\p{L}\p{N}'’]+""").replace(t.lowercase()) { m ->
+            val w = m.value
+            val out = if (!first && w in SMALL) w else w.replaceFirstChar { it.uppercase() }
+            first = false
+            out
+        }
+    }
+
+    /** A title as a source wrote it, not one you'd have typed: all capitals, or a "(2021)" year after it. */
+    fun looksRaw(t: String): Boolean = unshout(t) != t || Regex("""\(\d{4}(?:\s*[-–]\s*\d{0,4})?\)""").containsMatchIn(t)
 
     /** The series key for a title you log by hand. */
     fun loggedKey(title: String) = "logged:" + Matcher.baseTitle(title).ifBlank { title.trim().lowercase() }
@@ -235,4 +256,76 @@ object ComicIssues {
 
     /** "Saga #54". */
     fun title(series: String, issue: String) = "$series #$issue"
+}
+
+/**
+ * Whole books read in Mihon: a collected edition (a trade paperback, an omnibus, "Vol. 2"), a
+ * graphic novel or a one-shot, listed as the series' "chapters". Each is a book of its own, its
+ * place the page you're on out of the book's own page count, not issues or chapters.
+ */
+object Collected {
+    /** Pages in a typical collected edition, until the book's own page count is known. */
+    const val TYPICAL_PAGES = 160
+
+    /** How a series is read: as whole books, or by issue (comics) or chapter (manga). */
+    const val WHOLE = "collected"
+    const val PARTS = "issues"
+
+    private val WORDS = Regex("""(?i)\b(?:tpb|trade\s+paperback|omnibus|compendium|collection|collected|deluxe|absolute|ogn|graphic\s+novel|hardcover|one[\s-]?shot|oneshot|complete\s+edition|full|vol(?:ume)?\.?\s*\d+|book\s*\d+)\b""")
+    private val NUMBERED = Regex("""(?i)\b(?:vol(?:ume)?\.?|book|tpb|part|omnibus|compendium|deluxe)\s*#?\s*(\d+(?:\.\d+)?)""")
+    private val PART = Regex("""(?i)(?:\bissue\s*#?\s*\d|#\s*\d|\b(?:chapter|ch\.?|episode|ep\.)\s*\d)""")
+
+    /** A whole book's name ("TPB 2", "Vol. 1", "Omnibus", "Oneshot"), not an issue or a chapter. */
+    fun isWholeName(name: String): Boolean = WORDS.containsMatchIn(name) && !PART.containsMatchIn(name)
+
+    /** The volume number in a whole book's name ("Vol. 2", "Book 3"), or null. */
+    fun volumeIn(name: String): String? = NUMBERED.find(name)?.groupValues?.get(1)?.toDoubleOrNull()?.let { ComicIssues.label(it) }
+
+    /**
+     * True when the series' "chapters" are whole books: most are named as books (TPB, Vol. 2,
+     * Omnibus…), or there's only one and it isn't named as a chapter, or it's far longer than an
+     * issue or a chapter could be.
+     */
+    fun detect(s: MihonBackup.Series): Boolean {
+        if (s.origin != "mihon") return false
+        val cs = s.chapters.filter { it.name.isNotBlank() }
+        if (cs.isEmpty()) return false
+        val whole = cs.count { isWholeName(it.name) }
+        if (whole > 0 && whole * 2 >= cs.size) return true
+        if (cs.size == 1) return !PART.containsMatchIn(cs[0].name) || cs[0].lastPage >= 70
+        return false
+    }
+
+    /** How [s] is read: what you chose on its page, else what its chapter names say. */
+    fun formOf(extras: Map<String, String>, s: MihonBackup.Series): String =
+        extras[formKey(s.key)] ?: if (detect(s)) WHOLE else PARTS
+
+    fun formKey(seriesKey: String) = "comicForm:$seriesKey"
+    /** How it was read at the last sync (so a change of form re-places its books). */
+    fun nowKey(seriesKey: String) = "formNow:$seriesKey"
+    /** The series a book in the library came from. */
+    fun seriesKey(document: String) = "seriesOf:$document"
+
+    data class Book(val label: String, val name: String, val progress: MangaVolumes.Progress)
+
+    /** Each whole book started: its volume label, its name in Mihon, and how far you are (by its page). */
+    fun of(s: MihonBackup.Series): List<Book> {
+        val cs = s.chapters.filter { it.name.isNotBlank() }
+            .sortedWith(compareBy({ volumeIn(it.name)?.toDoubleOrNull() ?: it.number ?: Double.MAX_VALUE }, { it.name }))
+        val used = HashSet<String>()
+        return cs.mapIndexedNotNull { i, c ->
+            var label = volumeIn(c.name) ?: (i + 1).toString()
+            while (!used.add(label)) label += "b"
+            if (!c.started) return@mapIndexedNotNull null
+            val page = if (c.read) null else c.lastPage + 1
+            val pct = if (c.read) 1.0 else (page!!.toDouble() / maxOf(TYPICAL_PAGES, page + 1)).coerceIn(0.0, 0.99)
+            Book(label, c.name, MangaVolumes.Progress(label, pct, c.read, c.readAt, label.toDoubleOrNull(), page = page))
+        }
+    }
+
+    /** "Monsters" for a series that is one book; "Saga, Vol. 2" when it has several or the name numbers it. */
+    fun title(series: String, b: Book, single: Boolean): String {
+        val base = MangaSources.seriesTitleOf(series)
+        return if (single && volumeIn(b.name) == null) base else MangaVolumes.title(base, b.label)
+    }
 }

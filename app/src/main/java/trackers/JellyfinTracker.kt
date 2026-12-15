@@ -6,6 +6,7 @@ import io.github.prithirajn.readync.data.Visibility
 import io.github.prithirajn.readync.net.AuthException
 import io.github.prithirajn.readync.net.Http
 import io.github.prithirajn.readync.net.ServiceException
+import io.github.prithirajn.readync.source.EpubText
 import io.github.prithirajn.readync.util.arr
 import io.github.prithirajn.readync.util.bool
 import io.github.prithirajn.readync.util.idString
@@ -17,8 +18,9 @@ import org.json.JSONObject
 
 /**
  * Jellyfin's book library (ebooks and audiobooks it serves): your place both ways, as Jellyfin's
- * played percentage. Signed in once with your Jellyfin username and password; only the session
- * token Jellyfin gives is kept.
+ * played percentage. For an audiobook, places go through its chapters and the places found by
+ * listening, as on Audiobookshelf, all worked out on this phone. Signed in once with your Jellyfin
+ * username and password; only the session token Jellyfin gives is kept.
  */
 object JellyfinTracker : MediaBrowserServer("jellyfin", "Jellyfin", isEmby = false)
 
@@ -118,9 +120,15 @@ open class MediaBrowserServer(override val id: String, override val name: String
 
     private fun userData(session: Session, link: Link): JSONObject? = get(session, itemPath(session, link) + "/UserData")
 
-    private fun share(session: Session, link: Link, ud: JSONObject): Double? =
-        fraction(ud.num("PlayedPercentage"), hundred = true)
+    private fun share(session: Session, link: Link, ud: JSONObject): Double? {
+        val played = fraction(ud.num("PlayedPercentage"), hundred = true)
             ?: ud.num("PlaybackPositionTicks")?.let { t -> ticks(session, link)?.let { fraction(t / it) } }
+        val book = runCatching { item(session, link) }.getOrNull()?.takeIf { it.audio && it.seconds > 0 } ?: return played
+        // An audiobook: the listening time first, then where that is in the book.
+        val audio = ud.num("PlaybackPositionTicks")?.takeIf { it > 0 }?.let { fraction(it / TICKS_PER_SECOND / book.seconds) } ?: played ?: return null
+        runCatching { heardText(session, link, audio * book.seconds, book.seconds) }.getOrNull()?.let { return Anchors.charsToReader(link.document, it) }
+        return runCatching { Anchors.charsToReader(link.document, Anchors.audioToText(audio, points(session, link))) }.getOrDefault(audio)
+    }
 
     override fun state(session: Session, link: Link): RemoteState {
         val ud = userData(session, link) ?: return RemoteState(null, null)
@@ -147,8 +155,14 @@ open class MediaBrowserServer(override val id: String, override val name: String
         checkAnswer(r, name, authOn403 = false)
     }
 
-    override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) =
-        post(session, link, percent.coerceIn(0, 100) / 100.0, false)
+    override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
+        val f = percent.coerceIn(0, 100) / 100.0
+        val book = runCatching { item(session, link) }.getOrNull()?.takeIf { it.audio && it.seconds > 0 }
+        // For an audiobook, the listening place for your reading one; an ebook keeps your reading place.
+        val sent = if (book == null || percent >= 100) f
+            else runCatching { heardAudio(session, link, f) }.getOrNull() ?: runCatching { Anchors.textToAudio(Anchors.readerToChars(link.document, f), points(session, link)) }.getOrDefault(f)
+        post(session, link, sent, false)
+    }
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {
         when (status) {
@@ -156,6 +170,104 @@ open class MediaBrowserServer(override val id: String, override val name: String
             ReadStatus.READING -> post(session, link, 0.0, false)
             else -> Unit
         }
+    }
+
+    // ---- Audiobooks: chapter by chapter and by listening, as on Audiobookshelf (15 Dec) ----
+
+    private val TICKS_PER_SECOND = 10_000_000.0
+
+    /** What's needed of an item for listening: whether it's an audiobook, its length (s) and its chapters (name, start in s). */
+    private class Item(val audio: Boolean, val seconds: Double, val chapters: List<Pair<String, Double>>, val until: Long)
+
+    /** Kept an hour per server and item. */
+    private val itemCache = java.util.concurrent.ConcurrentHashMap<String, Item>()
+
+    private fun item(session: Session, link: Link): Item? {
+        val id = link.externalId ?: return null
+        val key = "${base(session)}|$id"
+        itemCache[key]?.takeIf { it.until > System.currentTimeMillis() }?.let { return it }
+        val o = get(session, itemPath(session, link) + "?Fields=RunTimeTicks,Chapters") ?: return null
+        val audio = o.str("Type") == "AudioBook" || o.str("MediaType") == "Audio"
+        val seconds = (o.num("RunTimeTicks") ?: 0.0) / TICKS_PER_SECOND
+        val chapters = o.arr("Chapters")?.objects().orEmpty().mapIndexed { i, c ->
+            (c.str("Name")?.takeIf { it.isNotBlank() } ?: "Chapter ${i + 1}") to (c.num("StartPositionTicks") ?: 0.0) / TICKS_PER_SECOND
+        }.filter { it.second >= 0 && it.second < seconds }.sortedBy { it.second }
+        return Item(audio, seconds, chapters, System.currentTimeMillis() + 3_600_000).also { itemCache[key] = it }
+    }
+
+    /** The audiobook's chapters (from its file) and where you're listening, for "Not the right spot?"; null for an ebook. */
+    fun tracks(session: Session, link: Link, withPlace: Boolean = true): Anchors.Tracks? {
+        val book = item(session, link)?.takeIf { it.audio && it.seconds > 0 } ?: return null
+        val totalMs = Math.round(book.seconds * 1000)
+        val list = if (book.chapters.isEmpty()) listOf(Anchors.Track("Whole book", 0L, totalMs))
+            else book.chapters.mapIndexed { i, (n, start) ->
+                val end = book.chapters.getOrNull(i + 1)?.second ?: book.seconds
+                Anchors.Track(n, Math.round(start * 1000), Math.round((end - start) * 1000).coerceAtLeast(0))
+            }
+        val at = if (withPlace) userData(session, link)?.num("PlaybackPositionTicks")?.let { Math.round(it / 10_000) } else null
+        return Anchors.Tracks(list, totalMs, at)
+    }
+
+    /** The book's EPUB: only the copy kept on this phone (Jellyfin's audiobook items carry none). */
+    fun epub(link: Link): ByteArray? = Anchors.phoneCopy(link.document)
+
+    private fun points(session: Session, link: Link): List<Anchors.Anchor> {
+        Anchors.ensureChapters(session, link, tracks = { tracks(session, link, withPlace = false) }, epub = { epub(link) })
+        return Anchors.points(session, link)
+    }
+
+    /**
+     * The audiobook's file, as it is on the server: the static stream answers range requests, so
+     * only the 90 seconds listened to are fetched. Jellyfin and Emby keep an audiobook item to one file.
+     */
+    private fun parts(session: Session, link: Link): List<AudioAlign.Part> {
+        val id = link.externalId ?: return emptyList()
+        val book = item(session, link)?.takeIf { it.audio && it.seconds > 0 } ?: return emptyList()
+        return listOf(AudioAlign.Part("${base(session)}/Audio/${Http.enc(id)}/stream?static=true", 0.0, book.seconds))
+    }
+
+    /** Only the sign-in for the audio itself (the JSON ones would confuse a media request). */
+    private fun audioHeaders(session: Session): Map<String, String> = headers(session).filterKeys { it != "Content-Type" && it != "Accept" }
+
+    private fun textKey(session: Session, link: Link) = "$id|${base(session)}|${link.externalId}"
+
+    /** Where you are in the book when listening at [second]: worked out by listening when you've moved on, else null. */
+    private fun heardText(session: Session, link: Link, second: Double, dur: Double): Double? {
+        val id = link.externalId ?: return null
+        if (Anchors.otherEdition(session, link)) return null
+        if (second < 30 || second > dur - 30 || !AudioAlign.due(session, id, "a", second, 20.0)) return null
+        val bytes = epub(link) ?: return null
+        val bt = AudioAlign.bookText(textKey(session, link), bytes) ?: return null
+        val pts = points(session, link)
+        val guess = (Anchors.audioToText(second / dur, pts) * bt.total).toInt()
+        val found = AudioAlign.toText(bt, parts(session, link), audioHeaders(session), pts, dur, second, guess) ?: return null
+        val share = found.char.toDouble() / bt.total
+        if (share <= 0 || share >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(share, second / dur))
+        return share
+    }
+
+    /** Where in the audiobook (0–1) your exact reading place is, worked out by listening when it has moved on, else null. */
+    private fun heardAudio(session: Session, link: Link, f: Double): Double? {
+        val id = link.externalId ?: return null
+        val xpath = ExactPositions.of(link.document)?.first ?: return null
+        val dur = item(session, link)?.takeIf { it.audio }?.seconds?.takeIf { it > 0 } ?: return null
+        val bytes = epub(link) ?: return null
+        val key = textKey(session, link)
+        val bt = AudioAlign.bookText(key, bytes) ?: return null
+        // CrossPoint's place in this copy of the book: only when it's the same book there (the place lands near the percentage).
+        val pos = runCatching { EpubCfi.position(EpubCfi.cached(key) { bytes }, xpath) }.getOrNull() ?: return null
+        if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
+        val n = EpubText.open(bytes)?.size ?: return null
+        val char = bt.charIn(pos.chapterIndex, pos.inBook * n - pos.chapterIndex) ?: return null
+        if (Anchors.otherEdition(session, link) || !AudioAlign.due(session, id, "t", char.toDouble(), 150.0)) return null
+        val pts = points(session, link)
+        val guess = Anchors.textToAudio(char.toDouble() / bt.total, pts) * dur
+        val found = AudioAlign.toAudio(bt, parts(session, link), audioHeaders(session), pts, dur, char, guess) ?: return null
+        val audio = found.second / dur
+        if (audio <= 0 || audio >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(char.toDouble() / bt.total, audio))
+        return audio
     }
 
     // ---- Books you read or listen to only on Jellyfin ----

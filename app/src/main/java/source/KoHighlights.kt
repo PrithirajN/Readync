@@ -125,11 +125,14 @@ class KoHighlightsClient(account: Account) {
 
     /** Folders holding the plugins' files: [hints] if they still have some, else found. */
     fun findFolders(hints: List<String> = emptyList(), lookAgain: Boolean = false): List<String> {
-        val ok = hints.filter { h -> runCatching { dav.list(dav.urlFor(h)) }.getOrDefault(emptyList()).any { !it.folder && (isSyncFile(it.path) || isProgressFile(it.path)) } }
+        val ok = hints.filter { h -> walk(h, 1).any { isSyncFile(it.path) || isProgressFile(it.path) } || walk(h, SUB_DEPTH, onlySidecars = true).isNotEmpty() }
         if (ok.isNotEmpty() && !lookAgain) return ok
         // Looked for again now and then (11 Dec): the plugin may have been pointed at another folder, and the
         // old one, still holding last week's files, would otherwise be read for ever.
-        val found = dav.findFolders(likely, max = 3) { isSyncFile(it.path) || isProgressFile(it.path) }
+        val found = dav.findFolders(likely, max = 3) { isSyncFile(it.path) || isProgressFile(it.path) || isSidecar(it.path) }
+            // A sidecar deep in a books folder (/books/Author/Book.sdr/metadata.epub.lua, 14 Dec): the books
+            // folder at the top is the one kept, and read with everything under it.
+            .map { f -> if (f.contains(".sdr", true)) "/" + (f.split('/').firstOrNull { it.isNotEmpty() } ?: "") else f }
         return (ok + found).distinctBy { it.trimEnd('/').lowercase() }
     }
 
@@ -142,8 +145,23 @@ class KoHighlightsClient(account: Account) {
         positions: MutableList<KoPosition>? = null,
     ): List<KoFile> {
         val out = ArrayList<KoFile>()
+        val done = HashSet<String>()
         for (folder in folders) {
-            val entries = dav.list(dav.urlFor(folder)).filter { !it.folder }
+            // The folder and the ones under it (14 Dec: books kept in author folders, each with its own
+            // .sdr folders, or a plugin saving into subfolders): a file is read once however it's reached.
+            val entries = filesUnder(folder).filter { done.add(dav.relative(it.path)) }
+            // KOReader's own sidecars (a books folder synced whole, .sdr folders and all): highlights and places.
+            for (e in entries.filter { isSidecar(it.path) }) {
+                val rel = dav.relative(e.path)
+                val stamp = e.stamp
+                if (stamp != null && known[rel] == stamp) { seen[rel] = stamp; continue }
+                val bytes = dav.fetch(rel) ?: continue
+                val text = String(bytes, Charsets.UTF_8)
+                KoSidecar.parse(rel, text)?.let { out += it }
+                val ms = modifiedAt(e.modified) * 1000
+                if (positions != null) KoSidecar.position(rel, text, ms)?.let { positions += it.copy(device = "KOReader (synced folder)") }
+                stamp?.let { seen[rel] = it }
+            }
             // AnnotationSync's position files, when asked for.
             // AnnotationSync's position files: tiny, so the newest few are read every time, changed or not
             // (11 Dec: a file KOReader had rewritten went unread when the server's date for it didn't move).
@@ -168,7 +186,64 @@ class KoHighlightsClient(account: Account) {
         return out
     }
 
+    /**
+     * The plugins' files and KOReader's sidecars under [folder]: the whole tree is walked at most
+     * every few hours (a library in author folders is hundreds of listings); in between, only the
+     * folders that had such files last time are listed.
+     */
+    private fun filesUnder(folder: String): List<MoonReaderClient.Entry> {
+        val key = dav.urlFor(folder)
+        val now = System.currentTimeMillis()
+        val known = dirsWithFiles[key]?.takeIf { now - it.first < WALK_EVERY_MS }?.second
+        fun relevant(e: MoonReaderClient.Entry) = isSyncFile(e.path) || isProgressFile(e.path) || isSidecar(e.path)
+        if (known != null) return known.flatMap { d ->
+            runCatching { dav.list(dav.urlFor(d)) }.getOrElse { if (it is io.github.prithirajn.readync.net.AuthException) throw it else emptyList() }.filter { !it.folder }
+        }
+        val all = walk(folder, SUB_DEPTH).filter { relevant(it) }
+        dirsWithFiles[key] = now to (listOf(folder) + all.map { dav.relative(it.path).substringBeforeLast('/').ifEmpty { "/" } }).distinct()
+        return all
+    }
+
+    /**
+     * The files in [folder] and up to [depth] levels below it (at most 1,500 folders looked in);
+     * with [onlySidecars], stops at the first KOReader sidecar.
+     */
+    private fun walk(folder: String, depth: Int, onlySidecars: Boolean = false): List<MoonReaderClient.Entry> {
+        val out = ArrayList<MoonReaderClient.Entry>()
+        var level = listOf(folder)
+        var seen = 0
+        repeat(depth) {
+            val next = ArrayList<String>()
+            for (dir in level) {
+                val entries = runCatching { dav.list(dav.urlFor(dir)) }.getOrElse { if (it is io.github.prithirajn.readync.net.AuthException) throw it else emptyList() }
+                for (e in entries) {
+                    if (e.folder) { if (++seen < 1500) next += dav.relative(e.path) }
+                    else if (!onlySidecars) out += e
+                    else if (isSidecar(e.path)) { out += e; return out }
+                }
+            }
+            if (next.isEmpty()) return out
+            level = next
+        }
+        return out
+    }
+
     companion object {
+        /** How far below a plugin or books folder files are looked for (Author/Book.sdr/metadata.epub.lua is 3). */
+        const val SUB_DEPTH = 4
+        /** How often the whole tree under a folder is walked again (new books, new author folders). */
+        const val WALK_EVERY_MS = 2 * 3600_000L
+        /** Per folder: when it was last walked, and the folders under it that had files then. */
+        private val dirsWithFiles = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+
+        /** KOReader's own per-book settings file, in a book's ".sdr" folder. */
+        internal fun isSidecar(path: String): Boolean {
+            val parts = path.trimEnd('/').split('/')
+            val name = parts.lastOrNull()?.lowercase() ?: return false
+            val dir = parts.getOrNull(parts.size - 2)?.lowercase() ?: return false
+            return dir.endsWith(".sdr") && name.startsWith("metadata.") && name.endsWith(".lua") && !name.endsWith(".old.lua")
+        }
+
         private val hex32 = Regex("(?i)^[0-9a-f]{32}$")
         /** Position files read on every sync whatever their stamp: the most recently changed ones. */
         const val ALWAYS_READ_PLACES = 20

@@ -853,7 +853,12 @@ internal fun SyncEngine.pullLibby() {
         if (logParts.isNotEmpty()) {
             store.log("libby", logParts.joinToString(" · "))
         } else if (items.isEmpty()) {
-            store.log("libby", "Connected to $label (0 active loans found)")
+            // Said once a day, not every sync (it filled the log).
+            val day = java.time.LocalDate.now().toString()
+            if (store.snapshot.extras["libby.noLoansSaid"] != day) {
+                store.update { it.copy(extras = it.extras + ("libby.noLoansSaid" to day)) }
+                store.log("libby", "Connected to $label (0 active loans found)")
+            }
         } else if (wasNeverChecked) {
             store.log("libby", "Connected to $label: ${items.size} loan${if (items.size == 1) "" else "s"} checked")
         }

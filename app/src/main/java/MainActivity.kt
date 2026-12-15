@@ -97,6 +97,13 @@ class MainActivity : ComponentActivity() {
 
     /** Shortcuts, notifications and shared links all arrive here. */
     private fun handle(intent: Intent?) {
+        // A Google sign-in coming back from the browser (Fable, Pagebound).
+        if (intent?.action == Intent.ACTION_VIEW && io.github.prithirajn.readync.trackers.GoogleWebSignIn.isLink(intent.data)) {
+            io.github.prithirajn.readync.trackers.GoogleWebSignIn.arrived(this, intent.data)?.let {
+                AppActions.pending.value = AppAction.GoogleSignedIn(it.trackerId, it.result.refreshToken, it.result.email)
+            }
+            return
+        }
         val action = when (intent?.action) {
             ACTION_RATE -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.Rate(it) }
             ACTION_OPEN_BOOK -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.OpenBook(it) }
@@ -125,7 +132,11 @@ class MainActivity : ComponentActivity() {
                 // A bookshop's page (Amazon.in, Flipkart, Bookswagon…): its price tracked, in the background.
                 val shop = io.github.prithirajn.readync.source.PostBooks.linkIn(text)
                     ?.takeIf { io.github.prithirajn.readync.source.BookPrices.trackable(it) != null }
+                // A story's page on AO3, Royal Road, Scribble Hub, Wattpad…: added as a book.
+                val story = io.github.prithirajn.readync.source.PostBooks.linkIn(text)
+                    ?.takeIf { io.github.prithirajn.readync.source.WebNovels.canonical(it) != null }
                 when {
+                    story != null -> { said("Adding that story…"); AppAction.AddStory(story) }
                     post != null -> {
                         io.github.prithirajn.readync.sync.ShareJobs.findPost(this, post)
                         said("Looking for books in that ${io.github.prithirajn.readync.source.PostBooks.platformOf(post) ?: ""} post… you'll get a notification")

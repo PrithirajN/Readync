@@ -318,9 +318,29 @@ fun TrackerSyncTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable
     } else {
         lightColorScheme(primary = c.accent, background = c.page, surface = c.surface, onSurface = c.text, onBackground = c.text, error = c.error)
     }
-    CompositionLocalProvider(LocalCp provides c) {
+    CompositionLocalProvider(LocalCp provides c, androidx.compose.ui.platform.LocalDensity provides fittedDensity()) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
+}
+
+/** The narrowest the app is laid out for (dp); the largest text scale it follows. */
+private const val MIN_WIDTH_DP = 360f
+private const val MAX_FONT_SCALE = 1.3f
+
+/**
+ * The phone's density, kept usable at the largest Display size and Font size settings (14 Dec, a
+ * Reddit user's screenshots: tab names cut to "Tr… So…", service names to "…", headings filling the
+ * screen). The layout never gets narrower than [MIN_WIDTH_DP] (a bigger Display size zooms in only
+ * until then), and text grows with Font size up to [MAX_FONT_SCALE] times. Anything at or under
+ * those is as the phone sets it.
+ */
+@Composable
+fun fittedDensity(): androidx.compose.ui.unit.Density {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val widthPx = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * d.density
+    val density = if (widthPx / d.density < MIN_WIDTH_DP && widthPx > 0) widthPx / MIN_WIDTH_DP else d.density
+    val font = d.fontScale.coerceAtMost(MAX_FONT_SCALE)
+    return androidx.compose.runtime.remember(density, font) { androidx.compose.ui.unit.Density(density, font) }
 }
 
 /** Always the dark paper, whatever the phone is set to: for the photo studio, where a dark room shows the picture best. */

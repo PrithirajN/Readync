@@ -108,7 +108,66 @@ internal fun KosyncCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, on
                 Health.kosync(state)?.let { h -> HealthLight(h) { vm.checkKosync() } }
                 PillButton("Remove", onRemove, danger = true)
             }
+            var finding by remember { mutableStateOf(false) }
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                PillButton("Find my books", { finding = true })
+            }
+            if (finding) KosyncFindSheet(vm) { finding = false }
         }
+    }
+}
+
+/**
+ * Finding your books on KOSync (it keeps no titles and can't list them): the server's list where it
+ * has one, your books here under their file names, and file names you type.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun KosyncFindSheet(vm: AppViewModel, onClose: () -> Unit) {
+    val c = Cp.colors
+    var names by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+      Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+        Text("Find my books on KOSync", style = CpType.section, color = c.text)
+        VSpace(8)
+        Quiet("KOSync keeps only \"this book's ID is at 37%\": no titles, and no list of books. So Readync looks for them three ways:")
+        VSpace(8)
+        Quiet("1. The server's own list, where it has one. Those books come in untitled: name each once (Edit title & author) and it goes on to your trackers.")
+        Quiet("2. With KOReader matching books by file name (Progress sync › Document matching › Filename, on every device), a book's ID comes from its file name, so the books already here (from your trackers too) are looked for under their usual names: \"Title - Author.epub\", Calibre's and Kobo's.")
+        Quiet("3. File names you type below, one a line, exactly as on your e-reader, extension included. Each one found is checked against Google Books and Open Library for its proper title, author, cover, ISBN and pages.")
+        VSpace(12)
+        CpTextField(names, { names = it; result = null }, "File names (optional)", placeholder = "The Way of Kings - Brandon Sanderson.epub")
+        VSpace(12)
+        BigButton(if (busy) "Looking…" else "Look now", {
+            if (!busy) {
+                busy = true; result = null
+                vm.findOnKosync(names.lines()) { r, e ->
+                    busy = false
+                    result = e ?: r?.let {
+                        val found = listOfNotNull(
+                            it.named.takeIf { n -> n > 0 }?.let { n -> "$n by file name" },
+                            it.guessed.takeIf { n -> n > 0 }?.let { n -> "$n of your books here" },
+                            it.listed.takeIf { n -> n > 0 }?.let { n -> "$n from the server's list (name them in your Library)" },
+                        )
+                        (if (found.isEmpty()) "Nothing found yet." else "Found " + found.joinToString(", ") + ". Their places come in now.") +
+                            (if (it.confirmed > 0) " ${it.confirmed} confirmed on Google Books or Open Library (title, author, cover, ISBN, pages)." else "") +
+                            (if (it.unconfirmed.isNotEmpty()) " Not confirmed, kept as the file names them: ${it.unconfirmed.take(3).joinToString(", ")} (fix with Edit title & author)." else "") +
+                            (if (it.notFound.isNotEmpty()) " Not on the server: ${it.notFound.take(3).joinToString(", ")}." else "") +
+                            (if (!it.serverLists) " This server can't list its books, so file names are how they're found: is KOReader set to match by file name?" else "")
+                    }
+                }
+            }
+        }, busy = busy)
+        result?.let { VSpace(10); Text(it, style = CpType.small, color = c.textMid) }
+      }
     }
 }
 

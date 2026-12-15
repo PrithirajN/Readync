@@ -191,7 +191,8 @@ object EpubCfi {
     /** Where a KOReader XPath is in this copy: its chapter, its share of the whole book, and its CFI. */
     data class Position(val chapterIndex: Int, val inBook: Double, val cfi: String)
 
-    fun position(book: Book, xpath: String): Position {
+    fun position(book: Book, rawXpath: String): Position {
+        val xpath = io.github.prithirajn.readync.source.KoXPath.normalize(rawXpath)
         val m = Regex("^/body/DocFragment(?:\\[(\\d+)])?/body(?:/(.*))?$").find(xpath)
         if (m == null || xpath.length > 4096) invalid("expected a KOReader XPath")
         val rest = m.groupValues[2].takeIf { it.isNotEmpty() }

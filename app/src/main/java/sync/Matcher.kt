@@ -135,6 +135,52 @@ object Matcher {
      */
     fun volume(title: String): String? =
         volumeWords.findAll(title).lastOrNull()?.groupValues?.get(1)?.trimStart('0')?.ifEmpty { "0" }
+            ?: spelledVolume.findAll(title).lastOrNull()?.let { m -> (m.groupValues[1].ifEmpty { m.groupValues[2] }).lowercase() }?.let { ROMAN[it] ?: NUMBER_WORDS[it] }?.toString()
+            ?: trailingNumber.find(title)?.groupValues?.get(1)?.trimStart('0')?.ifEmpty { "0" }
+
+    // "Volume II", "Book One", "Part Three": the same volume as "Vol. 2".
+    private val ROMAN = mapOf("i" to 1, "ii" to 2, "iii" to 3, "iv" to 4, "v" to 5, "vi" to 6, "vii" to 7, "viii" to 8, "ix" to 9, "x" to 10,
+        "xi" to 11, "xii" to 12, "xiii" to 13, "xiv" to 14, "xv" to 15)
+    private val NUMBER_WORDS = mapOf("one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12)
+    private val spelledVolume = Regex(
+        // Roman numerals only in capitals and ending the title or a part of it ("Book II: …", not "The Book I Wish…").
+        "(?i:\\bvol(?:ume)?\\.?|\\bbook|\\btome|\\bpart)\\s+(?:(I{1,3}|IV|V|VI{0,3}|IX|X|XI{1,3}|XIV|XV)(?=\\s*(?:$|[:,.;)\\]\u2014\u2013-]))|(?i:(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))\\b)",
+    )
+    // "Fullmetal Alchemist, 2": a number after the last comma is the volume.
+    private val trailingNumber = Regex(",\\s*(\\d{1,3})\\s*$")
+
+    /**
+     * What a listing is beyond the book itself: a box set or omnibus,
+     * a study guide or summary, a dramatised or full-cast adaptation. Such a listing is never matched
+     * on its own to a book that isn't one too.
+     */
+    /** Words, matched whole and in any case, that make a title one of these things; "#" stands for a number. */
+    private fun anyOf(vararg phrases: String): Regex = Regex(
+        "(?i)(?<![\\p{L}\\d])(?:" + phrases.joinToString("|") { p ->
+            p.split(' ').joinToString("[\\s-]+") { w -> if (w == "#") "\\d+" else w.split('\'').joinToString("'?") { Regex.escape(it) } }
+        } + ")(?![\\p{L}\\d])",
+    )
+
+    private val otherThings = listOf(
+        "collection" to anyOf(
+            "box set", "boxed set", "boxset", "omnibus", "slipcase", "gift set", "collected works",
+            "# book set", "# book bundle", "# book collection", "# in 1", "# in one",
+            "complete series", "complete saga", "complete trilogy", "complete collection", "series collection", "trilogy set",
+        ),
+        "study" to anyOf(
+            "study guide", "summary of", "summary and analysis", "summary & analysis", "analysis of", "sparknotes", "cliffsnotes",
+            "cliffs notes", "bookrags", "book rags", "workbook", "discussion guide", "reading guide", "reader's guide",
+            "teacher's guide", "lesson plan", "lesson plans", "study companion",
+        ),
+        "adaptation" to anyOf("dramatized", "dramatised", "full cast", "radio drama", "radio play", "audio drama", "screenplay"),
+    )
+
+    /** The kinds of thing [title] is beyond the book itself ("collection", "study", "adaptation"); empty for a plain book. */
+    fun otherKinds(title: String): Set<String> = otherThings.filter { it.second.containsMatchIn(title) }.map { it.first }.toSet()
+
+    /** [cand] is a box set, study guide or adaptation and [want] isn't the same kind of thing. */
+    fun notTheBookItself(want: String, cand: String): Boolean = (otherKinds(cand) - otherKinds(want)).isNotEmpty()
 
     /** The share of a title's letters in the Latin alphabet (1 for "The Way of Kings", 0 for "王たちの道"). */
     fun latinShare(title: String): Double {
@@ -189,6 +235,7 @@ object Matcher {
         if (a.isEmpty() || b.isEmpty() || a != b) return false
         // Volume 3 of a manga isn't volume 1, though their titles match once trimmed.
         if (differentVolumes(titleA, titleB)) return false
+        if (notTheBookItself(titleA, titleB) || notTheBookItself(titleB, titleA)) return false
         val wa = authorA?.let { normalizeAuthor(it) }.orEmpty()
         val wb = authorB?.let { normalizeAuthor(it) }.orEmpty()
         return wa.isEmpty() || wb.isEmpty() || overlap(wa, wb) >= 0.5
@@ -208,6 +255,63 @@ object Matcher {
         if (last.isEmpty() || first.isEmpty() || words(last) > 3 || words(first) > 3) return t
         if (first.trimEnd('.').lowercase() in setOf("jr", "sr", "ii", "iii", "iv", "phd", "md")) return t
         return "$first $last"
+    }
+
+    private val roleTail = Regex("""(?i)\s*[\(\[](?:[^\)\]]*?(?:illustrat|translat|editor|artist|narrat|cover|introduc|foreword|contribut|adapt|colou?r|letter|pencil|ink)[^\)\]]*)[\)\]]""")
+    private val nameSplit = Regex("""\s*(?:;|&|/|\+|\band\b|\bwith\b|\bund\b|\bet\b|\by\b|、|，)\s*""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Each author in a credit, as normalized words: "Barry Windsor-Smith", "Brian K. Vaughan &
+     * Fiona Staples", "Pratchett, Terry", "Neil Gaiman, Terry Pratchett", "Rowling, J.K.; Galbraith, R.".
+     * Roles in brackets ("(Illustrator)") are dropped.
+     */
+    fun authorNames(credit: String?): List<List<String>> {
+        val t = credit?.replace(roleTail, " ")?.trim()?.trim(',', ';')?.trim()
+        if (t.isNullOrEmpty()) return emptyList()
+        val out = ArrayList<List<String>>()
+        for (part in t.split(nameSplit).map { it.trim().trim(',') }.filter { it.isNotEmpty() }) {
+            val commas = part.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val names = when {
+                commas.size == 1 -> commas
+                // "Pratchett, Terry": one person, surname first.
+                commas.size == 2 && naturalAuthor(part) != part -> listOf(naturalAuthor(part)!!)
+                // "Neil Gaiman, Terry Pratchett": a list. "Pratchett, Terry, Gaiman, Neil": pairs, surname first.
+                commas.all { it.split(' ').size >= 2 } -> commas
+                commas.size % 2 == 0 -> commas.chunked(2).map { "${it[1]} ${it[0]}" }
+                else -> commas
+            }
+            for (n in names) {
+                val w = normalizeText(n).replace("-", " ").split(' ').filter { it.isNotEmpty() }
+                if (w.isNotEmpty()) out += w
+            }
+        }
+        return out
+    }
+
+    /** One person under two spellings: the same surname, and first names that agree (or initials). */
+    private fun samePerson(a: List<String>, b: List<String>): Boolean {
+        if (a == b) return true
+        val sa = a.toSet(); val sb = b.toSet()
+        // Names written the other way round ("Windsor Smith Barry"), or with a middle name: most words shared.
+        val shared = sa.count { it in sb }
+        if (shared >= 2 || (shared >= 1 && minOf(sa.size, sb.size) == 1 && (a.last() == b.last() || a.first() == b.first()))) return true
+        if (a.last() != b.last()) return false
+        val fa = a.dropLast(1); val fb = b.dropLast(1)
+        if (fa.isEmpty() || fb.isEmpty()) return true
+        // "J K Rowling" / "Joanne Rowling", "jk rowling": first letters agree.
+        val ia = fa.joinToString("") { it.take(if (it.length <= 3 && fa.size == 1) it.length else 1) }
+        val ib = fb.joinToString("") { it.take(if (it.length <= 3 && fb.size == 1) it.length else 1) }
+        return ia.first() == ib.first()
+    }
+
+    /**
+     * Whether two credits share an author (any one of several will do). Null when either has none,
+     * so there's nothing to check against.
+     */
+    fun authorsAgree(a: String?, b: String?): Boolean? {
+        val na = authorNames(a); val nb = authorNames(b)
+        if (na.isEmpty() || nb.isEmpty()) return null
+        return na.any { x -> nb.any { y -> samePerson(x, y) } }
     }
 
     /** "Last, First" -> "first last"; otherwise just normalized. */
@@ -250,6 +354,8 @@ object Matcher {
     fun score(wantTitle: String, wantAuthor: String?, cand: RemoteBook): Double {
         // A manga or comic volume ("Saga, Vol. 9") is never matched to a single issue, however alike the titles.
         if (mangaVolume.containsMatchIn(wantTitle) && isSingleIssue(cand.title, cand.pages)) return 0.0
+        // A box set, study guide or dramatised adaptation is never the book itself.
+        if (notTheBookItself(wantTitle, cand.title)) return 0.0
         var titleScore = titleSimilarity(wantTitle, cand.title)
         // Volumes: a different number is a different book (scored low); the same number, where
         // the rest of the title is close, is the one.
@@ -263,6 +369,19 @@ object Matcher {
 
     data class Decision(val best: RemoteBook?, val score: Double, val accepted: Boolean)
 
+    /** The titles name the same book: close as a whole, or the same main title (subtitles and series tags aside). */
+    fun titleAgrees(want: String, cand: String): Boolean {
+        if (differentVolumes(want, cand)) return false
+        if (notTheBookItself(want, cand)) return false
+        if (titleSimilarity(want, cand) >= 0.75) return true
+        val a = bookKey(want); val b = bookKey(cand)
+        return a.isNotEmpty() && a == b
+    }
+
+    /** [sameBook], but an author on both sides is required, and has to agree. */
+    fun sameBookStrict(titleA: String, authorA: String?, titleB: String, authorB: String?): Boolean =
+        sameBook(titleA, authorA, titleB, authorB) && authorsAgree(authorA, authorB) == true
+
     /**
      * Auto-accept only a clear winner: score >= [threshold] and ahead of the runner-up by
      * [margin], unless the runner-up is the same book (another edition).
@@ -273,8 +392,20 @@ object Matcher {
         candidates: List<RemoteBook>,
         threshold: Double = 0.6,
         margin: Double = 0.15,
+        /**
+         * The title and at least one author must both agree before a match is taken on its own (a
+         * book with no author, or a listing without one, is left for you to pick). Off only where
+         * something exact already says it's the book (an ISBN).
+         */
+        needAuthor: Boolean = true,
     ): Decision {
         if (candidates.isEmpty()) return Decision(null, 0.0, false)
+        if (needAuthor) {
+            val d = decide(wantTitle, wantAuthor, candidates, threshold, margin, needAuthor = false)
+            val b = d.best ?: return d
+            val ok = d.accepted && authorsAgree(wantAuthor, b.author) == true && titleAgrees(wantTitle, b.title)
+            return d.copy(accepted = ok)
+        }
         // Ties (editions with the same title and author) go to the more-rated one, as on the
         // server; after that the tracker's own ranking, since the sort is stable.
         val scored = candidates.map { it to score(wantTitle, wantAuthor, it) }

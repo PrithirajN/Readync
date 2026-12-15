@@ -60,6 +60,9 @@ class SyncEngine(internal val store: Store) {
             if (kotlin.math.abs(p.percentage - b.percentage) > 0.02) return@lookup null
             place to p.percentage
         }
+        // Embertale wants each book's title, authors and page count with its progress.
+        io.github.prithirajn.readync.trackers.EmbertaleTracker.bookOf = { doc -> store.snapshot.books[doc] }
+        io.github.prithirajn.readync.trackers.Anchors.onCrossPoint = { doc -> store.snapshot.books[doc]?.origin == null }
         // A highlight's words as KOReader places, from the very file the device has (for Kavita's
         // annotations): only from the same file, since another edition's places would point elsewhere.
         io.github.prithirajn.readync.trackers.HighlightPlaces.lookup = lookup@{ document, clip ->
@@ -202,31 +205,54 @@ class SyncEngine(internal val store: Store) {
             val skipped = ArrayList<String>()
             // Run on its own (not straight after a sync, which keeps what it found about the connection).
             if (timings.isEmpty()) Http.timeoutsInARow.set(0)
-            fun extra(name: String, block: () -> Unit) {
+            fun extra(name: String, everyS: Long = 0, block: () -> Unit) {
+                // Heavy ones on their own schedule, not every sync (15 Dec: prices, serials, past books and
+                // ratings took 2–7 minutes of every 15-minute sync, and Android closed Readync for its CPU).
+                val key = "extra.at.$name"
+                val nowS = System.currentTimeMillis() / 1000
+                if (everyS > 0 && nowS - (store.snapshot.extras[key]?.toLongOrNull() ?: 0L) < everyS) return
                 // A sync asked for meanwhile (pulled, or the button): the rest wait, so it can start.
                 if (System.currentTimeMillis() - start > EXTRAS_BUDGET_MS || timeUp() || syncWanted) { skipped += name; return }
                 val t0 = System.currentTimeMillis()
                 runCatching { block() }
                 took[name] = System.currentTimeMillis() - t0
+                // Marked only when it ran to its end inside the time it had (else it goes again next sync).
+                if (everyS > 0 && !timeUp()) store.update { it.copy(extras = it.extras + (key to nowS.toString())) }
             }
-            extra("Ratings") { pullRatings() }
+            extra("Ratings", everyS = 6 * 3600L) { pullRatings() }
+            // Your books on a KOSync server that can't list them: looked for once a day (KosyncFind).
+            extra("KOSync books") {
+                val at = store.snapshot.extras["kosync.findAt"]?.toLongOrNull() ?: 0L
+                if (store.snapshot.kosync != null && System.currentTimeMillis() / 1000 - at > 86_400) {
+                    store.update { it.copy(extras = it.extras + ("kosync.findAt" to (System.currentTimeMillis() / 1000).toString())) }
+                    findOnKosync(emptyList())
+                }
+            }
+            // Time for every day a book moved, where nothing measured it (and again as your pace is learnt).
+            // Print page counts for books you're reading that have none (crosspoint-sync's own lookup missed them).
+            extra("Print pages") { fillPrintPages() }
+            extra("Reading time worked out") { store.update { s -> ReadPace.fill(s).let { d -> if (d === s.readingDays) s else s.copy(readingDays = d) } } }
             // Your CrossPoint books' reading days, as far back as the server has them.
             extra("CrossPoint days") { crossPointDays() }
             // When you read, from the sessions your device measures (every six hours).
             extra("Reading sessions") { pullReadingSessions() }
             // The time you read on your CrossPoint, day by day, to Seekquel (hourly, changed days only).
             extra("Reading time") { sendReadingTime() }
+            extra("Embertale reading time") { sendEmbertaleTime() }
+            // Your shelves, favourites and owned books: BookOrbit's in (daily), then out to the trackers that take them.
+            extra("Shelves and favourites") { pullBookOrbitShelves(); sendMarks() }
             // Highlights out to Readwise, Notion and Obsidian, where set up.
             extra("Exports") { Exports.run(store) }
-            extra("Stories from books") { storiesFromEpubs() }
-            extra("Serials") { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
+            extra("Stories from books", everyS = 6 * 3600L) { storiesFromEpubs() }
+            extra("Serials", everyS = 3 * 3600L) { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
-            extra("Past books") { fillPastBooks() }
-            // Prices of the books you're watching, a few each sync (each at most twice a day).
-            extra("Prices") { io.github.prithirajn.readync.source.BookPrices.refresh(store) }
+            extra("Past books", everyS = 2 * 3600L) { fillPastBooks() }
+            // Prices of the books you're watching, a few each time (every two hours; each book at most twice a day).
+            extra("Prices", everyS = 2 * 3600L) { io.github.prithirajn.readync.source.BookPrices.refresh(store) }
             // A copy of a book you're reading, from your OPDS catalogs (one a sync), for the words around quotes.
             extra("Book copies") { io.github.prithirajn.readync.source.BookCopies.refresh(store.snapshot.books.values) }
+            extra("Copies from your reader") { copyFromReaderForAudiobooks() }
             // News and releases have their own schedule now (FeedsWorker, every three hours): here only
             // when that hasn't run for a long while (a phone that holds back periodic jobs).
             val now = System.currentTimeMillis() / 1000
@@ -270,6 +296,7 @@ class SyncEngine(internal val store: Store) {
             val startedAt = System.nanoTime()
             store.update { it.copy(running = true) }
             val finishedBefore = store.snapshot.books.values.filter { it.status == ReadStatus.FINISHED }.map { it.document }.toSet()
+            runCatching { recheckMatches(store) }
             val result = try {
                 var sourceErrorMsg: String? = null
                 var sourceNeedsAuth = false
@@ -1127,6 +1154,13 @@ class SyncEngine(internal val store: Store) {
         // The tracker's own book (from its library or history) is never matched there.
         if (io.github.prithirajn.readync.data.ownedByTracker(book, tracker.id)) return null
         if (tracker.matchesByDocument) {
+            // Seekquel finds the book itself from the title and author sent with it: with no author it
+            // picks any book of that name (14 Dec: "Monsters" went to another Monsters). Waits for one.
+            if (tracker.id == "seekquel" && book.author.isNullOrBlank() && book.isbn.isNullOrBlank()) {
+                store.putLink(Link(tracker.id, book.document, null, title = book.title, note = "Needs an author to find the right book (Edit title & author)",
+                    updatedAt = System.currentTimeMillis()))
+                return null
+            }
             // Seekquel knows the book by CrossPoint's own id; no search, nothing to pick.
             val link = Link(tracker.id, book.document, book.document, title = book.title, author = book.author,
                 source = LinkSource.AUTO, updatedAt = System.currentTimeMillis())
@@ -1146,7 +1180,7 @@ class SyncEngine(internal val store: Store) {
         val onShelf = Matcher.decide(title, book.author, shelf)
         // The same book however it's titled there ("Title [LitRPG, …]" vs "Title: tagline").
         val shelved = onShelf.best?.takeIf { onShelf.accepted }
-            ?: shelf.filter { Matcher.sameBook(title, book.author, it.title, it.author) }.singleOrNull()
+            ?: shelf.filter { Matcher.sameBookStrict(title, book.author, it.title, it.author) }.singleOrNull()
         if (shelved != null) {
             val link = linkFor(tracker.id, book.document, shelved, LinkSource.AUTO)
             store.putLink(link)
@@ -1310,7 +1344,7 @@ class SyncEngine(internal val store: Store) {
         /** The ISBN search result that is this book by title (and author when both have one), or null. */
         internal fun isbnHit(title: String, author: String?, hits: List<RemoteBook>): RemoteBook? {
             if (hits.isEmpty()) return null
-            val decision = Matcher.decide(title, author, hits, threshold = 0.5)
+            val decision = Matcher.decide(title, author, hits, threshold = 0.5, needAuthor = false)
             decision.best?.takeIf { decision.accepted }?.let { return it }
             return hits.firstOrNull { Matcher.sameBook(title, author, it.title, it.author) || Matcher.score(title, author, it) >= 0.6 }
         }
@@ -1341,7 +1375,7 @@ class SyncEngine(internal val store: Store) {
                 val shelf = runCatching { t.shelfCandidates(session) }.getOrDefault(emptyList())
                 val onShelf = Matcher.decide(title, author, shelf)
                 val shelved = onShelf.best?.takeIf { onShelf.accepted }
-                    ?: shelf.filter { Matcher.sameBook(title, author, it.title, it.author) }.singleOrNull()
+                    ?: shelf.filter { Matcher.sameBookStrict(title, author, it.title, it.author) }.singleOrNull()
                 if (shelved != null) {
                     store.putLink(linkFor(t.id, document, shelved, LinkSource.AUTO))
                     store.log(t.id, "${book.displayTitle}: matched to \"${shelved.title}\" on your shelf")
@@ -1567,8 +1601,26 @@ class SyncEngine(internal val store: Store) {
             // What the linked sites didn't give (or everything, with none linked): from Open Library and Google Books.
             val f = runCatching { io.github.prithirajn.readync.source.PublicFacts.fill(Facts.merge(parts, now), title, book.author, book.isbn) }
                 .getOrElse { Facts.merge(parts, now) }.copy(at = now)
-            store.update { s -> s.copy(facts = s.facts + (document to f)) }
+            // What ISFDB said is asked on its own (loadIsfdb), so it's kept as it was.
+            store.update { s -> s.copy(facts = s.facts + (document to f.copy(isfdb = s.facts[document]?.isfdb))) }
             runCatching { adoptTrackerNames(store) }
+        }
+
+        /**
+         * ISFDB's series and awards for a book with an ISBN (15 Dec). Asked only when the book's page
+         * opens, never for the whole library in the background, since ISFDB asks to be read slowly.
+         */
+        fun loadIsfdb(store: Store, document: String) {
+            val book = store.snapshot.books[document] ?: return
+            if (book.isMangaOrComic) return
+            val isbn = book.isbn?.takeIf { it.isNotBlank() } ?: return
+            val now = System.currentTimeMillis() / 1000
+            if (!io.github.prithirajn.readync.source.Isfdb.needs(store.snapshot.facts[document]?.isfdb, now)) return
+            val found = io.github.prithirajn.readync.source.Isfdb.lookup(isbn, now) ?: return
+            store.update { s ->
+                val f = s.facts[document] ?: io.github.prithirajn.readync.data.BookFacts()
+                s.copy(facts = s.facts + (document to f.copy(isfdb = found)))
+            }
         }
 
         /**
@@ -1578,15 +1630,63 @@ class SyncEngine(internal val store: Store) {
          * renamed the same way, so its later volumes come in under that name. A title you edited
          * yourself (anything not in the app's own "Series, Vol. N" or "Series #N" form) is left alone.
          */
-        fun adoptTrackerNames(store: Store) = store.update { s ->
+        /**
+         * Matches the app made on its own whose author plainly isn't the book's are let go and looked
+         * for again under the title-and-author rule (an earlier rule let a matching title through
+         * alone). One you picked yourself is never touched.
+         */
+        fun recheckMatches(store: Store) {
+            val wrong = store.snapshot.let { s ->
+                s.links.values.filter { l ->
+                    l.source == LinkSource.AUTO && l.externalId != null &&
+                        Trackers.byId(l.service)?.matchesByDocument != true &&
+                        Matcher.authorsAgree(s.books[l.document]?.author, l.author) == false
+                }
+            }
+            if (wrong.isEmpty()) return
+            store.update { s -> s.copy(links = s.links - wrong.map { Link.key(it.service, it.document) }.toSet()) }
+            for (l in wrong) {
+                val b = store.snapshot.books[l.document]
+                store.log(l.service, "${b?.displayTitle ?: l.document}: \u201C${l.title}\u201D by ${l.author} isn't by ${b?.author}; looking for it again")
+                queue(store, l.service, listOf(l.document))
+            }
+        }
+
+        fun adoptTrackerNames(store: Store) {
+            val renamed = HashSet<String>()
+            adoptNames(store, renamed)
+            // Trackers that couldn't find the book under its old name or with no author try again.
+            if (renamed.isNotEmpty()) {
+                store.update { s -> s.copy(links = s.links.filterValues { !(it.document in renamed && it.externalId == null && it.source == LinkSource.AUTO) }) }
+                val snap = store.snapshot
+                for (tr in Trackers.all) if (snap.service(tr.id).let { it.linked && it.enabled }) queue(store, tr.id, renamed.filter { d -> snap.link(tr.id, d)?.externalId == null })
+            }
+        }
+
+        private fun adoptNames(store: Store, renamed: MutableSet<String>) = store.update { s ->
             val books = s.books.toMutableMap()
             val logged = s.logged.toMutableMap()
             val comicMaps = s.comicMaps.toMutableMap()
             val mangaMaps = s.mangaMaps.toMutableMap()
             var changed = false
-            for (b in s.books.values) {
-                if (!b.isMangaOrComic) continue
+            for (b0 in s.books.values) {
+                if (!b0.isMangaOrComic) continue
+                var b = b0
+                val trackerNames = Trackers.all.asSequence().mapNotNull { t -> s.link(t.id, b.document) }.filter { it.externalId != null }.toList()
+                // No author from the source (Mihon often has none): the one the trackers matched it to give.
+                if (b.author.isNullOrBlank()) trackerNames.firstNotNullOfOrNull { it.author?.trim()?.takeIf { a -> a.isNotEmpty() } }?.let { a ->
+                    b = b.copy(author = a); books[b.document] = b; changed = true; renamed += b.document
+                }
                 val title = b.title ?: continue
+                // A whole book still under the source's own name ("MONSTERS (2021)"): the plain name,
+                // or the trackers' when it's the same book.
+                if (b.origin in MANGA_ORIGINS && !title.contains(", Vol. ") && !Regex("""\s#\d""").containsMatchIn(title) && MangaSources.looksRaw(title)) {
+                    val base0 = Matcher.baseTitle(MangaSources.seriesTitleOf(title))
+                    val theirs = trackerNames.mapNotNull { it.title?.trim() }.firstOrNull { t -> Matcher.baseTitle(MangaSources.seriesTitleOf(t)) == base0 && !MangaSources.looksRaw(t) }
+                    val clean = theirs?.let { MangaSources.seriesTitleOf(it) } ?: MangaSources.seriesTitleOf(title)
+                    if (clean.isNotBlank() && clean != title) { b = b.copy(title = clean); books[b.document] = b; changed = true; renamed += b.document }
+                    continue
+                }
                 val ours = Regex("""(?i)^(.*?)(?:, Vol\. |\s#)(\d+(?:\.\d+)?)$""").find(title) ?: continue
                 val series = ours.groupValues[1]
                 val number = ours.groupValues[2]

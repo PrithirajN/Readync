@@ -572,9 +572,14 @@ private fun EditManualSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
 fun UpdateProgressSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
     val c = Cp.colors
     val pages = book.pageCount
+    // The page now: the one kept, unless the place has moved on from it since (a source reported further).
+    val pageNow = pages?.let { p ->
+        val fromPct = Math.round(book.percentage * p).toInt()
+        book.currentPage?.takeIf { cp -> kotlin.math.abs(cp - fromPct) <= maxOf(1, p / 100) } ?: fromPct
+    }
     var byPage by remember { mutableStateOf(pages != null) }
     var value by remember {
-        mutableStateOf((if (pages != null) book.currentPage ?: Math.round(book.percentage * pages).toInt() else book.percent).toString())
+        mutableStateOf((if (pages != null) pageNow else book.percent).toString())
     }
     var status by remember { mutableStateOf<ReadStatus?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -608,7 +613,7 @@ fun UpdateProgressSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
         else -> n.takeIf { it in 0..100 }
     }
     Sheet("Update progress", onClose) {
-        Quiet("Now ${book.percent}%" + (book.currentPage?.let { " · page $it" } ?: "") + " · ${book.status?.label ?: "Reading"}")
+        Quiet("Now ${book.percent}%" + ((pageNow ?: book.currentPage)?.let { " · page $it" } ?: "") + " · ${book.status?.label ?: "Reading"}")
         VSpace(14)
         if (pages != null) {
             BigButton(if (reading) "Reading the page…" else "Snap the page", {

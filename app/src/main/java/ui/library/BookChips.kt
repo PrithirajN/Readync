@@ -59,9 +59,9 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     val copyLabel = when {
         book.isMangaOrComic -> null
         book.document in busy || live?.state == BookCopies.Status.LOOKING || live?.state == BookCopies.Status.DOWNLOADING -> "Getting a copy…"
-        copy != null -> "Copy for quotes · " + copyMb(copy.size)
-        failed != null -> "No copy for quotes"
-        reading && BookCopies.auto(context) -> "Copy for quotes coming"
+        copy != null -> "Copy of the book · " + copyMb(copy.size)
+        failed != null -> "No copy of the book"
+        reading && BookCopies.auto(context) -> "Copy of the book coming"
         else -> null
     }
 
@@ -84,7 +84,7 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     }
     when (open) {
         "main" -> PlainSheet("Main source", { open = null }) { VSpace(8); MainSourceCard(vm, state, book) }
-        "copy" -> PlainSheet("Copy for quotes", { open = null }) { CopyCard(vm, book, alwaysShow = true) }
+        "copy" -> PlainSheet("Copy of the book", { open = null }) { CopyCard(vm, book, alwaysShow = true) }
         "device" -> SendToCrossPointSheet(vm, state, book) { open = null }
         "owned" -> PlainSheet("Your copy", { open = null }) { OwnedCard(vm, state, book, startOpen = true) }
     }

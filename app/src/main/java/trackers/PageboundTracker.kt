@@ -8,6 +8,7 @@ import io.github.prithirajn.readync.net.AuthException
 import io.github.prithirajn.readync.net.Http
 import io.github.prithirajn.readync.net.HttpResponse
 import io.github.prithirajn.readync.net.ServiceException
+import io.github.prithirajn.readync.net.SkipException
 import io.github.prithirajn.readync.util.arr
 import io.github.prithirajn.readync.util.bool
 import io.github.prithirajn.readync.util.idString
@@ -30,7 +31,7 @@ private val RX_2 = Regex("[^0-9X]")
  * Pagebound. Firebase email/password, exchanged for a Pagebound API token; search through
  * Pagebound's public Typesense index. Requests follow ShelfSync's pagebound/api.lua.
  */
-object PageboundTracker : Tracker {
+object PageboundTracker : Tracker, GoogleViaWeb {
     override val id = "pagebound"
     override val name = "Pagebound"
     override val ratingStep = 0.25
@@ -81,6 +82,18 @@ object PageboundTracker : Tracker {
         ReadStatus.DNF to "dnf",
     )
     private val statusBySystem = systemStatus.entries.associate { (k, v) -> v to k }
+
+    override val firebaseApiKey: String get() = FIREBASE_KEY
+    override val firebaseAuthDomain = "pagebound-430920.firebaseapp.com"
+
+    /** A Google sign-in finished in the browser (GoogleWebSignIn): the same session as a password one. */
+    override fun signInWithRefreshToken(refreshToken: String, email: String?): SignInResult {
+        val session = Session(null)
+        applyFirebase(session, Firebase.refresh(FIREBASE_KEY, refreshToken))
+        email?.let { session.put("email", it) }
+        exchange(session)
+        return SignInResult(session.encode(), session.data.str("email") ?: email ?: "Google account")
+    }
 
     override fun signInWithPassword(email: String, password: String): SignInResult {
         val t = Firebase.signIn(
@@ -219,12 +232,93 @@ object PageboundTracker : Tracker {
 
     private fun formDay(d: java.time.LocalDate) = "${d.monthValue}/${d.dayOfMonth}/${d.year}"
 
-    /** "2026-10-27..." -> "10/27/2026", the shape Pagebound's own requests use. */
+    /** "12/13/2026" as a day, to compare; null when it isn't one. */
+    private fun dayOf(v: String?): java.time.LocalDate? = v?.let { Regex("""^(\d{1,2})/(\d{1,2})/(\d{4})$""").find(it) }?.let { m ->
+        val (mo, d, y) = m.destructured
+        runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull()
+    }
+
+    /**
+     * Any date Pagebound sends, in the M/D/YYYY form its own requests use; null when it isn't a date.
+     * Pagebound's book page gives a read's days as words too ("December 13, 2026", and "Not finished yet"
+     * for no finish) and date_added as "12/13/26": passing those on as they were was refused ("invalid date").
+     */
+    /** pagebound.co/books/<the book's uuid>. */
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalUuid?.let { "https://pagebound.co/books/$it" }
+
+    // ---- Your shelves, favourites and owned ----
+
+    override val takesShelves = true
+    override val takesFavorites = true
+    override val takesOwned = true
+
+    /** Your shelf called [name] (any case); [create] makes it when there's none. */
+    private fun shelfId(session: Session, name: String, create: Boolean): Any? {
+        val r = request(session, "GET", "/api/v1/shelves")
+        if (!r.ok) throw ServiceException("Pagebound: couldn't load your shelves (HTTP ${r.code})")
+        val list = runCatching { JSONArray(r.body) }.getOrNull() ?: runCatching { JSONObject(r.body).arr("shelves") }.getOrNull() ?: JSONArray()
+        list.objects().firstOrNull { it.str("name")?.trim()?.equals(name.trim(), true) == true }?.let { return it.opt("id") }
+        if (!create) return null
+        val m = request(session, "POST", "/api/v1/shelves", JSONObject().put("shelf", JSONObject().put("name", name.trim())))
+        val made = runCatching { JSONObject(m.body) }.getOrNull()
+        val id = made?.opt("id") ?: made?.obj("shelf")?.opt("id")
+        if (!m.ok || id == null) throw ServiceException("Pagebound: couldn't make a \"$name\" shelf (HTTP ${m.code})")
+        return id
+    }
+
+    private fun shelfIds(ub: JSONObject): List<String> = ub.arr("shelves")?.let { a ->
+        (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { (it.opt("id") ?: it.opt("shelf_id"))?.toString() } ?: a.opt(i)?.toString() }
+    }.orEmpty()
+
+    private fun statusOf(ub: JSONObject): ReadStatus =
+        systemStatus.entries.firstOrNull { it.value == ub.str("status") }?.key ?: throw ServiceException("Pagebound: unknown status ${ub.str("status")}")
+
+    private fun onShelf(session: Session, link: Link, shelfName: String, on: Boolean): Boolean {
+        val ub = book(session, link).obj("user_book") ?: if (on) throw ServiceException("Put the book on a Pagebound shelf first") else return false
+        val shelf = shelfId(session, shelfName, create = on) ?: return false
+        val ids = shelfIds(ub)
+        if ((shelf.toString() in ids) == on) return false
+        val next = if (on) ids + shelf.toString() else ids.filter { it != shelf.toString() }
+        putStatus(session, link, statusOf(ub), null, null, force = true) { p ->
+            p.put("shelf_ids", JSONArray().apply { next.forEach { put(it.toLongOrNull() ?: it) } })
+        }
+        val after = book(session, link).obj("user_book")?.let { shelfIds(it) }.orEmpty()
+        if ((shelf.toString() in after) != on) throw ServiceException("Pagebound didn't keep the change to your \"$shelfName\" shelf")
+        return true
+    }
+
+    override fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean = onShelf(session, link, name, on)
+
+    override fun setFavorite(session: Session, link: Link, on: Boolean): Boolean = onShelf(session, link, "Favorites", on)
+
+    override fun setOwned(session: Session, link: Link, owned: Boolean): Boolean {
+        val ub = book(session, link).obj("user_book") ?: if (owned) throw ServiceException("Put the book on a Pagebound shelf first") else return false
+        if (ub.bool("owned") == owned) return false
+        putStatus(session, link, statusOf(ub), null, null, force = true) { p -> p.obj("user_book")?.put("owned", owned) }
+        if (book(session, link).obj("user_book")?.bool("owned") != owned) throw ServiceException("Pagebound didn't keep the change to owned")
+        return true
+    }
+
+    /** "12/13/2026" as a day. */
+    private fun mdy(v: String): java.time.LocalDate? = Regex("^(\\d{1,2})/(\\d{1,2})/(\\d{4})$").find(v)?.destructured?.let { (m, d, y) ->
+        runCatching { java.time.LocalDate.of(y.toInt(), m.toInt(), d.toInt()) }.getOrNull()
+    }
+
     private fun formDate(value: String?): String? {
-        if (value.isNullOrEmpty()) return null
-        val m = Regex("^(\\d{4})-(\\d{2})-(\\d{2})").find(value) ?: return value
-        val (y, mo, d) = m.destructured
-        return "${mo.toInt()}/${d.toInt()}/$y"
+        val v = value?.trim().orEmpty()
+        if (v.isEmpty()) return null
+        Regex("^(\\d{4})-(\\d{2})-(\\d{2})").find(v)?.let { m ->
+            val (y, mo, d) = m.destructured
+            return "${mo.toInt()}/${d.toInt()}/$y"
+        }
+        Regex("^(\\d{1,2})/(\\d{1,2})/(\\d{2}|\\d{4})$").find(v)?.let { m ->
+            val (mo, d, y) = m.destructured
+            val year = if (y.length == 2) 2000 + y.toInt() else y.toInt()
+            return runCatching { formDay(java.time.LocalDate.of(year, mo.toInt(), d.toInt())) }.getOrNull()
+        }
+        return runCatching {
+            formDay(java.time.LocalDate.parse(v, java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.US)))
+        }.getOrNull()
     }
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) = putStatus(session, link, status, null, null, force = false)
@@ -244,6 +338,18 @@ object PageboundTracker : Tracker {
         val hasStart = formDate(read?.str("started_reading_at_date") ?: read?.str("started_reading_at") ?: ub.str("started_reading_at"))
         val hasEnd = formDate(read?.str("finished_reading_at_date") ?: read?.str("finished_reading_at") ?: ub.str("finished_reading_at"))
         if ((started == null || hasStart == formDay(started)) && (finished == null || hasEnd == formDay(finished))) return
+        // Another read's days aren't overwritten: Pagebound's current read finished on
+        // another day is a different read unless it's the day sent before for this read (corrected since), a few
+        // days off, or it began on this read's start.
+        if (finished != null && hasEnd != null && hasEnd != formDay(finished)) {
+            val sent = link.datesSent.takeIf { started == null }?.split('|')
+            val sentFinish = sent?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+            val there = mdy(hasEnd)
+            val sameRead = there == null || (sentFinish != null && there == sentFinish) ||
+                kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(there, finished)) <= 3 ||
+                (started != null && hasStart == formDay(started))
+            if (!sameRead) throw SkipException("Pagebound's read has other days (finished $hasEnd), so it wasn't changed; add this read there by hand if it's another")
+        }
         val before = ub.arr("reading_instances")?.length() ?: 0
         putStatus(session, link, status, started, finished, force = true)
         val after = book(session, link).obj("user_book")?.arr("reading_instances")?.length() ?: before
@@ -472,6 +578,8 @@ object PageboundTracker : Tracker {
         startedDay: java.time.LocalDate?,
         finishedDay: java.time.LocalDate?,
         force: Boolean,
+        /** Changes to the edit before it goes (shelves, owned), the rest sent back as it is. */
+        tweak: ((payload: JSONObject) -> Unit)? = null,
     ) {
         val bookId = link.externalId ?: throw ServiceException("Book isn't linked")
         val target = systemStatus[status] ?: return
@@ -490,6 +598,8 @@ object PageboundTracker : Tracker {
         // Real days, when known, in the form Pagebound's own requests use.
         startedDay?.let { started = formDay(it) }
         finishedDay?.let { finished = formDay(it) }
+        // Never a finish before the start (an old finish left from an earlier read): Pagebound refuses it.
+        if (dayOf(finished) != null && dayOf(started) != null && dayOf(finished)!! < dayOf(started)!!) finished = if (dayOf(today)!! >= dayOf(started)!!) today else started
 
         val shelfIds = JSONArray()
         for (shelf in existing?.arr("shelves")?.objects() ?: emptyList()) {
@@ -501,16 +611,19 @@ object PageboundTracker : Tracker {
         val payload = JSONObject()
             .put("user_book", userBook)
             .put("shelf_ids", shelfIds)
-            .put("date", existing?.str("date_added") ?: today)
+            // The day it was added, in the same M/D/YYYY form as the others ("2026-12-13T…" was refused: "invalid date").
+            .put("date", formDate(existing?.str("date_added"))?.takeIf { dayOf(it) != null } ?: today)
             .put("started_reading_at", started)
             .put("finished_reading_at", finished)
-            .put("challenge_year", existing?.opt("challenge_year") ?: JSONObject.NULL)
+            // Pagebound's own form sends a reading-challenge year only with Finished (null for DNF and the rest).
+            .put("challenge_year", if (status == ReadStatus.FINISHED) existing?.opt("challenge_year") ?: JSONObject.NULL else JSONObject.NULL)
             .put("format", existing?.str("format") ?: "print")
             .put("tracking_mode", existing?.str("tracking_mode") ?: "pages")
             .put("total_page_count", "")
             .put("total_minutes", if (existing != null) (existing.opt("total_minutes") ?: 0) else JSONObject.NULL)
 
-        val r = if (existing != null) {
+        tweak?.invoke(payload)
+        var r = if (existing != null) {
             payload.put("status", target)
             val ubId = existing.str("uuid") ?: existing.idString("id") ?: throw ServiceException("Pagebound user book has no id")
             request(session, "PUT", "/api/v1/user_books/${Http.enc(ubId)}", payload)
@@ -519,7 +632,22 @@ object PageboundTracker : Tracker {
             userBook.put("book_id", bookId.toLongOrNull() ?: bookId)
             request(session, "POST", "/api/v1/user_books", payload)
         }
-        if (!r.ok) throw ServiceException("Pagebound didn't accept the status (HTTP ${r.code})")
+        val firstReason = if (r.ok) null else serverReason(r.body)
+        // The full edit can be refused (422) over its dates or reading details, e.g. a DNF on a book whose
+        // reading days don't fit. Pagebound's own status button uses a status-only call
+        // (POST /user_books/{uuid}/update_status), so fall back to that: the status is what was asked for.
+        if (r.code == 422) {
+            val ub = existing ?: book(session, link).obj("user_book")
+            // By its uuid, else its number (the status call answered 404 by uuid for one book on 14 Dec).
+            for (ubId in listOfNotNull(ub?.str("uuid"), ub?.idString("id")).distinct()) {
+                val s = request(session, "POST", "/api/v1/user_books/${Http.enc(ubId)}/update_status", JSONObject().put("status", target))
+                if (s.ok) return
+                if (s.code != 404) { r = s; break }
+            }
+        }
+        if (!r.ok) throw ServiceException(
+            "Pagebound didn't accept the status (HTTP ${r.code}" + ((serverReason(r.body) ?: firstReason)?.let { ": $it" } ?: "") + ")",
+        )
     }
 
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) = progressOn(session, link, percent, visibility, today())

@@ -732,6 +732,16 @@ object SeekquelTracker : Tracker {
         return out
     }
 
+    /** seekquel.app/work/<its work>, or /private-book/<id> for a book only you have there. */
+    override fun bookPageUrl(session: Session, link: Link): String? {
+        val r = send(session, "GET", "/documents/${Http.enc(link.document)}")
+        if (!r.ok) return null
+        val o = runCatching { JSONObject(r.body) }.getOrNull()?.let { it.obj("data") ?: it } ?: return null
+        (o.idString("work_id") ?: o.obj("book")?.idString("work_id"))?.let { return "https://seekquel.app/work/$it" }
+        o.idString("private_book_id")?.let { return "https://seekquel.app/private-book/$it" }
+        return null
+    }
+
     override fun libraryKeys(session: Session, link: Link): Set<String> {
         val r = send(session, "GET", "/documents/${Http.enc(link.document)}")
         if (!r.ok) return emptySet()
@@ -846,16 +856,25 @@ object SeekquelTracker : Tracker {
      * such document yet (404).
      */
     fun sendReadingTime(session: Session, document: String, days: List<io.github.prithirajn.readync.sync.ReadingTime.Day>, pageCount: Int? = null): Boolean {
+        // The book's print page count first (15 Dec): Seekquel turns the pages we send into its book's
+        // pages with the file's page count, and showed none when it didn't have one.
+        if (pageCount != null && sentPageCount[document] != pageCount) {
+            val r = runCatching { send(session, "PUT", "/documents/${Http.enc(document)}/metadata", JSONObject().put("page_count", pageCount)) }.getOrNull()
+            if (r?.ok == true) sentPageCount[document] = pageCount
+        }
         for (chunk in days.chunked(400)) {
             val list = JSONArray()
             for (d in chunk) {
                 val hours = JSONObject()
                 d.hours.forEach { (h, secs) -> hours.put(h.toString(), secs) }
                 val day = JSONObject().put("date", d.date).put("seconds", d.seconds).put("hours", hours)
-                // How much of the book the day covered (12 Dec): Seekquel shows it as pages read, and
-                // prefers the share of the book over a page count, which we send too where we know one.
-                d.fraction?.let { day.put("fraction", Math.round(it * 10_000) / 10_000.0) }
-                d.pages(pageCount)?.let { day.put("pages", it) }
+                // The day's pages where we know the print count; else the share of the book. Not both:
+                // Seekquel takes the share when both come, and that gave no pages for a book it has no count for.
+                val pages = d.pages(pageCount)
+                if (pages != null) day.put("pages", pages)
+                else d.fraction?.let { day.put("fraction", Math.round(it * 10_000) / 10_000.0) }
+                // The chapter reached that day, counted from 1 (15 Dec).
+                if (d.chapter > 0) day.put("chapter", d.chapter)
                 list.put(day)
             }
             val r = send(session, "POST", "/sessions", JSONObject().put("document", document).put("days", list))
@@ -864,6 +883,9 @@ object SeekquelTracker : Tracker {
         }
         return true
     }
+
+    /** The page count last sent per document (this run of the app). */
+    private val sentPageCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /** Seekquel keys highlights by our external_id, so sending again replaces the entry. */
     override val updatesHighlights = true

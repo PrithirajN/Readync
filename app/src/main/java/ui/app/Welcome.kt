@@ -49,14 +49,14 @@ internal object Welcomed {
 private class WelcomePage(val ink: Int, val kicker: String, val title: String, val line: String)
 
 private val pages = listOf(
-    WelcomePage(0, "Welcome to Readync", "Read anywhere.\nEvery tracker\nkeeps up.", "Your progress, ratings and reviews go to Hardcover, Goodreads, StoryGraph, Fable, Pagebound and Seekquel by themselves, from your e-reader, your phone or a paper book."),
-    WelcomePage(2, "Highlights", "Every passage,\neverywhere.", "Highlights from your e-reader or a photo of a page go to your trackers, Readwise, Notion and Obsidian, and turn into quote cards to share."),
-    WelcomePage(3, "Your reading", "Numbers worth\nlooking at.", "When you'll finish, your streaks and speed, releases in your series, price drops, and Wrapped: your year as a story."),
+    WelcomePage(0, "Welcome to Readync", "Your tracker,\nupdated while\nyou read.", "Read on your e-reader, a reading app or a paper book. Readync marks your progress, finished books and ratings on the tracker you already use. No logging by hand."),
+    WelcomePage(2, "How it works", "Turn the page.\nIt's logged.", "Readync checks in the background and keeps your tracker where your book is. Nothing to open, nothing to type."),
+    WelcomePage(3, "The rest can wait", "Simple first.\nMore if you want it.", "Highlights, stats and the other extras stay out of the way until you want them."),
 )
-
 /**
- * The first thing a new reader sees (4 Dec): three pages on what Readync does, then Get started
- * (sign in) or a look around the sample library first. Swiping moves between the pages.
+ * The first thing a new reader sees (4 Dec; reworded 13 Dec around the one thing it does): three
+ * pages, the second showing it working, then Get started (two questions, then sign in) or a look
+ * around the sample library first. Swiping moves between the pages.
  */
 @Composable
 internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit, onBackup: (() -> Unit)? = null) {
@@ -73,7 +73,7 @@ internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit, onBackup: 
             val p = pages[i]
             Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
                 // Ink shapes, overlapping as in a riso print, a different arrangement per page.
-                Box(Modifier.fillMaxWidth().height(200.dp)) {
+                if (p.kicker == "How it works") HowItWorksDemo() else Box(Modifier.fillMaxWidth().height(200.dp)) {
                     Canvas(Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.34f
                         val shapes = listOf(Offset(0.62f, 0.42f), Offset(0.40f, 0.62f), Offset(0.78f, 0.70f))

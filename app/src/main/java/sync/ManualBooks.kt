@@ -26,7 +26,10 @@ private val RX_13 = Regex("(?i)(?:m\\.?\\s?r\\.?\\s?p\\.?|price)\\s*[:\\-]?\\s*(
  * (or typed in), kept only on this phone, and updated by page, percentage, status or a photo
  * of the page. They go to every linked tracker like any other book.
  */
+private val PAGE_PLACE = Regex("""Page \d+""")
+
 object ManualBooks {
+
     /** [Book.origin] of a book added by hand. Not a tracker, so it's sent to all of them. */
     const val ORIGIN = "manual"
 
@@ -174,6 +177,7 @@ object ManualBooks {
                 currentPage = b.currentPage?.let { cp -> if (p != null) cp.coerceAtMost(p) else cp },
             )))
         }
+        if (p != null && p != b.pageCount) store.update { st -> st.copy(extras = st.extras + (PrintPages.BY_HAND + document to "1")) }
         if (fraction != b.percentage) queueEverywhere(store, document)
     }
 
@@ -431,6 +435,8 @@ object ProgressOverride {
                 books = s.books + (document to b.copy(
                 percentage = if (finished) 1.0 else fraction,
                 currentPage = if (finished) pages ?: page else page ?: pages?.let { Math.round(fraction * it).toInt() },
+                // A whole comic's "Page 9" under its title follows the page you set (it was left behind).
+                place = if (b.place != null && PAGE_PLACE.matches(b.place)) (if (finished) null else (page ?: pages?.let { Math.round(fraction * it).toInt() })?.let { "Page $it" }) else b.place,
                 status = st,
                 // Later than any report already in, so the sources' older positions don't undo it.
                 timestamp = maxOf(sec, b.timestamp + 1),

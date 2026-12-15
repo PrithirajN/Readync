@@ -32,6 +32,13 @@ object EpubText {
         private val chapters = HashMap<Int, Chapter?>()
         val size: Int get() = spine.size
 
+        /** The book's language as its package file gives it ("en", "en-GB"), or null. */
+        val language: String? by lazy {
+            files.entries.firstOrNull { it.key.endsWith(".opf", ignoreCase = true) }?.let { (_, b) ->
+                Regex("""<dc:language[^>]*>\s*([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?)\s*<""").find(String(b, Charsets.UTF_8))?.groupValues?.get(1)
+            }
+        }
+
         /** A chapter's own XHTML, as it is in the file (for showing it as paragraphs). */
         fun html(index: Int): String? = spine.getOrNull(index)?.let { files[it] }?.let { String(it, Charsets.UTF_8) }
 
@@ -124,6 +131,56 @@ object EpubText {
      * place runs), titled from the contents (nav.xhtml or toc.ncx), else by their opening words.
      * Empty when it can't be read.
      */
+    /**
+     * Two ways of saying how far through a book a place is (15 Dec): by its visible characters
+     * (Readync's own measure, used to match audiobooks) and as CrossPoint says it, by the size of each
+     * chapter's file, markup included, spread evenly within a chapter (crosspoint-reader
+     * Epub::calculateProgress, BookMetadataCache: cumulative inflated spine item sizes). Front matter
+     * heavy with markup and light on words makes them differ by several points.
+     */
+    class Scale internal constructor(private val chars: IntArray, private val sizes: LongArray) {
+        private val charTotal = chars.sum().toDouble()
+        private val sizeTotal = sizes.sum().toDouble()
+
+        /** A share of the book by characters as CrossPoint's percentage. */
+        fun toReader(byChars: Double): Double = convert(byChars, chars.map { it.toDouble() }, charTotal, sizes.map { it.toDouble() }, sizeTotal)
+
+        /** CrossPoint's percentage as a share of the book by characters. */
+        fun toChars(byReader: Double): Double = convert(byReader, sizes.map { it.toDouble() }, sizeTotal, chars.map { it.toDouble() }, charTotal)
+
+        private fun convert(x: Double, from: List<Double>, fromTotal: Double, to: List<Double>, toTotal: Double): Double {
+            if (fromTotal <= 0 || toTotal <= 0) return x
+            val want = x.coerceIn(0.0, 1.0) * fromTotal
+            var a = 0.0; var b = 0.0
+            for (i in from.indices) {
+                val f = from[i]
+                if (want <= a + f || i == from.lastIndex) {
+                    val inside = if (f > 0) ((want - a) / f).coerceIn(0.0, 1.0) else 0.0
+                    return ((b + inside * to[i]) / toTotal).coerceIn(0.0, 1.0)
+                }
+                a += f; b += to[i]
+            }
+            return x
+        }
+    }
+
+    /** The book's [Scale]: each spine item's visible characters and its file's size. Null when it can't be read. */
+    fun scale(bytes: ByteArray): Scale? = runCatching {
+        val files = entries(bytes)
+        fun file(name: String) = files[name] ?: files.entries.firstOrNull { it.key.equals(name, true) }?.value
+        val container = file("META-INF/container.xml")?.let { String(it, Charsets.UTF_8) } ?: return null
+        val opfPath = tags(container, "rootfile").firstNotNullOfOrNull { it["full-path"] } ?: return null
+        val opf = file(opfPath)?.let { String(it, Charsets.UTF_8) } ?: return null
+        val dir = opfPath.substringBeforeLast('/', "")
+        val manifest = tags(opf, "item").mapNotNull { a -> a["id"]?.let { id -> a["href"]?.let { id to join(dir, it) } } }.toMap()
+        val spine = tags(opf, "itemref").mapNotNull { a -> a["idref"]?.let { manifest[it] } }
+        if (spine.isEmpty()) return null
+        val docs = spine.map { file(it) }
+        val chars = IntArray(spine.size) { i -> docs[i]?.let { d -> runCatching { Chapter.parse(i, String(d, Charsets.UTF_8))?.length }.getOrNull() } ?: 0 }
+        val sizes = LongArray(spine.size) { i -> docs[i]?.size?.toLong() ?: 0L }
+        if (chars.sum() <= 0 || sizes.sum() <= 0) null else Scale(chars, sizes)
+    }.getOrNull()
+
     fun outline(bytes: ByteArray): List<Heading> = runCatching {
         val files = entries(bytes)
         fun file(name: String) = files[name] ?: files.entries.firstOrNull { it.key.equals(name, true) }?.value
@@ -311,7 +368,7 @@ object EpubText {
 
         /** The visible offset a KOReader position points at, or null when it isn't one of this chapter's. */
         fun offsetOf(xpointer: String): Int? {
-            val m = Regex("""^/body/DocFragment\[(\d+)]/body((?:/[^/\[.]+(?:\[\d+])?)*?)(?:/text\(\)(?:\[(\d+)])?\.(\d+))?(?:\.\d+)?$""").find(xpointer.trim()) ?: return null
+            val m = Regex("""^/body/DocFragment\[(\d+)]/body((?:/[^/\[.]+(?:\[\d+])?)*?)(?:/text\(\)(?:\[(\d+)])?\.(\d+))?(?:\.\d+)?$""").find(KoXPath.normalize(xpointer)) ?: return null
             if (m.groupValues[1].toInt() != spine + 1) return null
             var el = body
             for (seg in m.groupValues[2].split('/').filter { it.isNotEmpty() }) {

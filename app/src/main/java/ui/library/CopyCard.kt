@@ -24,7 +24,8 @@ private val RX_1 = Regex("""[\[\]()]""")
 private val RX_2 = Regex("\\s+")
 
 /**
- * On a book's page: the app's own copy of it (for the lines around its quotes), live. Being looked
+ * On a book's page: the app's own copy of it (for the lines around its quotes, exact audiobook
+ * places, recaps), live. From your catalogs, an EPUB file you pick, or your CrossPoint. Being looked
  * for, downloading (how far), kept (from where, how big, when), or why it couldn't be had and when
  * it was last tried, with the button to try again or remove it. Shown once there's something to say
  * (a copy, a try, or a book you're reading with copies turned on).
@@ -43,11 +44,23 @@ fun CopyCard(vm: AppViewModel, book: Book, alwaysShow: Boolean = false) {
     val failed = if (copy == null && book.document !in busy) BookCopies.lastFailure(context, book.document) else null
     val reading = book.status == io.github.prithirajn.readync.data.ReadStatus.READING
     if (!alwaysShow && copy == null && live == null && failed == null && !(reading && BookCopies.auto(context))) return
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.useCopyFile(book.document, uri)
+    }
+    val hasReader = vm.state.value.account != null || vm.state.value.extras[io.github.prithirajn.readync.sync.DeviceSends.HOST] != null
+    /** The three places a copy can come from. */
+    @Composable fun Sources(catalogLabel: String) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(catalogLabel, { vm.toggleBookCopy(book.document) })
+            PillButton("Use an EPUB file", { pick.launch(arrayOf("application/epub+zip", "application/octet-stream")) })
+            if (hasReader) PillButton("From your CrossPoint", { vm.copyFromReader(book.document) })
+        }
+    }
 
     VSpace(16)
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text("Copy for quotes", style = CpType.bodyStrong, color = c.text)
+            Text("Copy of the book", style = CpType.bodyStrong, color = c.text)
             when {
                 book.document in busy || live?.state == BookCopies.Status.LOOKING || live?.state == BookCopies.Status.DOWNLOADING -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,10 +82,12 @@ fun CopyCard(vm: AppViewModel, book: Book, alwaysShow: Boolean = false) {
                         if (ch.startsWith("⚠")) Quiet(ch + ". Remove it and look again, or keep it if you know it's right.", color = c.errorText)
                         else Quiet("✓ Checked: $ch", color = c.good)
                     }
-                    Quiet("Quote Studio uses it for the lines around your passages.", color = c.faint)
+                    Quiet("Used for the lines around your quotes and for exact places in its audiobook.", color = c.faint)
                     VSpace(10)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (copy.checked == null || copy.checked.startsWith("⚠")) PillButton("Check it's this book", { vm.recheckCopy(book.document) })
+                        PillButton("Use another file", { pick.launch(arrayOf("application/epub+zip", "application/octet-stream")) })
+                        if (hasReader && copy.server != BookCopies.FROM_READER) PillButton("From your CrossPoint", { vm.copyFromReader(book.document) })
                         PillButton("Remove the copy", { vm.toggleBookCopy(book.document) })
                     }
                 }
@@ -80,12 +95,12 @@ fun CopyCard(vm: AppViewModel, book: Book, alwaysShow: Boolean = false) {
                     Quiet("Couldn't get one: ${failed.message ?: "not found"}" + (failed.at.takeIf { it > 0 }?.let { " · ${ago(it * 1000)}" } ?: ""), color = c.errorText)
                     if (reading && BookCopies.auto(context)) Quiet("Readync tries again by itself in a few days.", color = c.faint)
                     VSpace(10)
-                    PillButton("Try now", { vm.toggleBookCopy(book.document) })
+                    Sources("Try your catalogs again")
                 }
                 else -> {
-                    Quiet("Not yet: a sync looks for it on your catalogs (one book at a time).")
+                    Quiet("None yet. A sync looks for it on your catalogs (one book at a time), and on your CrossPoint when it has an audiobook; or give it one.")
                     VSpace(10)
-                    PillButton("Look now", { vm.toggleBookCopy(book.document) })
+                    Sources("Look on your catalogs")
                 }
             }
         }

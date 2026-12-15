@@ -161,6 +161,8 @@ class BookEditor(private val store: Store) {
             client().setInfo(document, JSONObject().put("page_count", pages ?: JSONObject.NULL))
         }
         putBook(b.copy(pageCount = pages))
+        // Typed by you: the hardcover lookup leaves it alone (cleared, it's looked up again).
+        store.update { st -> st.copy(extras = if (pages != null) st.extras + (PrintPages.BY_HAND + document to "1") else st.extras - (PrintPages.BY_HAND + document)) }
     }
 
     fun dates(document: String, tzOffsetMinutes: Int): BookDates? {

@@ -26,7 +26,7 @@ import org.json.JSONObject
  * captures of Fable's Android app. Auth: Firebase email/password, then `Authorization: JWT`.
  * Only the refresh token is kept; when it dies the user signs in again.
  */
-object FableTracker : Tracker {
+object FableTracker : Tracker, GoogleViaWeb {
     override val id = "fable"
     override val progressFreshFor: Long? = 24 * 3600L
     override val name = "Fable"
@@ -82,6 +82,22 @@ object FableTracker : Tracker {
         ReadStatus.DNF to "did_not_finish",
     )
     private val statusBySystemType = systemTypes.entries.associate { (k, v) -> v to k }
+
+    override val firebaseApiKey: String get() = FIREBASE_KEY
+    override val firebaseAuthDomain = "fable-backend.firebaseapp.com"
+
+    /** A Google sign-in finished in the browser (GoogleWebSignIn): the same session as a password one. */
+    override fun signInWithRefreshToken(refreshToken: String, email: String?): SignInResult {
+        val t = Firebase.refresh(FIREBASE_KEY, refreshToken)
+        val session = Session(null)
+        session.put("idToken", t.idToken)
+        session.put("refreshToken", t.refreshToken)
+        session.put("expiresAt", t.expiresAt)
+        val profile = json(request(session, "GET", "/api/settings/profile/"))
+        val userId = profile.idString("id") ?: throw ServiceException("Fable didn't return your profile")
+        session.put("userId", userId)
+        return SignInResult(session.encode(), email ?: t.email ?: "Google account")
+    }
 
     override fun signInWithPassword(email: String, password: String): SignInResult {
         val t = Firebase.signIn(
@@ -235,6 +251,90 @@ object FableTracker : Tracker {
     }
 
     /** Per-account ids of the four system lists (want to read, reading, finished, DNF). */
+    /**
+     * fable.co/book/<title>-by-<authors>-<isbn>, the form its own pages use, made from the book Fable sends
+     * (a ready https://fable.co/book/… link in it is taken as it is).
+     */
+    override fun bookPageUrl(session: Session, link: Link): String? {
+        val id = link.externalId ?: return null
+        val r = request(session, "GET", "/api/books/$id")
+        if (!r.ok) return null
+        Regex("https://fable\\.co/book/[^\"\\s]+").find(r.body)?.let { return it.value }
+        val o = runCatching { JSONObject(r.body) }.getOrNull() ?: return null
+        val isbn = o.str("isbn") ?: o.str("isbn13") ?: return null
+        fun slug(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        val title = slug(o.str("title") ?: link.title ?: return null)
+        val authors = o.arr("authors")?.objects()?.mapNotNull { it.str("name") }?.joinToString(" ")?.let { slug(it) }.orEmpty()
+        return "https://fable.co/book/$title" + (if (authors.isNotEmpty()) "-by-$authors" else "") + "-$isbn"
+    }
+
+    // ---- Your lists and Favorites ----
+
+    override val takesShelves = true
+    override val shelfWord = "list"
+    override val takesFavorites = true
+
+    /** Every list you have (system and your own), 50 at a time. */
+    private fun allLists(session: Session): List<JSONObject> {
+        val uid = userId(session)
+        val out = ArrayList<JSONObject>()
+        var offset = 0
+        repeat(40) {
+            val o = json(request(session, "GET", "/api/v2/users/$uid/book_lists?limit=50&offset=$offset&media_type=book"))
+            val page = o.arr("results")?.objects().orEmpty()
+            out += page
+            if (o.opt("next") == null || o.isNull("next") || page.size < 50) return out
+            offset += 50
+        }
+        return out
+    }
+
+    /** Your own list called [name] (any case); [create] makes it (public, like Fable's own) when there's none. */
+    private fun ownList(session: Session, name: String, create: Boolean): String? {
+        allLists(session).firstOrNull { it.str("type") != "system" && it.str("name")?.trim()?.equals(name.trim(), true) == true }
+            ?.let { return it.idString("id") }
+        if (!create) return null
+        val o = json(request(session, "POST", "/api/v2/users/${userId(session)}/book_lists", JSONObject().put("name", name.trim()).put("privacy", "everyone")))
+        return o.idString("id") ?: throw ServiceException("Fable: couldn't make a \"$name\" list")
+    }
+
+    private fun onList(session: Session, listId: String, bookId: String): Boolean {
+        val uid = userId(session)
+        var offset = 0
+        repeat(100) {
+            val o = json(request(session, "GET", "/api/v2/users/$uid/book_lists/$listId/books?limit=50&offset=$offset"))
+            val res = o.arr("results")?.objects().orEmpty()
+            if (res.any { it.obj("book")?.idString("id") == bookId }) return true
+            if (res.size < 50) return false
+            offset += 50
+        }
+        return false
+    }
+
+    private fun putOnList(session: Session, link: Link, listId: String, on: Boolean, what: String): Boolean {
+        val bookId = link.externalId ?: throw ServiceException("Book isn't linked")
+        if (onList(session, listId, bookId) == on) return false
+        val r = request(session, "POST", "/api/v2/users/${userId(session)}/book_lists/book", JSONObject()
+            .put("type", "multiselect").put("book_id", bookId)
+            .put("book_list_ids", JSONArray().apply { if (on) put(listId) })
+            .put("exclude_from", JSONArray().apply { if (!on) put(listId) }))
+        if (!r.ok && r.code != 409) throw ServiceException("Fable didn't take the change to $what (HTTP ${r.code})")
+        if (onList(session, listId, bookId) != on) throw ServiceException("Fable didn't keep the change to $what")
+        return true
+    }
+
+    override fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean {
+        val id = ownList(session, name, create = on) ?: return false
+        return putOnList(session, link, id, on, "your \"$name\" list")
+    }
+
+    override fun setFavorite(session: Session, link: Link, on: Boolean): Boolean {
+        val id = allLists(session).firstOrNull { it.str("name")?.trim()?.equals("favorites", true) == true || it.str("name")?.trim()?.equals("favourites", true) == true }?.idString("id")
+            ?: ownList(session, "Favorites", create = on) ?: return false
+        return putOnList(session, link, id, on, "Favorites")
+    }
+
     private fun systemLists(session: Session): Map<String, String> {
         session.data.obj("lists")?.let { cached ->
             val m = HashMap<String, String>()

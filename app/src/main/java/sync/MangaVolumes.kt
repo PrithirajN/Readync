@@ -21,6 +21,8 @@ object MangaVolumes {
         val lastReadAt: Long?,
         /** The chapter you're in (or finished last), for the chapter trackers. */
         val lastChapter: Double?,
+        /** A whole book's page you're on (from 1): its place is this out of the book's own page count. */
+        val page: Int? = null,
     )
 
     fun of(map: MangaDex.Map, chapters: List<MihonBackup.Chapter>, typicalPages: Int = TYPICAL_CHAPTER_PAGES): List<Progress> {

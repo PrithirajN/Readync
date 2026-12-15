@@ -153,7 +153,7 @@ fun CatchUpSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
                 val hasCopy = remember(book.document) { io.github.prithirajn.readync.source.BookCopies.has(context, book.document) }
                 Quiet(
                     if (hasCopy) "From the pages just before your place in the app's copy of the book, and your highlights, so nothing ahead is given away."
-                    else "From your highlights and notes up to where you are, so nothing ahead is given away. Keep a copy of the book (Edit book › Copy for quotes) for a fuller catch-up from its pages.",
+                    else "From your highlights and notes up to where you are, so nothing ahead is given away. Keep a copy of the book (Edit book › Copy of the book) for a fuller catch-up from its pages.",
                     color = c.faint,
                 )
             }

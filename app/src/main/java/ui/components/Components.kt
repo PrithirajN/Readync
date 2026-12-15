@@ -170,13 +170,34 @@ fun TabHeader(eyebrow: String?, title: String, modifier: Modifier = Modifier, ac
         if (on) slide.snapTo(0f)
         slide.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 220f))
     }
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f)) {
+    // Narrow (a big Display or Font size, a small phone): the buttons go under the title, so the
+    // title keeps the whole width instead of breaking a word a line (14 Dec: "Go / od / aft / er…").
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+    val stack = actions != null && maxWidth < 400.dp
+    @Composable fun titles(m: Modifier) = Column(m) {
             // A line over the title only where it says something (a count, a date), not a tagline on every tab.
             if (eyebrow != null) Text(eyebrow.replaceFirstChar { it.uppercaseChar() }, style = CpType.eyebrow, color = c.accentText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.graphicsLayer { translationX = (1f - slide.value) * -24.dp.toPx(); alpha = slide.value.coerceIn(0f, 1f) })
             RegisteredText(title, CpType.pageTitle, Modifier.padding(top = 2.dp), replay = visible)
         }
+    if (stack) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
+        titles(Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End) {
+            Row(
+                Modifier
+                    .graphicsLayer { val k = slide.value.coerceIn(0f, 1.1f); scaleX = 0.7f + 0.3f * k; scaleY = 0.7f + 0.3f * k; alpha = slide.value.coerceIn(0f, 1f) }
+                    .clip(CpShapes.pill)
+                    .background(c.surface.copy(alpha = if (c.isDark) 0.55f else 0.7f))
+                    .border(1.dp, c.hairline, CpShapes.pill)
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions!!,
+            )
+        }
+    } else
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp), verticalAlignment = Alignment.Bottom) {
+        titles(Modifier.weight(1f))
         if (actions != null) {
             Row(
                 Modifier
@@ -191,6 +212,29 @@ fun TabHeader(eyebrow: String?, title: String, modifier: Modifier = Modifier, ac
                 content = actions,
             )
         }
+    }
+    }
+}
+
+/**
+ * One line of text that comes down in size until it fits the width it has (to [minSize] at least),
+ * instead of being cut ("Trac…", "LIBRAR"): tab names at large Font and Display sizes.
+ */
+@Composable
+fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier, minSize: Float = 8f, align: Alignment = Alignment.Center) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = align) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val room = constraints.maxWidth
+        val fitted = remember(text, style, room, d.density, d.fontScale) {
+            var st = style
+            var guard = 0
+            while (guard++ < 20 && room > 0 && measurer.measure(text, st, maxLines = 1, softWrap = false).size.width > room && st.fontSize.value > minSize) {
+                st = st.copy(fontSize = (st.fontSize.value * 0.92f).sp, letterSpacing = if (st.letterSpacing.isSp) (st.letterSpacing.value * 0.9f).sp else st.letterSpacing)
+            }
+            st
+        }
+        Text(text, style = fitted, color = color, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -486,6 +530,7 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
     "bookorbit" -> Color(0xFF3A3A3A)
     "spotify" -> Color(0xFF1DB954)
     "readest" -> Color(0xFFD9822B)
+    "embertale" -> Color(0xFFD4264A)
     "literal" -> Color(0xFF7A7A7A)
     "bookwyrm" -> Color(0xFF3D7CC9)
     "openlibrary", "open" -> Color(0xFF0376B8)
@@ -667,6 +712,7 @@ private val LOGOS = mapOf(
     "plex" to io.github.prithirajn.readync.R.drawable.svc_plex,
     "pocketbook" to io.github.prithirajn.readync.R.drawable.svc_pocketbook,
     "readest" to io.github.prithirajn.readync.R.drawable.svc_readest,
+    "embertale" to io.github.prithirajn.readync.R.drawable.svc_embertale,
     "readwise" to io.github.prithirajn.readync.R.drawable.svc_readwise,
     "seekquel" to io.github.prithirajn.readync.R.drawable.svc_seekquel,
     "spotify" to io.github.prithirajn.readync.R.drawable.svc_spotify,

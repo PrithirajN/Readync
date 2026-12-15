@@ -189,9 +189,11 @@ object LibraryThingTracker : Tracker {
         val r = call(session, "/ajax_collections_popup.php", listOf("view_usernum" to usernum(session), "target" to "readync", "bookid" to copy, "is_ajax" to 1))
         ok(r, "collections")
         val ids = JSONObject()
+        val names = JSONObject()
         val inIt = HashSet<Int>()
         for (m in RX_10.findAll(r.body)) {
             val id = m.groupValues[2].toInt()
+            text(m.groupValues[3])?.trim()?.lowercase()?.let { names.put(it, id) }
             when (text(m.groupValues[3])?.lowercase()) {
                 "your library" -> ids.put("library", id); "to read" -> ids.put("to_read", id)
                 "currently reading" -> ids.put("reading", id); "read but unowned" -> ids.put("read_unowned", id)
@@ -199,8 +201,34 @@ object LibraryThingTracker : Tracker {
             if (m.groupValues[1].contains("checked=\"checked\"")) inIt += id
         }
         if (ids.length() > 0) session.put("collections", ids)
+        if (names.length() > 0) lastNames = names
         return inIt
     }
+
+    /** Every collection's id by its lowercase name, from the last [collections] read. */
+    @Volatile private var lastNames = JSONObject()
+
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "$BASE/work/$it" }
+
+    // ---- Your shelves as collections, and Favorites ----
+
+    override val takesShelves = true
+    override val shelfWord = "collection"
+    override val takesFavorites = true
+
+    /** Your shelf as the LibraryThing collection of that name; LibraryThing's collections are made on its site. */
+    override fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean {
+        val work = link.externalId ?: throw ServiceException("Book isn't linked")
+        val copy = findCopy(session, work) ?: if (on) throw ServiceException("Put the book in your LibraryThing library first") else return false
+        val have = collections(session, copy)
+        val id = lastNames.optInt(name.trim().lowercase(), 0).takeIf { it > 0 }
+            ?: if (on) throw io.github.prithirajn.readync.net.SkipException("Make a collection called \"$name\" on LibraryThing first") else return false
+        if ((id in have) == on) return false
+        toggle(session, copy, id, on)
+        return true
+    }
+
+    override fun setFavorite(session: Session, link: Link, on: Boolean): Boolean = setOnShelf(session, link, "Favorites", on)
 
     private fun collectionId(session: Session, key: String): Int =
         session.data.optJSONObject("collections")?.optInt(key, 0)?.takeIf { it > 0 } ?: DEFAULT_IDS.getValue(key)

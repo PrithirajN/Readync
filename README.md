@@ -16,8 +16,8 @@
   <a href="#install"><img alt="How to install" src="https://img.shields.io/badge/How%20to-install-8EA2FF?style=for-the-badge"></a>
 </p>
 
-<p align="center"><b>Read anywhere. Every book tracker keeps up.</b><br>
-Your e-reader, reading apps, audiobooks and paper books, kept in step with Goodreads, StoryGraph, Hardcover and more, in the background.</p>
+<p align="center"><b>Your tracker, updated while you read.</b><br>
+Read on your e-reader, a reading app, audiobooks or paper. Readync marks your progress, finished books and ratings on the tracker you already use (Goodreads, StoryGraph, Hardcover and more), in the background.</p>
 
 <p align="center">
   <img src="assets/demo.gif" alt="Readync on the sample library: the Library, Highlights, a Wrapped story guessing and counting up your pages, the Current era quib, and the quibs page" width="300">
@@ -41,26 +41,26 @@ Your e-reader, reading apps, audiobooks and paper books, kept in step with Goodr
 <tr>
 <td width="25%" valign="top">
 
-**💾 Backups on a schedule**<br>
-<sub>Locked with your password, on the phone, Google Drive or WebDAV. A new phone carries on exactly where the old one was.</sub>
+**🎧 Audiobook and book, at one place**<br>
+<sub>Your phone's own voice reads the stretch of the book and finds it in the narrator's audio, so the place is exact to the sentence; chapters numbered differently are matched too.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**🌍 Your country's shops**<br>
-<sub>Prices in your money from your Amazon, plus Waterstones and Blackwell's, with their covers.</sub>
+**📖 Your copy, from anywhere**<br>
+<sub>Give a book its EPUB from your catalogs, a file on your phone, or straight off your CrossPoint over Wi-Fi.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**🎲 Quibs**<br>
-<sub>Little things your reading says about you, each ending on a picture to share. Facts come from Open Library and Google Books, no account needed.</sub>
+**🏆 Series and awards**<br>
+<sub>From ISFDB: a book's series and the awards it won or was up for, on its page.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**🔁 KOReader and Seekquel**<br>
-<sub>KOReader's places and highlights can't go stale on your storage, and Seekquel gets your pages read each day.</sub>
+**📈 Seekquel and Audiobookshelf**<br>
+<sub>Seekquel gets your pages and the chapter you reached each day; Audiobookshelf signs in with your username and password.</sub>
 
 </td>
 </tr>
@@ -70,14 +70,16 @@ Your e-reader, reading apps, audiobooks and paper books, kept in step with Goodr
 
 ## Why Readync
 
-You read on an e-reader, a phone, an audiobook app or a paperback. Your friends are on Goodreads, your stats on StoryGraph, your shelves on Hardcover. **Readync keeps all of them in step, in the background, so you never type a page number again.**
+You read on an e-reader, a phone, an audiobook app or a paperback, and keep track on Goodreads, StoryGraph or Hardcover. **Readync keeps your tracker where your book is, in the background, so you never type a page number again.**
+
+It starts simple: it asks where you read and which tracker you use, then shows only what those need. Highlights, stats and the rest are there when you switch them on.
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
 ### 🔄 Sync once
-Progress, ratings, reviews and reading dates go to **Hardcover, Goodreads, StoryGraph, Fable, Pagebound and Seekquel** every 15 minutes. Never backwards, never twice.
+Progress, ratings, reviews and reading dates go to the tracker you use (**Hardcover, Goodreads, StoryGraph, Fable, Pagebound, Seekquel** and more) every 15 minutes. Never backwards, never twice. Moving between trackers? It can keep more than one in step.
 
 </td>
 <td width="33%" valign="top">
@@ -99,14 +101,15 @@ Stats that tell you something, an animated **Wrapped** you can save as a video o
 
 | | Readync | By hand | A sync for one tracker |
 | --- | :---: | :---: | :---: |
-| Progress to six trackers at once | ✅ | typing it six times | one tracker |
+| Your tracker updated as you read | ✅ | typing it in | ✅ |
 | From an e-reader, reading apps, audiobooks and paper | ✅ | — | usually one |
 | Highlights to trackers and notes apps | ✅ | copy and paste | rarely |
 | Real reading dates, never backwards, never twice | ✅ | if you remember | partly |
+| Moving trackers: more than one kept in step | ✅ | twice the typing | — |
 | Stats, Wrapped and things to share | ✅ | — | — |
 | Free, no account of ours, sign-ins on your phone | ✅ | ✅ | varies |
 
-**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books · Readest · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
+**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books · Readest · Embertale · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
 
 ## How it works
 
@@ -166,6 +169,8 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **One post per passage**: the same highlight arriving from two readers goes to each tracker once, and an edited one replaces its old entry where the tracker allows.
 - **The same book twice?** Two copies that look alike ask to be joined or kept apart; nothing is joined by itself.
 - **Jumps aren't progress**: opening the contents or the endnotes moves your place far ahead for a moment; a big jump forward waits until you read on from there, so it never sticks on your trackers. Goodreads and Fable don't get progress that's over a day old, so friends' feeds don't see stale updates.
+- **Your shelves, favourites and owned books** (a book's ⋯ › Edit book): turn on "Send to your trackers" and they go on as Goodreads shelves, StoryGraph tags, Pagebound shelves, Fable lists and LibraryThing collections, with favourites and owned where a tracker has them. Your BookOrbit shelves come in by themselves. Only what Readync put there is ever taken off.
+- **Stricter matching**: a box set, omnibus, study guide, summary or full-cast adaptation is never matched on its own to the book itself, and "Volume II", "Book Two" and "#2" are the same volume.
 - **Nothing lost when a site struggles**: a tracker that's busy, rate-limiting or down keeps your updates queued (without counting them as failed) and is left alone for a while before it's asked again. Goodreads' and StoryGraph's bot checks are cleared the way a browser would, instead of asking you to sign in again, and only a real sign-out does. Reading dates a tracker didn't take are tried again on the next syncs.
 
 </details>
@@ -209,10 +214,10 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **KOReader highlights, notes and bookmarks** from its own files on the same phone, over your Wi-Fi from KOReader on a Kindle, Kobo or PocketBook (its built-in SSH server, no plugin), or from HighlightSync / AnnotationSync on WebDAV.
 - **Moon+ Reader** through its WebDAV sync, and **Librera** through its sync folder.
 - **Paper books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours.
-- **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Backup).
+- **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Share a story's page from your browser (an AO3 work, say) to Readync and it's added as a book, with its title, author and cover. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Backup).
 - **Send to CrossPoint** over your Wi-Fi (Sync › Devices): a book's copy, an EPUB from any app or catalog, or a web novel. **Find a web novel** on Royal Road, Scribble Hub or AO3 (search, a link, or Royal Road's lists by genre), download it as one EPUB with a cover, and **Update** / **Check all** / **Update all** add only new chapters, with your reading place and highlights kept.
 - **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Spotify, Storytel and Micro.blog.
-- **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved to "Send to Readync" in Mihon's save screen: at once) or automatically (within a minute or so), sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
+- **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue; trades, graphic novels and one-shots as books of their own, by your page in them), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved in Mihon's folder: within seconds) or automatically, sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
 - **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
 
 <details>
@@ -221,7 +226,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - KOReader highlights and bookmarks can be put on a CrossPoint device (highlights **on their exact words**), and CrossPoint highlights and bookmarks go back to KOReader: over Wi-Fi with no plugin (KOReader takes them in when you next open the book, KOReader 2025.04 or later), or through HighlightSync / AnnotationSync. A book known only by KOReader's ID can be named from its highlights' own words.
 - **Bookmarks**: your CrossPoint bookmarks on each book, with their page from the book's EPUB; turn one into a highlight by tapping its first and last word, the whole page, a photo of the screen, or typed words. Handy on readers without touch. Add a book's EPUB yourself, or copy it from KOReader.
 - Web novels are linked from the link inside your EPUB (FanFicFare, WebToEpub) or found by title. The book page shows your chapter and how many are out past your copy.
-- Audiobooks keep pace with the ebook **chapter by chapter**: the audiobook's chapters are matched to the book's by their titles (from the server's ebook or a copy kept on the phone), so intros and credits don't throw the place off. On Audiobookshelf the place is then made **exact to the sentence**: a minute and a half of the audio around it is fetched and the narrator's pauses (breaths between sentences, longer waits at paragraph ends and breaks) are lined up with where the book's sentences and paragraphs end. When the pauses aren't sure and you have Gemma 4 as the on-device AI, a few seconds are played to it and the words it hears are found in the book. All on the phone; nothing is kept, and each place found makes the next one more exact. **Match chapters** sets them by hand, **Resume in Spotify** starts from your place, and **Not the right spot?** fixes the match. A service also linked on your crosspoint-sync server is never sent the same thing twice.
+- Audiobooks keep pace with the ebook **chapter by chapter**: the audiobook's chapters are matched to the book's by their titles (from the server's ebook, or the book's copy on the phone: from your catalogs, an EPUB file you pick, or your CrossPoint over Wi-Fi, fetched by itself for a book with an audiobook), so intros and credits don't throw the place off. On Audiobookshelf the place is then made **exact to the sentence**: a minute and a half of the audio around it is fetched and the narrator's pauses (breaths between sentences, longer waits at paragraph ends and breaks) are lined up with where the book's sentences and paragraphs end. When the pauses aren't sure, the phone's own offline voice reads that stretch of the book and its sound is laid along the narrator's (taken only when it clearly fits; works with the voice your phone already has for the book's language). When that isn't sure either and you have Gemma 4 as the on-device AI, a few seconds are played to it and the words it hears are found in the book. All on the phone; nothing is kept, and each place found makes the next one more exact. **Match chapters** sets them by hand, **Resume in Spotify** starts from your place, and **Not the right spot?** fixes the match. A service also linked on your crosspoint-sync server is never sent the same thing twice.
 </details>
 
 </details>
@@ -292,7 +297,6 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Pen marks and margin notes**: snap a page you've underlined and written on, and the on-device AI picks the underlined passage and your note.
 - **Quote → book**: share or paste a quote (or a screenshot of one) and Readync says which book it's from.
 - **Go deeper**: the author's interviews, podcasts and readers' discussions; and with a copy of the book, the food in it, with a recipe search for each dish.
-- **In other languages**: which languages a book is out in (Indian languages first), with that edition's title and price.
 - **On screen**: a film or series of a book in the news shows on its page: read it before you watch.
 - **Where's that book?** Shelf photos remember where each book stands at home; search "living room" in Library.
 - **Remember what you read**: non-fiction highlights you keep in the daily review come back after 3, 7, 21 and 60 days.
@@ -401,6 +405,7 @@ Either way, you stay signed in to all your trackers.
 | Fable | ✅ | optional | ✅ | ✅ |
 | Pagebound | ✅ | optional | ✅ | ✅ |
 | Seekquel | ✅ (and your reading time and pages, day by day) | ✅ | rating | source of dates |
+| Embertale (beta) | ✅ (and your reading time, as a KOReader device) | — | rating | — |
 | LibraryThing | — (it has none) | — | ✅ | ✅ (a reread gets its own dates) |
 | Literal | both ways | both ways (moments) | ✅ (half stars) | — |
 | BookWyrm | both ways | both ways (quotes) | ✅ | ✅ |
@@ -447,7 +452,7 @@ Either way, you stay signed in to all your trackers.
 | Spotify audiobooks | read only | — | Listening ahead moves the book; Resume in Spotify |
 | Micro.blog | ✅ | ✅ | Currently reading and Finished reading shelves |
 
-**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Books and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Sources. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest and Google Books bring those books' highlights and notes too.
+**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Books and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Sources. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest, Google Books and BookOrbit bring those books' highlights and notes too.
 
 ### Highlight exports
 

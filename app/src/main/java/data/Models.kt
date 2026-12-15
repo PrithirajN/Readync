@@ -989,6 +989,12 @@ data class Book(
     val isbn: String? = null,
     /** For a manga or comic volume: where you are in it ("Issue #50, page 12", "Chapter 44 read"). */
     val place: String? = null,
+    /** Your own shelves for it ("Comfort reads"), sent on as shelves, tags, lists or collections where you choose. */
+    val shelves: List<String> = emptyList(),
+    /** One of your favourites. */
+    val favorite: Boolean = false,
+    /** A copy you own. */
+    val owned: Boolean = false,
 ) {
     val percent: Int get() = Math.round(percentage * 100).toInt().coerceIn(0, 100)
     /**
@@ -998,6 +1004,10 @@ data class Book(
     val shownPercentage: Double get() = if (status == ReadStatus.FINISHED) 1.0 else percentage
     val shownPercent: Int get() = Math.round(shownPercentage * 100).toInt().coerceIn(0, 100)
     /** A manga or comic volume (or single issue) counted from chapters: not a web novel, not a novel. */
+    /** Where you are, as shown under the title: a "Page N" follows the page kept for the book; none once finished. */
+    val shownPlace: String? get() = place?.takeIf { status != ReadStatus.FINISHED }?.let { p ->
+        if (currentPage != null && Regex("""Page \d+""").matches(p)) "Page $currentPage" else p
+    }
     val isMangaOrComic: Boolean get() = (listOf(document) + aliases).any { it.startsWith("manga:") || it.startsWith("comic:") }
     /** Without web-novel tags: "The Doomsday Reaver [LitRPG, …]" shows as "The Doomsday Reaver". */
     val displayTitle: String get() = title?.let { t -> t.replace(Regex("\\s*\\[[^\\]]*\\]"), " ").replace(Regex("\\s+"), " ").trim().ifEmpty { t } }
@@ -1030,6 +1040,11 @@ data class Book(
         .put("manualAt", manualAt ?: JSONObject.NULL)
         .put("isbn", isbn ?: JSONObject.NULL)
         .put("place", place ?: JSONObject.NULL)
+        .apply {
+            if (shelves.isNotEmpty()) put("shelves", jsonArrayOf(shelves))
+            if (favorite) put("favorite", true)
+            if (owned) put("owned", true)
+        }
 
     companion object {
         fun fromJson(o: JSONObject) = Book(
@@ -1057,6 +1072,9 @@ data class Book(
             manualAt = o.long("manualAt"),
             isbn = o.str("isbn"),
             place = o.str("place"),
+            shelves = o.arr("shelves")?.strings() ?: emptyList(),
+            favorite = o.bool("favorite"),
+            owned = o.bool("owned"),
         )
     }
 }
@@ -1145,6 +1163,8 @@ data class BookFacts(
     val at: Long = 0,
     /** Which way of looking this came from; older lookups are redone. */
     val version: Int = VERSION,
+    /** ISFDB's series and awards (15 Dec), asked apart from the rest and kept when the rest is looked up again. */
+    val isfdb: IsfdbFacts? = null,
 ) {
     val isEmpty: Boolean get() = series == null && rating == null && year == null && pace == null &&
         moods.isEmpty() && genres.isEmpty() && tropes.isEmpty() && warnings.isEmpty() && ratingsCount == null
@@ -1184,6 +1204,7 @@ data class BookFacts(
         .put("sources", JSONArray(sources))
         .put("at", at)
         .put("version", version)
+        .put("isfdb", isfdb?.toJson() ?: JSONObject.NULL)
 
     companion object {
         /** 2: StoryGraph and Seekquel joined Hardcover. */
@@ -1210,6 +1231,7 @@ data class BookFacts(
                 sources = sources,
                 at = o.optLong("at"),
                 version = o.optInt("version", 1),
+                isfdb = IsfdbFacts.fromJson(o.optJSONObject("isfdb")),
             )
         }
     }
@@ -1771,9 +1793,11 @@ data class PriceWatch(
     }
 }
 
-data class ReadDay(val pages: Int? = null, val minutes: Int? = null, val reached: Double? = null, val source: String) {
+/** [est]: the minutes (and, for source "estimate", the pages) were worked out by [io.github.prithirajn.readync.sync.ReadPace], not measured. */
+data class ReadDay(val pages: Int? = null, val minutes: Int? = null, val reached: Double? = null, val source: String, val est: Boolean = false) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         pages?.let { put("p", it) }; minutes?.let { put("m", it) }; reached?.let { put("r", it) }; put("s", source)
+        if (est) put("e", true)
     }
 
     companion object {
@@ -1782,6 +1806,7 @@ data class ReadDay(val pages: Int? = null, val minutes: Int? = null, val reached
             minutes = if (o.has("m")) o.optInt("m") else null,
             reached = if (o.has("r")) o.optDouble("r").takeIf { !it.isNaN() } else null,
             source = o.optString("s", "imported"),
+            est = o.optBoolean("e", false),
         )
     }
 }

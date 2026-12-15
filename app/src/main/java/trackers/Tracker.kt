@@ -541,6 +541,30 @@ interface Tracker {
     /** One line under the highlights switch saying where they go. */
     val highlightsNote: String get() = ""
 
+    /**
+     * The book's own page on this tracker's site, to check the match is the right book and edition.
+     * Null when there's no page to open. May ask the tracker (a slug or edition it doesn't keep in the link).
+     */
+    fun bookPageUrl(session: Session, link: Link): String? = null
+
+    // ---- Your shelves, favourites and owned books ----
+
+    /** Your shelves go here as its own shelves, tags, lists or collections. */
+    val takesShelves: Boolean get() = false
+    /** What a shelf is called here, for the settings line ("shelf", "tag", "list", "collection"). */
+    val shelfWord: String get() = "shelf"
+    /** It has favourites (a shelf, list or button). */
+    val takesFavorites: Boolean get() = false
+    /** It can mark a book as one you own. */
+    val takesOwned: Boolean get() = false
+
+    /** Puts the book on (or takes it off) your shelf [name] there. True when something changed. */
+    fun setOnShelf(session: Session, link: Link, name: String, on: Boolean): Boolean = false
+    /** Adds the book to (or takes it off) your favourites there. True when something changed. */
+    fun setFavorite(session: Session, link: Link, on: Boolean): Boolean = false
+    /** Marks the book as owned (or not) there. True when something changed. */
+    fun setOwned(session: Session, link: Link, owned: Boolean): Boolean = false
+
     /** True when each highlight is its own entry there anyway (so each is sent alone, keeping its id). */
     val oneEntryPerHighlight: Boolean get() = false
 
@@ -603,7 +627,7 @@ object Trackers {
             LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker, KitsuTracker,
             // Reading apps and servers, as crosspoint-sync connects them.
             ReadwiseReaderTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker, EmbyTracker,
-            BookOrbitTracker, SpotifyTracker, ReadestTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
+            BookOrbitTracker, SpotifyTracker, ReadestTracker, EmbertaleTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
             BookLoreTracker, CalibreWebTracker, StumpTracker, KoboTracker, PocketBookTracker, PlexTracker, StorytelTracker,
         )
     fun byId(id: String): Tracker? = all.firstOrNull { it.id == id }

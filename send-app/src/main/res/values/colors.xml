@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#F6EFE4</color>
-    <color name="card">#EDE3D4</color>
-    <color name="ink">#22161B</color>
-    <color name="dim">#6B5A60</color>
-    <color name="line">#D9CCBA</color>
-    <color name="bad">#C8323F</color>
+    <!-- Readync's paper and inks (ui/theme/Theme.kt), by day. -->
+    <color name="page">#F2F1E6</color>
+    <color name="card">#FAF9F0</color>
+    <color name="ink">#1E1A16</color>
+    <color name="dim">#6E665C</color>
+    <color name="line">#E2DFD2</color>
+    <color name="bad">#D23C2A</color>
+    <color name="red">#E8323F</color>
+    <color name="teal">#12A493</color>
+    <color name="yellow">#F5A800</color>
+    <color name="screen">#170A10</color>
+    <color name="screenText">#F7EAD9</color>
+    <color name="screenDim">#B39A8B</color>
+    <color name="onRed">#FFFFFF</color>
 </resources>

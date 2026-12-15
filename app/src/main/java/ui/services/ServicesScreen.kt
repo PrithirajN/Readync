@@ -139,7 +139,8 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     LaunchedEffect(pendingAction) {
         (pendingAction as? AppAction.ServicePage)?.let {
             // "share" and "devices" are tabs of this page, "log" a sheet on it; the rest are its screens.
-            when (it.page) { "share" -> servicesTab = 2; "devices" -> servicesTab = 3; "log" -> showLog = true; "add-source" -> { servicesTab = 1; addingSource = true }; else -> page = it.page }
+            when (it.page) { "share" -> servicesTab = 2; "devices" -> servicesTab = 3; "log" -> showLog = true; "add-source" -> { servicesTab = 1; addingSource = true }
+                else -> if (it.page.startsWith("link:")) Trackers.byId(it.page.removePrefix("link:"))?.let { t -> signingIn = t } else page = it.page }
             AppActions.pending.value = null
         }
     }
@@ -441,6 +442,8 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     }
                 }
                 } }
+                // The simpler layout's extras, switched on here (13 Dec).
+                if (FirstRun.simple(state)) { VSpace(20); MoreFeaturesCard(vm, state) }
                 // Under every tab: the log and the diagnostics file, for when something doesn't go through.
                 VSpace(20)
                 DiagnosticsRow(onLog = { showLog = true })
@@ -732,6 +735,26 @@ internal fun SettingsSheet(title: String, onClose: () -> Unit, content: @Composa
             Text(title, style = CpType.section, color = c.text, modifier = Modifier.riseIn(0))
             VSpace(14)
             Column(Modifier.riseIn(1)) { content() }
+        }
+    }
+}
+
+/**
+ * More features (13 Dec): a new install starts with Library, Highlights and Sync; the other tabs
+ * are switched on here, each with a line on what it's for, or everything at once.
+ */
+@Composable
+internal fun MoreFeaturesCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    DeviceLabel("More features", color = c.quiet, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+    RisoList {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            ThreadsSwitch("Stats", "Your goal, streaks, reading speed, when you'll finish, and your year as a story", state.extras[FirstRun.SHOW_STATS] == "1") { vm.setExtra(FirstRun.SHOW_STATS, if (it) "1" else null) }
+            ThreadsSwitch("Discover", "New books in your series, price drops, catalogs and book news", state.extras[FirstRun.SHOW_DISCOVER] == "1") { vm.setExtra(FirstRun.SHOW_DISCOVER, if (it) "1" else null) }
+            Text(
+                "Show everything", style = CpType.bodyStrong, color = c.accentText,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).bouncyClickable(RoundedCornerShape(10.dp), onClickLabel = "Show every tab") { vm.setExtra(FirstRun.SIMPLE, null) }.padding(vertical = 10.dp),
+            )
         }
     }
 }

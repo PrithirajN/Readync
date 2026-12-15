@@ -352,6 +352,37 @@ internal fun AppViewModel.toggleBookCopy(document: String) {
     }
 }
 
+/** Keeps an EPUB file you picked ([uri]) as the book's copy. */
+internal fun AppViewModel.useCopyFile(document: String, uri: android.net.Uri) {
+    val app = getApplication<Application>()
+    val b = store.snapshot.books[document] ?: return
+    viewModelScope.launch {
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                val name = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Couldn't read that file")
+                io.github.prithirajn.readync.source.BookCopies.keepOwn(app, b, bytes, io.github.prithirajn.readync.source.BookCopies.FROM_FILE, name)
+            }
+        }
+        r.onSuccess { c -> notify(if (c.checked?.startsWith("⚠") == true) "Kept, but it may not be this book" else "Kept your file as the book's copy", c.checked?.removePrefix("⚠ ") ?: b.displayTitle) }
+            .onFailure { e -> notify("Couldn't keep the file", e.message ?: "Something went wrong", error = true) }
+    }
+}
+
+/** Takes the book's file from your CrossPoint (File transfer open, same Wi-Fi) as its copy. */
+internal fun AppViewModel.copyFromReader(document: String) {
+    val app = getApplication<Application>()
+    val b = store.snapshot.books[document] ?: return
+    val copies = io.github.prithirajn.readync.source.BookCopies
+    if (document in copies.busy.value) { notify("Already getting a copy of it"); return }
+    notify("Getting it from your CrossPoint", b.displayTitle)
+    viewModelScope.launch {
+        val r = withContext(Dispatchers.IO) { runCatching { copies.fromReader(app, store, b) } }
+        r.onSuccess { c -> notify("Kept the copy from your CrossPoint", "${b.displayTitle} · ${c.size / 1024} KB") }
+            .onFailure { e -> notify("Couldn't get it from your CrossPoint", e.message ?: "Something went wrong", error = true) }
+    }
+}
+
 /** Checks the app's copy of a book is really it (its title, author, length, and your highlights in it). */
 internal fun AppViewModel.recheckCopy(document: String) {
     val app = getApplication<Application>()
@@ -975,7 +1006,8 @@ internal fun AppViewModel.seriesOf(book: io.github.prithirajn.readync.data.Book)
     val title = io.github.prithirajn.readync.sync.MangaSources.seriesTitleOf(book.title ?: return null)
     val s = store.snapshot
     val base = io.github.prithirajn.readync.sync.Matcher.baseTitle(title)
-    val key = s.comicMaps.entries.firstOrNull { io.github.prithirajn.readync.sync.Matcher.baseTitle(it.value.title) == base }?.key
+    val key = docs.firstNotNullOfOrNull { s.extras[io.github.prithirajn.readync.sync.Collected.seriesKey(it)] }
+        ?: s.comicMaps.entries.firstOrNull { io.github.prithirajn.readync.sync.Matcher.baseTitle(it.value.title) == base }?.key
         ?: s.mangaMaps.entries.firstOrNull { io.github.prithirajn.readync.sync.Matcher.baseTitle(it.value.title) == base }?.key
         ?: ("-3:" + io.github.prithirajn.readync.sync.MangaSources.loggedKey(title).removePrefix("logged:"))
     return Triple(key, title, comic)
@@ -991,6 +1023,22 @@ internal fun AppViewModel.setComicPerVolume(key: String, per: Int?) {
                     comicMaps = if (per == null) st.comicMaps - key else st.comicMaps,
                     comicMissing = st.comicMissing - key,
                 )
+            }
+            io.github.prithirajn.readync.sync.Primary.within("mihon") { SyncEngine(store).pullManga() }
+        }
+    }
+}
+
+/**
+ * How a series is read: as whole books (collected editions) or by issue or chapter; null goes back
+ * to what its chapter names say. Its books are placed again at once.
+ */
+internal fun AppViewModel.setSeriesForm(key: String, form: String?) {
+    viewModelScope.launch {
+        io {
+            store.update { st ->
+                val k = io.github.prithirajn.readync.sync.Collected.formKey(key)
+                st.copy(extras = if (form == null) st.extras - k else st.extras + (k to form))
             }
             io.github.prithirajn.readync.sync.Primary.within("mihon") { SyncEngine(store).pullManga() }
         }

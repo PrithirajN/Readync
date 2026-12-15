@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page">#1A1216</color>
-    <color name="card">#251A1F</color>
-    <color name="ink">#F2E7D8</color>
-    <color name="dim">#B9A99A</color>
-    <color name="line">#3A2C32</color>
-    <color name="bad">#FF6B77</color>
+    <!-- By night: dark plum paper, bone-coloured text, the inks bright. -->
+    <color name="page">#170A10</color>
+    <color name="card">#29151E</color>
+    <color name="ink">#F7EAD9</color>
+    <color name="dim">#C4A994</color>
+    <color name="line">#33202A</color>
+    <color name="bad">#FF6B6B</color>
+    <color name="red">#FF4152</color>
+    <color name="teal">#2DD4C3</color>
+    <color name="yellow">#FFB511</color>
+    <color name="screen">#0E0509</color>
+    <color name="screenText">#F7EAD9</color>
+    <color name="screenDim">#9C8577</color>
+    <color name="onRed">#14080B</color>
 </resources>

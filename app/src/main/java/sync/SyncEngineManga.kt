@@ -228,16 +228,23 @@ internal fun SyncEngine.pullManga() {
     // What's been read of each series, for its volumes' issue and chapter lists.
     store.update { st -> st.copy(seriesRead = st.seriesRead + active.associate { s -> s.key to seriesReadOf(s) }) }
     for (s in active) {
+        val form = Collected.formOf(store.snapshot.extras, s)
+        val wasForm = store.snapshot.extras[Collected.nowKey(s.key)]
+        if (form == Collected.WHOLE) {
+            moved += pullWhole(s, docsToQueue, replace = wasForm != Collected.WHOLE)
+            continue
+        }
+        if (wasForm != Collected.PARTS) store.update { st -> st.copy(extras = st.extras + (Collected.nowKey(s.key) to Collected.PARTS)) }
         if (ComicIssues.isComic(s)) {
             val id = comicId(s)
             val cm = comicMap(s, now, mayLookUp()) { mangaLookups++ }
             if (cm != null) {
                 val pages = store.snapshot.pagesPer[s.key] ?: ComicIssues.TYPICAL_ISSUE_PAGES
                 moved += applyMangaBooks(s, ComicIssues.volumes(cm, s.chapters, pages), docsToQueue, comic = false,
-                    docOf = { "comic:$id:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) },
+                    docOf = { "comic:$id:v${it.volume}" }, titleOf = { MangaVolumes.title(MangaSources.seriesTitleOf(s.title), it.volume) },
                     numbersOf = { p -> cm.volumes.firstOrNull { it.number == p.volume }?.issues.orEmpty() })
                 // Issues not collected yet stay single issues until their volume is out.
-                if (cm.exact) moved += applyMangaBooks(s, ComicIssues.uncollected(cm, s.chapters, pages), docsToQueue, comic = true, docOf = { "comic:$id:${it.volume}" }, titleOf = { ComicIssues.title(s.title, it.volume) })
+                if (cm.exact) moved += applyMangaBooks(s, ComicIssues.uncollected(cm, s.chapters, pages), docsToQueue, comic = true, docOf = { "comic:$id:${it.volume}" }, titleOf = { ComicIssues.title(MangaSources.seriesTitleOf(s.title), it.volume) })
                 // A single issue that's now counted in its volume isn't a book of its own any more.
                 val collected = cm.volumes.flatMap { it.issues }.toSet()
                 store.update { st ->
@@ -300,6 +307,38 @@ internal fun SyncEngine.pullManga() {
     }
     runCatching { adoptTrackerNames(store) }
     if (moved > 0) store.log(if (mihon != null) "mihon" else if (anilist != null) "anilist" else "logged", "$moved manga volume${if (moved == 1) "" else "s"} or comic issue${if (moved == 1) "" else "s"} moved ahead")
+}
+
+/**
+ * A series read as whole books (collected editions, a graphic novel, one-shots): each book's place
+ * is your page in it. Its single issues or chapter-count volumes, if any were made before, go.
+ */
+internal fun SyncEngine.pullWhole(s: io.github.prithirajn.readync.source.MihonBackup.Series, docsToQueue: MutableSet<String>, replace: Boolean): Int {
+    val snap = store.snapshot
+    val comic = s.comic ?: (ComicIssues.isComic(s) || (s.anilistId == null && s.malId == null && s.mangaUpdatesId == null))
+    val estId = "x" + java.lang.Long.toString(s.key.hashCode().toLong() and 0xffffffffL, 36)
+    val prefix = if (comic) "comic:${comicId(s)}:v" else "manga:${snap.mangaMaps[s.key]?.takeIf { !it.estimated && it.source != "you" }?.mangadexId ?: estId}:v"
+    val books = Collected.of(s)
+    val single = s.chapters.count { it.name.isNotBlank() } == 1
+    val byLabel = books.associateBy { it.label }
+    val moved = applyMangaBooks(s, books.map { it.progress }, docsToQueue, comic = comic,
+        docOf = { prefix + it.volume }, titleOf = { p -> Collected.title(s.title, byLabel.getValue(p.volume), single) },
+        whole = true, oldTitleOf = { p -> MangaVolumes.title(s.title, p.volume) }, replace = replace)
+    store.update { st ->
+        // Single issues of this series made before (read as issues) aren't books of their own now.
+        val id = if (comic) comicId(s) else null
+        val gone = if (id == null) emptySet() else st.books.keys.filter { k ->
+            k.startsWith("comic:$id:") && !k.startsWith("comic:$id:v") && st.books[k]?.origin in MANGA_ORIGINS &&
+                st.links.values.none { l -> l.document == k && l.source == io.github.prithirajn.readync.data.LinkSource.MANUAL }
+        }.toSet()
+        st.copy(
+            books = st.books - gone, links = st.links.filterValues { it.document !in gone }, pending = st.pending.filterValues { it.document !in gone },
+            // The estimate of issues a volume doesn't apply to whole books.
+            comicMaps = st.comicMaps[s.key]?.takeIf { !it.exact }?.let { st.comicMaps - s.key } ?: st.comicMaps,
+            extras = st.extras + (Collected.nowKey(s.key) to Collected.WHOLE),
+        )
+    }
+    return moved
 }
 
 /**
@@ -381,6 +420,15 @@ internal fun SyncEngine.applyMangaBooks(
     held: Boolean = false,
     /** The chapters or issues in a volume, for its start and finish days from your log. */
     numbersOf: (MangaVolumes.Progress) -> List<Double> = { listOfNotNull(it.lastChapter) },
+    /**
+     * Whole books (a collected edition, a graphic novel): the place is the page you're on out of
+     * the book's own page count, and Mihon's place is taken as it is, lower too.
+     */
+    whole: Boolean = false,
+    /** The title it had before (read another way): a book still called that takes the new one. */
+    oldTitleOf: ((MangaVolumes.Progress) -> String)? = null,
+    /** The way the series is read just changed: its books are placed again even if you set them by hand. */
+    replace: Boolean = false,
 ): Int {
     val now = System.currentTimeMillis() / 1000
     var moved = 0
@@ -388,6 +436,8 @@ internal fun SyncEngine.applyMangaBooks(
         val books = st.books.toMutableMap()
         val links = st.links.toMutableMap()
         val removed = HashMap(st.removedBooks)
+        val extras = HashMap(st.extras)
+        val backAt = HashMap(st.backAt)
         for (v in progress) {
             val doc = docOf(v)
             val title = titleOf(v)
@@ -396,7 +446,7 @@ internal fun SyncEngine.applyMangaBooks(
             val days = nums.mapNotNull { s.issueDates[it] }
             val startDay = days.mapNotNull { it.first ?: it.second }.minOrNull()
             val finishDay = if (v.finished) (nums.lastOrNull()?.let { s.issueDates[it]?.second } ?: days.mapNotNull { it.second }.maxOrNull()) else null
-            val place = placeIn(s, v, comic || ComicIssues.isComic(s))
+            val place = if (whole) (if (v.finished) "Finished" else v.page?.let { "Page $it" }) else placeIn(s, v, comic || ComicIssues.isComic(s))
             val existing = books[doc] ?: books.values.firstOrNull { doc in it.aliases }
                 ?: books.values.firstOrNull { b ->
                     !b.held && b.title != null && (
@@ -420,7 +470,9 @@ internal fun SyncEngine.applyMangaBooks(
                     startedAt = startDay,
                     finishedAt = if (v.finished) (finishDay ?: v.lastReadAt ?: now) else null,
                     place = if (held) place?.let { "$it \u00B7 volume not out yet" } else place, held = held,
+                    currentPage = if (whole) v.page else null,
                 )
+                extras[Collected.seriesKey(doc)] = s.key
                 if (!held) {
                     // New books start paused unless "Auto-sync new books" is on: you turn each on yourself.
                     if (st.settings.autoEnableNewBooks) docsToQueue += doc
@@ -446,7 +498,44 @@ internal fun SyncEngine.applyMangaBooks(
                 moved++
                 continue
             }
-            val ahead = v.percent > existing.percentage + 0.005 || (v.finished && existing.status != ReadStatus.FINISHED)
+            val ex: Book = existing!!
+            extras[Collected.seriesKey(ex.document)] = s.key
+            // Progress you set by hand (lower, or a status) stays until you read further in Mihon after it.
+            val yours = !replace && ex.manualAt != null && (v.lastReadAt ?: 0L) <= ex.manualAt
+            if (whole) {
+                var b = ex
+                if (ex.document != doc && doc !in b.aliases) b = b.copy(aliases = b.aliases + doc)
+                oldTitleOf?.let { old -> if (b.origin in MANGA_ORIGINS && b.title == old(v) && b.title != title) b = b.copy(title = title) }
+                val pages = b.pageCount?.takeIf { it > 0 }
+                val pct = when {
+                    v.finished -> 1.0
+                    v.page != null && pages != null -> (v.page.toDouble() / pages).coerceIn(0.0, 0.99)
+                    else -> v.percent
+                }
+                val st2 = if (v.finished || (ex.status == ReadStatus.FINISHED && !replace)) ReadStatus.FINISHED else ReadStatus.READING
+                // A book of yours from elsewhere that this joined only moves ahead.
+                val ours = ex.origin in MANGA_ORIGINS
+                val changed = (if (ours) kotlin.math.abs(pct - ex.percentage) > 0.0005 else pct > ex.percentage + 0.005) ||
+                    (st2 != ex.status && (ours || st2 == ReadStatus.FINISHED)) || (replace && ours && b.place != place)
+                if (!yours && changed) {
+                    // Mihon's page is where you are in the book: lower too (trackers further along are brought back).
+                    if (pct < ex.percentage - 0.0005 && st2 != ReadStatus.FINISHED) backAt[b.document] = maxOf(now, ex.timestamp + 1)
+                    b = b.copy(
+                        percentage = if (st2 == ReadStatus.FINISHED) 1.0 else pct, status = st2, place = place,
+                        currentPage = if (st2 == ReadStatus.FINISHED) pages ?: b.currentPage else v.page ?: b.currentPage,
+                        pagesRead = pages?.let { Math.round((if (st2 == ReadStatus.FINISHED) 1.0 else pct) * it).toInt() } ?: b.pagesRead,
+                        timestamp = maxOf(now, ex.timestamp + 1),
+                        startedAt = b.startedAt ?: startDay,
+                        finishedAt = if (st2 == ReadStatus.FINISHED) b.finishedAt ?: v.lastReadAt ?: now else b.finishedAt,
+                        manualAt = if (replace) null else b.manualAt,
+                    )
+                    docsToQueue += b.document
+                    moved++
+                }
+                books[b.document] = b
+                continue
+            }
+            val ahead = !yours && (v.percent > existing.percentage + 0.005 || (v.finished && existing.status != ReadStatus.FINISHED))
             var b = existing
             if (existing.document != doc && doc !in b.aliases) b = b.copy(aliases = b.aliases + doc)
             if (ahead || (b.place == null && place != null)) b = b.copy(place = place, coverUrl = b.coverUrl ?: s.coverUrl)
@@ -458,6 +547,8 @@ internal fun SyncEngine.applyMangaBooks(
                     status = if (existing.status == ReadStatus.FINISHED || v.finished) ReadStatus.FINISHED else ReadStatus.READING,
                     timestamp = maxOf(now, existing.timestamp + 1),
                     pagesRead = if (pages != null && pages > 0) Math.round(pct * pages).toInt().coerceIn(0, pages) else b.pagesRead,
+                    // The page you once set by hand is behind now: the volume's page follows the new place.
+                    currentPage = if (pages != null && pages > 0) Math.round(pct * pages).toInt().coerceIn(0, pages) else null,
                     finishedAt = b.finishedAt ?: if (v.finished) (v.lastReadAt ?: now) else null,
                 )
                 docsToQueue += b.document
@@ -472,7 +563,7 @@ internal fun SyncEngine.applyMangaBooks(
             }
             books[b.document] = b
         }
-        st.copy(books = books, links = links, removedBooks = removed)
+        st.copy(books = books, links = links, removedBooks = removed, extras = extras, backAt = backAt)
     }
     return moved
 }

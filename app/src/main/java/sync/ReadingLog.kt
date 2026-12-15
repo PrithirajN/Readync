@@ -32,12 +32,16 @@ object ReadingLog {
         val doneAround: LocalDate?,
         /** Seconds spent in each twentieth of the book (5% bands), from sessions that say where they were. */
         val bands: List<Long>,
+        /** Some of the time is worked out from pages at your usual pace (ReadPace), not measured. */
+        val estimated: Boolean = false,
     )
 
     /**
      * A book's time from its sessions (any of [docs]), or from the minutes counted on its reading
      * days when there are no sessions (another app's reading).
      */
+    const val MIN_SITTING_SECS = 120
+
     fun bookTime(sessions: List<ReadingSession>, docs: Set<String>, pageCount: Int?, percent: Double, finished: Boolean,
                  days: Map<String, ReadDay>?, today: LocalDate = LocalDate.now()): BookTime? {
         val mine = sessions.filter { it.document in docs && it.secs > 0 }
@@ -59,6 +63,9 @@ object ReadingLog {
         val secsPerDay = recent.takeIf { it.isNotEmpty() }?.let { (it.sum() / it.size).toInt() }
         val left = if (finished || pageCount == null || secsPerPage == null) null else ((1 - percent).coerceIn(0.0, 1.0) * pageCount * secsPerPage).toLong()
         val done = if (left != null && secsPerDay != null && secsPerDay > 0) today.plusDays(Math.ceil(left.toDouble() / secsPerDay).toLong().coerceAtMost(3650)) else null
+        // A book opened for a moment (to look something up, or the reader waking on it) isn't a sitting;
+        // its seconds still count in the time read.
+        val sittings = mine.filter { it.secs >= MIN_SITTING_SECS }.ifEmpty { mine }
         val bands = LongArray(20)
         for (s in moved) {
             val a = s.fromBp / 500.0
@@ -73,8 +80,8 @@ object ReadingLog {
         }
         return BookTime(
             seconds = total,
-            sessions = mine.size,
-            averageSecs = if (mine.isEmpty()) 0 else (mine.sumOf { it.secs.toLong() } / mine.size).toInt(),
+            sessions = sittings.size,
+            averageSecs = if (sittings.isEmpty()) 0 else (sittings.sumOf { it.secs.toLong() } / sittings.size).toInt(),
             longestSecs = mine.maxOfOrNull { it.secs } ?: 0,
             lastRead = mine.maxOfOrNull { it.start + it.secs },
             secsPerPage = secsPerPage,
@@ -83,6 +90,7 @@ object ReadingLog {
             leftSecs = left,
             doneAround = done,
             bands = bands.toList(),
+            estimated = mine.isEmpty() && days.orEmpty().values.any { it.est && (it.minutes ?: 0) > 0 },
         )
     }
 

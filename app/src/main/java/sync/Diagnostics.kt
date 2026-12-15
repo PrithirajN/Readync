@@ -32,6 +32,7 @@ object Diagnostics {
         line("Readync diagnostics · $version · ${io.github.prithirajn.readync.Edition.name}")
         line("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
         line("Made: ${t(System.currentTimeMillis() / 1000)} · last sync ${t(s.lastRun / 1000)} · running ${s.running}")
+        line("Auto-sync new books: ${if (s.settings.autoEnableNewBooks) "on" else "off (new books start with every tracker off)"}")
         line("CrossPoint server account: ${if (s.account != null) "yes" else "no"} · server's own connectors: ${s.serverLinked.sorted().joinToString().ifEmpty { "none" }} (checked ${t(s.serverLinkedAt / 1000)})")
         line()
         line("== Trackers")
@@ -66,6 +67,39 @@ object Diagnostics {
             s.koLocal?.let { line("folder on this phone: read ok ${t(s.koLocalOkAt / 1000)} · error ${s.koLocalError ?: "-"}") }
             s.kosync?.let { line("KOSync server: ${runCatching { java.net.URI(it.server.trim()).host }.getOrNull() ?: "?"} · ok ${t(s.kosyncOkAt / 1000)} · error ${s.kosyncError ?: "-"}") }
             line("read in KOReader: ${s.koreaderDocs.size} books · titles known ${s.koTitles.size}")
+            line()
+        }
+        // Audiobooks (15 Dec): how listening time is turned into a place in the book, per matched audiobook. No sign-ins.
+        val audioServices = listOf("audiobookshelf", "jellyfin", "emby").filter { s.service(it).linked }
+        if (audioServices.isNotEmpty()) {
+            line("== Audiobooks")
+            val A = io.github.prithirajn.readync.trackers.Anchors
+            fun pc(x: Double) = "${Math.round(x * 1000) / 10.0}%"
+            for (id in audioServices) {
+                val session = Session(s.service(id).credential)
+                val links = s.links.values.filter { it.service == id && it.externalId != null }
+                    .mapNotNull { l -> s.books[l.document]?.let { b -> l to b } }
+                    .sortedByDescending { it.second.timestamp }.take(8)
+                for ((l, b) in links) {
+                    line("${b.title} (${id}): here ${pc(b.percentage)} · last sent ${l.lastPercent ?: "-"}%")
+                    A.of(session, l)?.let { line("    your point: text ${pc(it.text)} = audio ${pc(it.audio)}") }
+                    val map = A.chapterMap(session, l.externalId)
+                    line("    chapters matched: " + when {
+                        map == null -> "not tried"
+                        map.pairs.isEmpty() -> "none" + (if (map.none) " (no copy or no chapters to match)" else "")
+                        else -> "${map.pairs.size}${if (map.manual) " (by you)" else ""}: " + map.pairs.joinToString(" ") { "${pc(it.text)}~${pc(it.audio)}" }
+                    })
+                    val heard = A.heard(session, l.externalId)
+                    line("    places heard: ${heard.size}" + if (heard.isEmpty()) "" else ": " + heard.joinToString(" ") { "${pc(it.text)}~${pc(it.audio)}" })
+                    val fit = A.fit(session, l)
+                    line("    heard places that agree: ${fit.agree}/${fit.checked}${if (fit.otherEdition) " (looks like another edition: listening stopped)" else ""}")
+                    val pts = A.points(session, l)
+                    line("    points used: ${pts.size} · 25% of the audio reads as ${pc(A.audioToText(0.25, pts))} of the book's text (${pc(A.charsToReader(b.document, A.audioToText(0.25, pts)))} on the reader), 50% as ${pc(A.audioToText(0.5, pts))} (${pc(A.charsToReader(b.document, A.audioToText(0.5, pts)))})")
+                    line("    here ${pc(b.percentage)} on the reader is ${pc(A.readerToChars(b.document, b.percentage))} of the book's text")
+                    val copy = io.github.prithirajn.readync.source.BookCopies.get(context, b.document)
+                    line("    copy of the book: " + (copy?.let { "${it.server} · ${it.size / 1024} KB · ${it.title} · ${it.checked ?: "unchecked"}" } ?: "none"))
+                }
+            }
             line()
         }
         line("== Held / jump / refusal marks")

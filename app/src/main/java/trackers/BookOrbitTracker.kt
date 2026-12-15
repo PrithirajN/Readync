@@ -37,6 +37,29 @@ object BookOrbitTracker : Tracker {
     override val highlightsNote = "Added as highlights in BookOrbit's own copy of the book, at their exact place, with your notes."
     override val oneEntryPerHighlight = true
     override val updatesHighlights = true
+
+    /** Highlights made in BookOrbit (its web reader, KOReader, Kobo) come here too, with their notes. */
+    override val bringsHighlights = true
+    override val highlightsForOwnBooks = true
+
+    override fun highlights(session: Session, link: Link): List<Clipping> {
+        val bookId = link.externalId ?: return emptyList()
+        val r = call(session, "GET", "/books/${Http.enc(bookId)}/annotations")
+        if (r.code == 404) return emptyList()
+        check(r)
+        return jsonArrayOrNull(r.body)?.objects().orEmpty().mapNotNull { a ->
+            val id = a.idString("id") ?: return@mapNotNull null
+            // A note on a comic or PDF page has no words: nothing to keep as a highlight.
+            val text = a.str("text")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val at = isoSeconds(a.opt("highlightedAt")).takeIf { it > 0 } ?: isoSeconds(a.opt("createdAt"))
+            Clipping(
+                id = "bookorbit:$id", document = link.document, text = text,
+                note = a.str("note")?.trim()?.takeIf { it.isNotEmpty() },
+                chapter = a.str("chapterTitle")?.takeIf { it.isNotBlank() },
+                createdAt = at.takeIf { it > 0 } ?: (System.currentTimeMillis() / 1000),
+            )
+        }
+    }
     override val privacy = PrivacySupport.PRIVATE_ONLY
     override val privacyNote = "Your own server: nothing is shared."
     override val readsProgress = true
@@ -323,6 +346,52 @@ object BookOrbitTracker : Tracker {
      * Your BookOrbit reading: its Continue reading and Continue listening shelves, plus books once on
      * them that have since left (finished, put down), with progress and your reading status.
      */
+    /**
+     * Your BookOrbit shelves ("collections" in its API) by book: book id -> shelf names. Smart shelves
+     * aren't included (they're worked out from rules, often your reading status). Up to 40 shelves,
+     * 1,000 books each.
+     */
+    fun shelvesByBook(session: Session): Map<String, Set<String>> {
+        val r = call(session, "GET", "/collections")
+        if (r.code == 404) return emptyMap()
+        check(r)
+        val shelves = jsonArrayOrNull(r.body)?.objects().orEmpty()
+        val out = HashMap<String, MutableSet<String>>()
+        for (sh in shelves.take(40)) {
+            val id = sh.optLong("id").takeIf { it > 0 } ?: continue
+            val name = sh.textOf("name")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            for (page in 0 until 10) {
+                val q = JSONObject().put("pagination", JSONObject().put("page", page).put("size", 100))
+                val br = call(session, "POST", "/collections/$id/books/query", q)
+                if (!br.ok) break
+                val o = jsonOrNull(br.body) ?: break
+                val items = o.optJSONArray("items").objs()
+                for (b in items) b.optLong("id").takeIf { it > 0 }?.let { out.getOrPut(it.toString()) { HashSet() } += name }
+                if (items.size < 100) break
+            }
+        }
+        return out
+    }
+
+    private fun shelved(session: Session): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        val statuses = JSONArray().put("reading").put("rereading").put("on_hold").put("read").put("skimmed").put("abandoned")
+        for (page in 0 until 5) {
+            val q = JSONObject()
+                .put("filter", JSONObject().put("type", "group").put("join", "AND").put("rules", JSONArray().put(
+                    JSONObject().put("type", "rule").put("field", "readStatus").put("operator", "includesAny").put("value", statuses))))
+                .put("sort", JSONArray().put(JSONObject().put("field", "addedAt").put("dir", "desc")))
+                .put("pagination", JSONObject().put("page", page).put("size", 200))
+            val r = runCatching { call(session, "POST", "/books/query", q) }.getOrNull() ?: break
+            if (!r.ok) break
+            val o = jsonOrNull(r.body) ?: break
+            val items = o.optJSONArray("items").objs()
+            out += items
+            if (items.size < 200 || out.size >= o.optInt("total", out.size)) break
+        }
+        return out
+    }
+
     override fun library(session: Session): List<LibraryBook> {
         val cards = ArrayList<JSONObject>()
         for (type in listOf("continue-reading", "continue-listening")) {
@@ -331,6 +400,10 @@ object BookOrbitTracker : Tracker {
             check(r)
             cards += jsonOrNull(r.body)?.optJSONArray("books").objs()
         }
+        // Every book you've started, finished, put on hold or abandoned (BookOrbit's library query, POST /books/query
+        // with a readStatus rule): the dashboard only lists what's in progress, so finished and on-hold books never
+        // came in. Newest change first, up to 1,000. Older servers without it: the dashboard alone, as before.
+        cards += shelved(session)
         val now = cards.mapNotNull { it.optLong("id").takeIf { id -> id > 0 }?.toString() }.distinct()
         val earlier = earlierListed(session, "libBooks", now).take(40).mapNotNull { id ->
             runCatching { call(session, "GET", "/books/$id") }.getOrNull()?.takeIf { it.ok }?.let { jsonOrNull(it.body) }

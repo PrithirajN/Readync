@@ -56,7 +56,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** What the ⋯ menu on a book opens. */
-enum class BookAction { EDIT, COVER, SPINE, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK }
+enum class BookAction { EDIT, COVER, SPINE, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK, SHELVES }
 
 /**
  * The companion app's ⋯ menu for a book: edit title & author, change cover, reading dates,
@@ -131,6 +131,12 @@ private fun EditBookSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose
                 NavRow(R.drawable.lucide_calendar_days, "Reading dates", "When you started and finished") { sub = BookAction.DATES }
                 RowDivider()
                 NavRow(R.drawable.lucide_hash, "Print pages", book.pageCount?.let { "$it pages" } ?: "Not set") { sub = BookAction.PAGES }
+                RowDivider()
+                NavRow(
+                    R.drawable.lucide_bookmark, "Shelves, favourite & owned",
+                    listOfNotNull("Favourite".takeIf { book.favorite }, "Owned".takeIf { book.owned }, book.shelves.takeIf { it.isNotEmpty() }?.joinToString(", "))
+                        .joinToString(" · ").ifEmpty { "Your own shelves, sent on to your trackers if you like" },
+                ) { sub = BookAction.SHELVES }
             }
         }
         VSpace(16)
@@ -154,8 +160,8 @@ private fun EditBookSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose
                     RowDivider()
                     NavRow(
                         R.drawable.lucide_book_open,
-                        when { book.document in busy -> "Getting a copy\u2026"; book.document in copies -> "Remove the app's copy"; else -> "Keep a copy for quotes" },
-                        "From your catalogs, for the lines around your quotes",
+                        when { book.document in busy -> "Getting a copy\u2026"; book.document in copies -> "Copy of the book"; else -> "Keep a copy of the book" },
+                        "From your catalogs, an EPUB file or your CrossPoint: for quotes and audiobook places",
                     ) { sub = BookAction.COPY }
                 }
             }
@@ -187,12 +193,13 @@ fun BookActionSheet(vm: AppViewModel, state: Snapshot, book: Book, action: BookA
         BookAction.WEBNOVEL, BookAction.DNF -> {} // opened on the book itself
         BookAction.EDIT_BOOK -> EditBookSheet(vm, state, book, onClose, onRemoved)
         BookAction.PRICE -> androidx.compose.runtime.LaunchedEffect(book.document) { vm.watchPrice(book.document); onClose() }
-        BookAction.COPY -> androidx.compose.runtime.LaunchedEffect(book.document) { vm.toggleBookCopy(book.document); onClose() }
+        BookAction.COPY -> PlainSheet("Copy of the book", onClose) { CopyCard(vm, book, alwaysShow = true) }
         BookAction.EDIT -> EditDetailsSheet(vm, book, onClose)
         BookAction.COVER -> CoverSheet(vm, book, onClose)
         BookAction.SPINE -> SpinePhotoSheet(book, onClose)
         BookAction.DATES -> DatesSheet(vm, book, onClose)
         BookAction.PAGES -> PagesSheet(vm, book, onClose)
+        BookAction.SHELVES -> ShelvesSheet(vm, state, book, onClose)
         BookAction.KOSYNC -> KosyncLinkSheet(vm, state, book, onClose)
         BookAction.MERGE -> MergeSheet(vm, state, book, onClose)
         BookAction.SEPARATE -> ConfirmSheet(
@@ -254,7 +261,10 @@ private fun EditDetailsSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) 
     var tidying by remember { mutableStateOf(false) }
     var tidyNote by remember { mutableStateOf<String?>(null) }
     MenuSheet("Edit title & author", onClose) {
-        Quiet("Saved on crosspoint-sync, so every app sees it. The cover and description are looked up again, and trackers that couldn't find the book try again.")
+        Quiet(
+            if (book.origin == null) "Saved on crosspoint-sync, so every app sees it. The cover and description are looked up again, and trackers that couldn't find the book try again."
+            else "Kept here (${book.origin?.replaceFirstChar { it.uppercase() }} keeps its own name). The cover and description are looked up again, and trackers that couldn't find the book try again."
+        )
         VSpace(16)
         CpTextField(title, { title = it }, "Title")
         VSpace(12)
@@ -482,6 +492,66 @@ internal fun DateField(label: String, day: LocalDate?, modifier: Modifier, onCli
                 color = if (day == null) c.faint else c.text,
             )
         }
+    }
+}
+
+/**
+ * Your own shelves for the book, and whether it's a favourite and a copy you own. With "Send to your trackers" on, they go on as Goodreads shelves, StoryGraph tags,
+ * Pagebound shelves, Fable lists and LibraryThing collections, favourites and owned where there are.
+ */
+@Composable
+private fun ShelvesSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit) {
+    val c = Cp.colors
+    var favorite by remember { mutableStateOf(book.favorite) }
+    var owned by remember { mutableStateOf(book.owned) }
+    var shelves by remember { mutableStateOf(book.shelves) }
+    var typed by remember { mutableStateOf("") }
+    var send by remember { mutableStateOf(state.extras[io.github.prithirajn.readync.sync.Marks.SEND] == "1") }
+    val known = remember(state.books) { io.github.prithirajn.readync.sync.Marks.allShelves(state) }
+    fun add(name: String) {
+        val n = name.trim().take(60)
+        if (n.isNotEmpty() && shelves.none { it.equals(n, true) }) shelves = shelves + n
+        typed = ""
+    }
+    MenuSheet("Shelves, favourite & owned", onClose) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("One of your favourites", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+            CpToggle(favorite, { favorite = it }, "Favourite")
+        }
+        VSpace(8)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("A copy you own", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+            CpToggle(owned, { owned = it }, "Owned")
+        }
+        VSpace(16)
+        Text("Your shelves", style = CpType.bodyStrong, color = c.text)
+        VSpace(6)
+        if (shelves.isEmpty()) Quiet("None yet.")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (s in shelves) PillButton("$s  ✕", { shelves = shelves.filterNot { it == s } })
+        }
+        VSpace(10)
+        CpTextField(typed, { typed = it }, "Add a shelf", placeholder = "e.g. Comfort reads",
+            trailing = { if (typed.isNotBlank()) TextButton({ add(typed) }) { Text("Add", color = c.accentText) } })
+        val others = known.filter { k -> shelves.none { it.equals(k, true) } && (typed.isBlank() || k.contains(typed.trim(), true)) }.take(12)
+        if (others.isNotEmpty()) {
+            VSpace(8)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (k in others) PillButton("+ $k", { add(k) })
+            }
+        }
+        VSpace(16)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Send to your trackers", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+            CpToggle(send, { send = it }, "Send to your trackers")
+        }
+        Quiet("For every book: Goodreads shelves, StoryGraph tags, Pagebound shelves, Fable lists and LibraryThing collections (made there first); favourites and owned where a tracker has them. Only what Readync put there is ever taken off.")
+        VSpace(20)
+        BigButton("Save", {
+            if (typed.isNotBlank()) add(typed)
+            vm.setMarks(book.document, shelves, favorite, owned, send)
+            onClose()
+        })
     }
 }
 

@@ -183,12 +183,8 @@ internal fun MihonCard(
     SectionTitle("Log it yourself")
     VSpace(8)
     LoggedCard(vm, state)
-    if (state.comicMaps.isNotEmpty()) {
-        VSpace(16)
-        SectionTitle("Comics as volumes")
-        VSpace(8)
-        ComicVolumesCard(vm, state)
-    }
+    VSpace(14)
+    Quiet("How each comic or manga is counted (single issues or collected editions, issues a volume, pages) is set on its own page in your library.", color = Cp.colors.faint)
 }
 
 /** How "1, 2, 3, 5, 6" reads: "#1–3, #5–6". */
@@ -204,59 +200,6 @@ internal fun issueRanges(issues: List<Double>): String {
     }
     flush()
     return out.joinToString(", ")
-}
-
-/**
- * Each comic you're reading and how its issues are bundled into volumes: from Hardcover's own
- * volumes when they say which issues they collect, else an estimate you can change.
- */
-@Composable
-internal fun ComicVolumesCard(vm: AppViewModel, state: Snapshot) {
-    val c = Cp.colors
-    var editingVolumes by remember { mutableStateOf<String?>(null) }
-    editingVolumes?.let { k -> ComicVolumesSheet(vm, state, k) { editingVolumes = null } }
-    CpCard {
-        Column(Modifier.padding(16.dp)) {
-            Quiet("Single issues are counted toward the collected volume that holds them, the way book trackers list comics. When Hardcover's or Seekquel's volumes say which issues they collect (\u201CCollects #1\u20136\u201D), that's used; otherwise six issues a volume, the usual trade paperback. You can set each volume's issues yourself.", color = c.faint)
-            for ((key, m) in state.comicMaps.entries.sortedBy { it.value.title.lowercase() }) {
-                VSpace(12)
-                RowDivider()
-                VSpace(12)
-                val custom = state.comicPerVolume[key]
-                Text(m.title, style = CpType.bodyStrong, color = c.text)
-                Quiet(
-                    when {
-                        state.comicCustom[key] != null -> "Set by you \u00B7 ${state.comicCustom[key]!!.volumes.size} volume${if (state.comicCustom[key]!!.volumes.size == 1) "" else "s"}, later ones the same size"
-                        custom != null -> "Your setting: $custom issues a volume"
-                        m.exact -> "From ${io.github.prithirajn.readync.source.ComicCollections.sourceName(m)} \u00B7 ${m.volumes.size} volume${if (m.volumes.size == 1) "" else "s"}"
-                        else -> "Estimated: ${m.perVolume ?: 6} issues a volume"
-                    },
-                    color = c.faint,
-                    maxLines = 1,
-                )
-                val shown = m.volumes.takeLast(3)
-                Quiet(shown.joinToString("  \u00B7  ") { "Vol. ${it.number}: ${issueRanges(it.issues)}" }, maxLines = 2)
-                VSpace(8)
-                PillButton(if (state.comicCustom[key] != null) "Edit volumes (yours)" else "Set which issues each volume holds", { editingVolumes = key })
-                if (state.comicCustom[key] != null) {
-                    // Nothing more: your volumes, carried on at your last one's size.
-                } else if (m.exact && custom == null) {
-                    m.lastIssue?.let { Quiet("Issues after #${io.github.prithirajn.readync.sync.ComicIssues.label(it)} count singly until their volume is out.", color = c.faint) }
-                    VSpace(8)
-                    PillButton("Set issues a volume myself", { vm.setComicPerVolume(key, m.volumes.firstOrNull()?.issues?.size ?: 6) })
-                } else {
-                    VSpace(8)
-                    val per = custom ?: m.perVolume ?: 6
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("\u2212", { if (per > 1) vm.setComicPerVolume(key, per - 1) })
-                        Text("$per a volume", style = CpType.label, color = c.text)
-                        PillButton("+", { if (per < 50) vm.setComicPerVolume(key, per + 1) })
-                        if (custom != null) PillButton("Reset", { vm.setComicPerVolume(key, null) })
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -1037,8 +980,9 @@ internal fun MihonPairSheet(pair: io.github.prithirajn.readync.data.MihonSendPai
             Text("Then, on that device", style = CpType.label, color = c.text)
             VSpace(6)
             listOf(
-                "Backups you make: in Mihon's Create backup, choose Send to Readync in the save screen (\u2630 menu). It's sent the moment you save.",
-                "Automatic backups: in Send to Readync, choose the autobackup folder inside Mihon's folder. Each new one is sent within a minute or so.",
+                "In Send to Readync, choose Mihon's folder (Internal storage \u203a Mihon) once.",
+                "Backups you make: save them in that Mihon folder. Each is sent within seconds.",
+                "Automatic backups go on their own, within a few minutes.",
             ).forEach { t ->
                 Row(Modifier.padding(vertical = 4.dp)) {
                     Text("\u2022", style = CpType.label, color = c.accentText, modifier = Modifier.width(16.dp))

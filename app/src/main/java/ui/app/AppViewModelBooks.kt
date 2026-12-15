@@ -311,6 +311,38 @@ internal fun AppViewModel.addBlocked(trackerId: String): String? {
     }
 }
 
+/**
+ * A story's page shared to Readync (AO3, Royal Road, Scribble Hub, Wattpad…): added as a book from the page's own
+ * title, author and cover, with the story kept on it (chapters, updates), on Want to read. A story already here
+ * opens instead. [done] gets the book, or why it couldn't be added.
+ */
+internal fun AppViewModel.addStory(link: String, done: (String?, String?) -> Unit) {
+    val url = io.github.prithirajn.readync.source.WebNovels.canonical(link.trim())
+        ?: run { done(null, "That isn't a story page on AO3, Royal Road, Scribble Hub, Wattpad or a similar site"); return }
+    store.snapshot.webNovels.entries.firstOrNull { io.github.prithirajn.readync.source.WebNovels.canonical(it.value.url) == url && store.snapshot.books[it.key] != null }
+        ?.let { done(it.key, null); return }
+    viewModelScope.launch {
+        try {
+            val d = io { io.github.prithirajn.readync.source.WebNovels.fetch(url) }
+            val w = d?.web ?: throw IllegalStateException("Couldn't read that story's page; check the link, or try again later (AO3 may need you signed in for some works)")
+            val doc = io {
+                io.github.prithirajn.readync.sync.ManualBooks.add(store, io.github.prithirajn.readync.sync.ManualBooks.Pick(
+                    title = d.title, author = d.authors.joinToString(", ").ifEmpty { null }, coverUrl = d.coverUrl,
+                    pages = d.pages, fraction = 0.0, status = ReadStatus.TO_READ,
+                ))
+            }
+            store.update { s -> s.copy(webNovels = s.webNovels + (doc to w.copy(copyChapters = w.chapters, copyAt = System.currentTimeMillis() / 1000))) }
+            notify("Added", d.title)
+            done(doc, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notify("Couldn't add that story", e.message, error = true)
+            done(null, e.message)
+        }
+    }
+}
+
 /** Sets (or, with a blank [link], forgets) the page of the web novel this book is, after reading it once. */
 internal fun AppViewModel.setStoryLink(document: String, link: String, done: (String?) -> Unit) {
     val l = link.trim()
@@ -517,6 +549,21 @@ internal fun AppViewModel.seekquelAccountSignIn(email: String, password: String,
  * Signed in (or out) on the Seekquel website, for its tags: noted on the Seekquel link, and
  * books' tags looked up again so Seekquel's join them.
  */
+/** Embertale's website cookies kept with its connection (null: signed out there), for reading the shelf back. */
+internal fun AppViewModel.embertaleWebCookies(cookies: String?) {
+    viewModelScope.launch {
+        io {
+            store.updateService(io.github.prithirajn.readync.trackers.EmbertaleTracker.id) { svc ->
+                val session = io.github.prithirajn.readync.trackers.Session(svc.credential)
+                session.data.put("cookies", cookies ?: "")
+                svc.copy(credential = session.encode())
+            }
+        }
+        notify(if (cookies != null) "Signed in on the Embertale website" else "Signed out of the Embertale website",
+            if (cookies != null) "Turn on \"Send my Embertale reading to other trackers\" to bring your Embertale shelf in." else null)
+    }
+}
+
 internal fun AppViewModel.seekquelWebSignedIn(on: Boolean) {
     viewModelScope.launch {
         io {
@@ -594,6 +641,16 @@ internal fun AppViewModel.setOwnCover(document: String, uri: android.net.Uri, do
 internal fun AppViewModel.setCover(document: String, url: String?, done: (String?) -> Unit) =
     edit(if (url == null) "Using the automatic cover" else "Cover changed", done) { editor.setCover(document, url) }
 
+/** Your shelves for a book, whether it's a favourite and owned, and whether these go on to your trackers. */
+internal fun AppViewModel.setMarks(document: String, shelves: List<String>, favorite: Boolean, owned: Boolean, send: Boolean) {
+    store.update { s ->
+        val b = s.books[document] ?: return@update s
+        val extras = if (send) s.extras + (io.github.prithirajn.readync.sync.Marks.SEND to "1") else s.extras - io.github.prithirajn.readync.sync.Marks.SEND
+        s.copy(books = s.books + (document to b.copy(shelves = shelves, favorite = favorite, owned = owned)), extras = extras)
+    }
+    if (send) syncNow(quiet = true)
+}
+
 internal fun AppViewModel.setPages(document: String, pages: Int?, done: (String?) -> Unit) =
     edit("Saved", done) { editor.setPages(document, pages) }
 
@@ -649,6 +706,8 @@ internal fun AppViewModel.loadDetails(document: String) {
     if (SyncEngine.needsFacts(store.snapshot, document)) {
         viewModelScope.launch { io { runCatching { SyncEngine.loadFacts(store, document) } } }
     }
+    // Series and awards from ISFDB: only from here, one book at a time (Isfdb).
+    viewModelScope.launch { io { runCatching { SyncEngine.loadIsfdb(store, document) } } }
     if (!SyncEngine.needsDetails(store.snapshot, b)) return
     viewModelScope.launch { io { runCatching { SyncEngine.loadDetails(store, document) } } }
 }
@@ -664,6 +723,28 @@ internal fun AppViewModel.sendHeld(document: String) {
 }
 
 /** You've checked the match the app found on [tracker]: the book's first sync there goes ahead. */
+/**
+ * Opens the matched book's own page on [tracker] in the browser, to check it's the right book and
+ * edition before confirming or changing the match. Says so when the tracker has no page to open.
+ */
+internal fun AppViewModel.openMatchPage(tracker: io.github.prithirajn.readync.trackers.Tracker, document: String) {
+    val link = store.snapshot.link(tracker.id, document)?.takeIf { it.externalId != null || it.externalUuid != null } ?: return
+    viewModelScope.launch {
+        val url = io {
+            val svc = store.snapshot.service(tracker.id)
+            val session = io.github.prithirajn.readync.trackers.Session(svc.credential)
+            runCatching { tracker.bookPageUrl(session, link) }.getOrNull()
+                .also { if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) } }
+        }
+        if (url == null) { notify("${tracker.name} has no page to open for this book", "Change match shows what it's matched to."); return@launch }
+        runCatching {
+            getApplication<Application>().startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { notify("Couldn't open ${tracker.name}", url, error = true) }
+    }
+}
+
 internal fun AppViewModel.confirmMatch(tracker: io.github.prithirajn.readync.trackers.Tracker, document: String) {
     viewModelScope.launch {
         io {

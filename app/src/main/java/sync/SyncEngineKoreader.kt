@@ -63,6 +63,18 @@ internal fun SyncEngine.pullKosync() {
     val inProgress = own.filter { it.status == null || it.status == ReadStatus.READING || it.status == ReadStatus.PAUSED }
         .sortedByDescending { it.timestamp }
         .take(KOSYNC_ACTIVE)
+    // KOSync can only be asked about books Readync already knows: it has no list of books and no titles.
+    // With none known yet, say so (once a day) and how books arrive, instead of a sync that seems to do nothing.
+    if (own.isEmpty()) {
+        val now = System.currentTimeMillis() / 1000
+        if (now - (store.snapshot.extras["kosync.noBooksSaid"]?.toLongOrNull() ?: 0L) > 86_400) {
+            store.log(null, "KOSync is connected, but it can't list your books (KOReader only sends a place for each book's ID). " +
+                "Use Find my books on Sync › Sources › KOSync (with KOReader matching by file name, your books are found from their names), " +
+                "or bring them in from KOReader's highlights and places through AnnotationSync on WebDAV or Koofr.")
+            store.update { it.copy(extras = it.extras + ("kosync.noBooksSaid" to now.toString())) }
+        }
+        return
+    }
     val rest = own.filter { it !in inProgress }.sortedBy { it.document }
     val start = if (rest.isEmpty()) 0 else store.snapshot.kosyncRotation % rest.size
     val turn = if (rest.isEmpty()) emptyList() else (rest.drop(start) + rest.take(start)).take(KOSYNC_ROTATE)

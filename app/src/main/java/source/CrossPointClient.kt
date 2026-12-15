@@ -246,7 +246,14 @@ class CrossPointClient(private val account: Account) {
 
     /** Every book's pages read and finish date (GET /api/v1/stats/activity). */
     fun activity(tzOffsetMinutes: Int): List<BookActivity> {
-        val o = get("/api/v1/stats/activity?tz=$tzOffsetMinutes")
+        // The server waits at most 3 s for page counts looked up online; "page_counts_pending" above 0 means some
+        // books' pages_read is still missing (crosspoint-sync 1d49390). Asked again a few times while it is.
+        var o = get("/api/v1/stats/activity?tz=$tzOffsetMinutes")
+        var tries = 0
+        while ((o.num("page_counts_pending")?.toInt() ?: 0) > 0 && tries++ < 3) {
+            Thread.sleep(4_000)
+            o = get("/api/v1/stats/activity?tz=$tzOffsetMinutes")
+        }
         return (o.arr("books")?.objects() ?: emptyList()).mapNotNull { b ->
             val d = b.str("document") ?: return@mapNotNull null
             BookActivity(d, b.int("pages_read"), b.long("finished_at"), b.long("started_at"))

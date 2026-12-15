@@ -33,6 +33,8 @@ private val RX_1 = Regex("""(?:p\.?|page)\s*(\d+)""", RegexOption.IGNORE_CASE)
  */
 object LiteralTracker : Tracker {
     override val id = "literal"
+
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalUuid?.let { "https://literal.club/book/$it" }
     override val name = "Literal"
     override val signInKind = SignInKind.PASSWORD
     override val privacy = PrivacySupport.SKIP_PROGRESS

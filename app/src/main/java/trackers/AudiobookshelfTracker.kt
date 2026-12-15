@@ -36,30 +36,89 @@ object AudiobookshelfTracker : Tracker {
     override val bringsPositions = true
     override val serverLogin = ServerLogin(
         serverPlaceholder = "https://abs.example.com",
-        userLabel = null,
-        secretLabel = "API key",
-        secretIsPassword = false,
-        help = "Your Audiobookshelf server's address, and an API key: in Audiobookshelf, Settings › API Keys › Add API key (or your user's API token on older servers).",
-        keptNote = "The key is stored encrypted on this phone; delete it in Audiobookshelf to cut this off.",
+        userLabel = "Username",
+        secretLabel = "Password (or an API key)",
+        secretIsPassword = true,
+        help = "Your Audiobookshelf server's address, and the username and password you sign in with. Or leave the username empty and put an API key (Settings › API Keys) in the password box.",
+        keptNote = "Readync keeps Audiobookshelf's sign-in (not your password), encrypted on this phone; sign out in Audiobookshelf's sessions, or delete the key, to cut this off.",
+        userOptional = true,
     )
 
     private fun base(session: Session) = session.data.str("server") ?: throw AuthException("Link Audiobookshelf again")
+
+    /** The token for a request: a password sign-in's access token is renewed first when it's near its end (it lasts an hour). */
+    private fun token(session: Session): String {
+        if (session.data.str("refresh") != null) fresh(session)
+        return session.data.str("token") ?: ""
+    }
+
     private fun headers(session: Session) = mapOf(
-        "Authorization" to "Bearer ${session.data.str("token") ?: ""}", "Content-Type" to "application/json", "Accept" to "application/json",
+        "Authorization" to "Bearer ${token(session)}", "Content-Type" to "application/json", "Accept" to "application/json",
     )
 
     private fun get(session: Session, path: String): JSONObject? {
-        val r = Http.request("GET", base(session) + path, headers(session), timeoutMs = 30_000)
+        var r = Http.request("GET", base(session) + path, headers(session), timeoutMs = 30_000)
+        // Signed in with a password: an access token turned down is renewed once and the call made again.
+        if (r.code == 401 && session.data.str("refresh") != null && fresh(session, force = true)) r = Http.request("GET", base(session) + path, headers(session), timeoutMs = 30_000)
         if (r.code == 404) return null
         checkAnswer(r, name)
         return jsonOrNull(r.body)
     }
 
+    // ---- Signing in with a username and password (15 Dec) ----
+
+    /** Access tokens last an hour on a current server; renewed when less than 10 minutes are left. */
+    private const val RENEW_AFTER_S = 50 * 60L
+
+    /** The newest tokens per account, so every copy of the sign-in uses them (the server renews the refresh token each time). */
+    private val newest = HashMap<String, JSONObject>()
+
+    private fun account(session: Session) = "${session.data.str("server")}|${session.data.str("user")}"
+
+    /**
+     * Renews a password sign-in's access token (POST /auth/refresh with the refresh token) when it's
+     * due or [force]d. Takes newer tokens another copy already got. False when the server refused
+     * (then Link Audiobookshelf again).
+     */
+    private fun fresh(session: Session, force: Boolean = false): Boolean = synchronized(newest) {
+        val key = account(session)
+        newest[key]?.let { n -> if (n.optLong("at") > (session.data.optLong("at"))) { session.put("token", n.optString("token")); session.put("refresh", n.optString("refresh")); session.put("at", n.optLong("at")) } }
+        val now = System.currentTimeMillis() / 1000
+        if (!force && now - session.data.optLong("at") < RENEW_AFTER_S) return true
+        val refresh = session.data.str("refresh") ?: return false
+        val r = runCatching { Http.request("POST", base(session) + "/auth/refresh", mapOf("x-refresh-token" to refresh, "Accept" to "application/json"), "") }.getOrNull() ?: return false
+        if (r.code == 401 || r.code == 403) throw AuthException("Audiobookshelf signed this phone out; link it again")
+        if (!r.ok) return false
+        val u = jsonOrNull(r.body)?.obj("user") ?: return false
+        val access = u.str("accessToken") ?: return false
+        session.put("token", access)
+        u.str("refreshToken")?.let { session.put("refresh", it) }
+        session.put("at", now)
+        newest[key] = JSONObject().put("token", access).put("refresh", session.data.str("refresh")).put("at", now)
+        true
+    }
+
     override fun signInWithServer(server: String, user: String, secret: String): SignInResult {
         val b = serverBase(server)
-        val s = Session(JSONObject().put("server", b).put("token", secret.trim().removePrefix("Bearer ").trim()).toString())
+        val s = if (user.isBlank()) {
+            // An API key (or an older server's user token).
+            Session(JSONObject().put("server", b).put("token", secret.trim().removePrefix("Bearer ").trim()).toString())
+        } else {
+            // Username and password: Audiobookshelf's own login, asking for its tokens as its app does.
+            val r = Http.request("POST", "$b/login", mapOf("Content-Type" to "application/json", "Accept" to "application/json", "x-return-tokens" to "true"),
+                JSONObject().put("username", user.trim()).put("password", secret).toString())
+            if (r.code == 401 || r.code == 403) throw ServiceException("Audiobookshelf didn't accept that username and password")
+            if (r.code == 429) throw ServiceException("Audiobookshelf says too many tries; wait a minute and try again")
+            if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your Audiobookshelf address?")
+            val u = jsonOrNull(r.body)?.obj("user") ?: throw ServiceException("Audiobookshelf's answer had no sign-in in it")
+            val access = u.str("accessToken")
+            val o = JSONObject().put("server", b).put("user", user.trim())
+            if (access != null && u.str("refreshToken") != null) o.put("token", access).put("refresh", u.str("refreshToken")).put("at", System.currentTimeMillis() / 1000)
+            else o.put("token", u.str("token") ?: access ?: throw ServiceException("Audiobookshelf's answer had no token in it")) // older servers: a lasting user token
+            Session(o.toString())
+        }
         val r = Http.request("GET", "$b/api/me", headers(s))
-        if (r.code == 401 || r.code == 403) throw ServiceException("Audiobookshelf didn't accept that API key")
+        if (r.code == 401 || r.code == 403) throw ServiceException(if (user.isBlank()) "Audiobookshelf didn't accept that API key" else "Audiobookshelf didn't accept the sign-in")
         if (!r.ok) throw ServiceException("The server answered HTTP ${r.code}; is that your Audiobookshelf address?")
         val me = jsonOrNull(r.body)?.str("username")
         return SignInResult(s.encode(), (me?.let { "$it @ " } ?: "") + b.removePrefix("https://").removePrefix("http://"))
@@ -122,16 +181,18 @@ object AudiobookshelfTracker : Tracker {
     fun epub(session: Session, link: Link): ByteArray? {
         Anchors.phoneCopy(link.document)?.let { return it }
         val id = link.externalId ?: return null
-        return runCatching { Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${session.data.str("token")}"), 60_000) }.getOrNull()
+        return runCatching { Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000) }.getOrNull()
     }
 
     /** The reading share in [p]: the listening one (through the chapters and your calibration) for an audiobook, the reader's for an ebook-only item. */
     private fun share(session: Session, link: Link, p: JSONObject): Double? {
         val dur = p.num("duration") ?: 0.0
         if (dur <= 0) return fraction(p.num("ebookProgress")) ?: fraction(p.num("progress"))
-        val audio = fraction(p.num("progress")).takeIf { (it ?: 0.0) > 0 } ?: p.num("currentTime")?.let { fraction(it / dur) }
-        audio?.let { a -> runCatching { heardText(session, link, a * dur, dur) }.getOrNull()?.let { return it } }
-        return audio?.let { Anchors.audioToText(it, points(session, link)) }
+        // The listening time first (ABS's own "progress" is worked out from it and can lag; crosspoint-sync 14739e4).
+        val audio = p.num("currentTime")?.takeIf { it > 0 }?.let { fraction(it / dur) } ?: fraction(p.num("progress"))
+        // Worked out in the book's characters, given back as your reader's percentage (CrossPoint's is by file size).
+        audio?.let { a -> runCatching { heardText(session, link, a * dur, dur) }.getOrNull()?.let { return Anchors.charsToReader(link.document, it) } }
+        return audio?.let { Anchors.charsToReader(link.document, Anchors.audioToText(it, points(session, link))) }
     }
 
     // ---- Exact places by listening (4 Dec) ----
@@ -159,7 +220,7 @@ object AudiobookshelfTracker : Tracker {
         return list
     }
 
-    private fun audioHeaders(session: Session) = mapOf("Authorization" to "Bearer ${session.data.str("token") ?: ""}")
+    private fun audioHeaders(session: Session) = mapOf("Authorization" to "Bearer ${token(session)}")
 
     /** The book's text for listening, from its EPUB here or on the server; null without one. */
     private fun bookText(session: Session, link: Link): AudioAlign.BookText? {
@@ -171,6 +232,8 @@ object AudiobookshelfTracker : Tracker {
     /** Where you are in the book when listening at [second]: worked out by listening when you've moved on, else null. */
     private fun heardText(session: Session, link: Link, second: Double, dur: Double): Double? {
         val id = link.externalId ?: return null
+        // Stopped for an audiobook that looks like another edition, until you pick "Not the right spot?".
+        if (Anchors.otherEdition(session, link)) return null
         if (second < 30 || second > dur - 30 || !AudioAlign.due(session, id, "a", second, 20.0)) return null
         val bt = bookText(session, link) ?: return null
         val pts = points(session, link)
@@ -194,7 +257,7 @@ object AudiobookshelfTracker : Tracker {
         if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
         val n = EpubText.open(bytes)?.size ?: return null
         val char = bt.charIn(pos.chapterIndex, pos.inBook * n - pos.chapterIndex) ?: return null
-        if (!AudioAlign.due(session, id, "t", char.toDouble(), 150.0)) return null
+        if (Anchors.otherEdition(session, link) || !AudioAlign.due(session, id, "t", char.toDouble(), 150.0)) return null
         val pts = points(session, link)
         val guess = Anchors.textToAudio(char.toDouble() / bt.total, pts) * dur
         val found = AudioAlign.toAudio(bt, parts(session, id), audioHeaders(session), pts, dur, char, guess) ?: return null
@@ -227,7 +290,7 @@ object AudiobookshelfTracker : Tracker {
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
         val f = percent.coerceIn(0, 100) / 100.0
         // The listening side through your calibration for this book; the ebook side stays your reading place.
-        val audio = (if (percent < 100) runCatching { heardAudio(session, link, f) }.getOrNull() else null) ?: Anchors.textToAudio(f, points(session, link))
+        val audio = (if (percent < 100) runCatching { heardAudio(session, link, f) }.getOrNull() else null) ?: Anchors.textToAudio(Anchors.readerToChars(link.document, f), points(session, link))
         // No isFinished here: with isFinished false, Audiobookshelf ignores the progress.
         val body = JSONObject().put("progress", audio).put("ebookProgress", f)
         duration(session, link)?.let { d -> body.put("duration", d).put("currentTime", (audio * d).coerceIn(0.0, d)) }
@@ -235,7 +298,7 @@ object AudiobookshelfTracker : Tracker {
         if (percent < 100) {
             val id = link.externalId
             if (id != null) exactIn("abs|${base(session)}|$id", link.document, f) {
-                Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${session.data.str("token")}"), 60_000)
+                Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000)
             }?.let { body.put("ebookLocation", it.cfi) }
         }
         patch(session, link, body)
@@ -289,7 +352,7 @@ object AudiobookshelfTracker : Tracker {
             val dur = p.numOf("duration") ?: 0.0
             val f = when {
                 done -> 1.0
-                dur > 0 -> fraction(p.numOf("progress"))?.takeIf { it > 0 } ?: p.numOf("currentTime")?.let { fraction(it / dur) }
+                dur > 0 -> p.numOf("currentTime")?.takeIf { it > 0 }?.let { fraction(it / dur) } ?: fraction(p.numOf("progress"))
                 else -> fraction(p.numOf("ebookProgress"))?.takeIf { it > 0 } ?: fraction(p.numOf("progress"))
             }
             if (!done && (f ?: 0.0) <= 0.0) continue

@@ -798,5 +798,7 @@ object Opds {
     /** Known catalogs to start from: their name and OPDS address. */
     val suggestions = listOf(
         "Project Gutenberg" to "https://www.gutenberg.org/ebooks.opds/",
+        // Public-domain EPUBs made for the Xteink X4/X3 screen (crosspoint-sync's starter catalogs, 042f708).
+        "Fireside Folio (for Xteink readers)" to "https://firesidefolio.com/opds/catalog/xteink",
     )
 }

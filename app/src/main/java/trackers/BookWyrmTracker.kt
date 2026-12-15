@@ -60,6 +60,8 @@ object BookWyrmTracker : Tracker {
 
     // ---- signing in like the web page ----
 
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "${base(session).trimEnd('/')}/book/$it" }
+
     private fun base(session: Session) = session.data.str("server") ?: throw AuthException("Link BookWyrm again")
 
     private fun cookies(session: Session): String =

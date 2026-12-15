@@ -91,6 +91,8 @@ object OpenLibraryTracker : Tracker {
         )
     }
 
+    override fun bookPageUrl(session: Session, link: Link): String? = link.externalId?.let { "https://openlibrary.org/works/$it" }
+
     private fun workNumber(link: Link): Long = link.externalId?.removePrefix("OL")?.removeSuffix("W")?.toLongOrNull()
         ?: throw SkipException("This book isn't matched on Open Library")
 

@@ -310,6 +310,10 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                     RowDivider()
                     SeekquelAccountOption(vm, svc.credential)
                 }
+                if (t.id == io.github.prithirajn.readync.trackers.EmbertaleTracker.id) {
+                    RowDivider()
+                    EmbertaleWebOption(vm, svc.credential)
+                }
                 if (t.id == io.github.prithirajn.readync.trackers.FableTracker.id && svc.highlights) {
                     RowDivider()
                     FableQuoteOption(vm, svc.credential)
@@ -453,6 +457,65 @@ internal fun SeekquelAccountOption(vm: AppViewModel, credential: String?) {
                 busy = true; error = null
                 vm.seekquelAccountSignIn(email, password) { e -> busy = false; if (e == null) { open = false; password = "" } else error = e }
             }, busy = busy, enabled = email.isNotBlank() && password.isNotEmpty())
+        }
+    }
+}
+
+/**
+ * Embertale's website, signed in like in a browser (its cookies kept with the connection): what
+ * lets Readync read your Embertale shelf back from its library export. The pairing code alone only sends.
+ */
+@Composable
+internal fun EmbertaleWebOption(vm: AppViewModel, credential: String?) {
+    val on = remember(credential) { io.github.prithirajn.readync.trackers.EmbertaleTracker.webSignedIn(credential) }
+    var web by remember { mutableStateOf(false) }
+    Option(
+        "Embertale website",
+        if (on) "Signed in. Your Embertale shelf (status, page, rating, dates, review) can come back here; turn on \"Send my Embertale reading to other trackers\" below."
+        else "Sign in on embertale.app, as in a browser, so your Embertale shelf can be read back here. The pairing code alone only sends.",
+    ) {
+        if (on) PillButton("Sign out", { vm.embertaleWebCookies(null) })
+        else PillButton("Sign in", { web = true })
+    }
+    if (web) EmbertaleWebDialog(onDone = { cookies -> web = false; vm.embertaleWebCookies(cookies) }, onClose = { web = false })
+}
+
+/** embertale.app's sign-in in a web view; Done once its session cookie is there. */
+@Composable
+internal fun EmbertaleWebDialog(onDone: (String) -> Unit, onClose: () -> Unit) {
+    val c = Cp.colors
+    var cookies by remember { mutableStateOf<String?>(null) }
+    Dialog(onDismissRequest = onClose, properties = FullScreen) {
+        Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sign in to Embertale", style = CpType.bodyStrong, color = c.text)
+                    Quiet(if (cookies != null) "Signed in. Tap Done." else "On embertale.app itself")
+                }
+                val got = cookies
+                if (got != null) PillButton("Done", { onDone(got) }) else PillButton("Close", onClose)
+            }
+            AndroidView(
+                onRelease = { Webs.release(it) },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { ctx ->
+                    Webs.make(ctx).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                CookieManager.getInstance().flush()
+                                val jar = CookieManager.getInstance().getCookie(io.github.prithirajn.readync.trackers.EmbertaleTracker.WEB).orEmpty()
+                                if (jar.contains("session-token")) cookies = jar
+                            }
+                        }
+                        loadUrl(io.github.prithirajn.readync.trackers.EmbertaleTracker.WEB + "/login")
+                    }
+                },
+            )
         }
     }
 }

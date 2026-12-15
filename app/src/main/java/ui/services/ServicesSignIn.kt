@@ -127,7 +127,26 @@ internal fun PasswordSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
                 enabled = email.isNotBlank() && password.isNotEmpty(),
             )
             VSpace(12)
-            Quiet("Signed up with Google or Apple? Set a password for your email in ${t.name} first.")
+            if (t is io.github.prithirajn.readync.trackers.GoogleViaWeb) {
+                // Google accounts (no password): the site's own Google sign-in in your browser (GoogleWebSignIn).
+                val context = LocalContext.current
+                Quiet("Signed up with Google? Sign in with Google instead: your browser opens ${t.name}'s own Google sign-in, then come back here.")
+                VSpace(8)
+                PillButton(if (busy) "Waiting for the browser…" else "Sign in with Google", {
+                    if (!busy) {
+                        busy = true; error = null
+                        vm.linkTracker(t, {
+                            val r = io.github.prithirajn.readync.trackers.GoogleWebSignIn.run(context.applicationContext, t, t)
+                            t.signInWithRefreshToken(r.refreshToken, r.email)
+                        }) { e ->
+                            busy = false
+                            if (e == null) onClose() else error = e
+                        }
+                    }
+                })
+                VSpace(8)
+                Quiet("Signed up with Apple? Set a password for your email in ${t.name} first.")
+            } else Quiet("Signed up with Google or Apple? Set a password for your email in ${t.name} first.")
         }
     }
 }

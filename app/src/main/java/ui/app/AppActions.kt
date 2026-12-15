@@ -13,6 +13,8 @@ sealed interface AppAction {
     /** In a shop: the add sheet with the barcode scanner open, to check a book. */
     data object CheckBook : AppAction
     data class AddFromShare(val query: String) : AppAction
+    /** A story's page shared from AO3, Royal Road, Scribble Hub, Wattpad…: added as a book. */
+    data class AddStory(val url: String) : AppAction
     data object Snap : AppAction
     data object Sync : AppAction
     /** Open a book's page in the Library (from the Highlights tab). */
@@ -37,6 +39,8 @@ sealed interface AppAction {
     data object Recap : AppAction
     /** The Stats tab (from Getting started and the tips). */
     data object StatsTab : AppAction
+    /** A Google sign-in finished in the browser after Readync was closed (GoogleWebSignIn): link [trackerId] with it. */
+    data class GoogleSignedIn(val trackerId: String, val refreshToken: String, val email: String?) : AppAction
 }
 
 /** Which of the Catalogs tab's views to show (Search, Posts, Deals), when something outside it asks. */

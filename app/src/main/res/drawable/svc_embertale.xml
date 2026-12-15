@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Embertale: a flame on its forest green (drawn here; the official icon wasn't downloaded). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#1B3A2A" android:pathData="M10,0h28a10,10 0 0 1 10,10v28a10,10 0 0 1 -10,10h-28a10,10 0 0 1 -10,-10v-28a10,10 0 0 1 10,-10z"/>
+    <path android:fillColor="#D4264A" android:pathData="M24,7c2,6 9,10 9,19a9,9 0 0 1 -18,0c0,-5 3,-8 5,-11c0,4 2,6 4,6c-2,-5 -1,-10 0,-14z"/>
+    <path android:fillColor="#F6B23C" android:pathData="M24,24c1.5,3 4,4.5 4,8a4,4 0 0 1 -8,0c0,-3 2,-4.5 4,-8z"/>
+</vector>

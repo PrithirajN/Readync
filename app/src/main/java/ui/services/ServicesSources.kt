@@ -114,7 +114,7 @@ internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: Li
                 add(if (t.writes && t.bringsPositions) both else if (!t.writes) brings else "\u2192 Sends")
                 if (t.highlights != HighlightSupport.NONE || t.bringsHighlights) add("Highlights")
                 if (t.readsLibrary) add("Your library")
-                if (t.id in setOf("audiobookshelf", "spotify")) add("Audiobooks")
+                if (t.id in setOf("audiobookshelf", "spotify", "jellyfin", "emby")) add("Audiobooks")
                 if (t.beta) add("Beta")
             }
             SourceChoice(t.name, t.hint ?: "", tags, groupOf(t.id)) { onApp(t) }

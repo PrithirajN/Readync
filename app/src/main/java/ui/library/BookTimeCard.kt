@@ -71,7 +71,7 @@ fun BookTimeCard(book: Book, days: Map<String, ReadDay>?) {
     val c = Cp.colors
     val fmt = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
     val cells = buildList {
-        add("Time read" to readTime(t.seconds))
+        add((if (t.estimated) "Time read, about" else "Time read") to readTime(t.seconds))
         if (t.sessions > 0) add("Sessions" to "${t.sessions}")
         if (t.sessions > 1) add("A typical one" to readTime(t.averageSecs.toLong()))
         if (t.sessions > 1) add("Longest" to readTime(t.longestSecs.toLong()))
@@ -80,7 +80,7 @@ fun BookTimeCard(book: Book, days: Map<String, ReadDay>?) {
             add("An hour" to "${Math.round(3600 / s)} pages")
         }
         // Words a minute: the book's words over the time it took to read the part you've read.
-        if (words != null && t.seconds >= 1800) {
+        if (words != null && t.seconds >= 1800 && !t.estimated) {
             val read = if (finished) 1.0 else book.percentage
             if (read >= 0.05) add("Words a minute" to "${Math.round(words * read / (t.seconds / 60.0))}")
         }
@@ -93,6 +93,10 @@ fun BookTimeCard(book: Book, days: Map<String, ReadDay>?) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             Text("Your time with it", style = CpType.small, color = c.quiet)
+            if (t.estimated) {
+                VSpace(4)
+                Text("Worked out from the pages you read each day at your usual pace; it follows your pace as more is measured.", style = CpType.small, color = c.quiet)
+            }
             VSpace(10)
             for (row in cells.chunked(2)) {
                 Row(Modifier.fillMaxWidth()) {

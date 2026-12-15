@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,8 +42,63 @@ import io.github.prithirajn.readync.ui.theme.CpShapes
 import io.github.prithirajn.readync.ui.theme.CpType
 import java.time.format.DateTimeFormatter
 
-/** "Dungeon Crawler Carl · Book 4", for under the author. */
-fun seriesLine(f: BookFacts?): String? = f?.series?.let { s -> s + (f.seriesNumber?.let { " · Book $it" } ?: "") }
+/** "Dungeon Crawler Carl · Book 4", for under the author (ISFDB's series when no tracker gave one). */
+fun seriesLine(f: BookFacts?): String? {
+    f ?: return null
+    val series = f.series ?: f.isfdb?.series ?: return null
+    val number = if (f.series != null) f.seriesNumber else f.isfdb?.seriesNumber
+    return series + (number?.let { " · Book $it" } ?: "")
+}
+
+/**
+ * The awards a book was up for, from ISFDB: wins first, five shown until you ask for the rest,
+ * and a tap through to the book on ISFDB.
+ */
+@Composable
+fun AwardsCard(f: BookFacts?) {
+    val i = f?.isfdb ?: return
+    if (i.awards.isEmpty()) return
+    val c = Cp.colors
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    val all = remember(i) { i.awardsInOrder }
+    var more by remember(i) { mutableStateOf(false) }
+    val wins = all.count { it.won }
+    VSpace(16)
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                if (wins > 0) "Awards · won $wins of ${all.size}" else "Awards · up for ${all.size}",
+                style = CpType.small, color = c.quiet,
+            )
+            VSpace(8)
+            for (a in if (more) all else all.take(AWARDS_SHOWN)) {
+                Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
+                    Text(a.year?.toString() ?: "", style = CpType.small, color = c.quiet, modifier = Modifier.padding(end = 10.dp).width(36.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(a.award + (a.category?.let { ", $it" } ?: ""), style = CpType.body, color = c.text)
+                        a.result?.let { Text(it, style = CpType.small, color = if (a.won) c.accentText else c.textMid) }
+                    }
+                }
+            }
+            if (all.size > AWARDS_SHOWN) {
+                VSpace(6)
+                Text(if (more) "Show fewer" else "Show all ${all.size}", style = CpType.small, color = c.accentText,
+                    modifier = Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.97f, role = Role.Button) { more = !more })
+            }
+            VSpace(10)
+            val id = i.titleId
+            Quiet(
+                if (id != null) "From ISFDB · tap to see it there" else "From ISFDB",
+                color = c.faint,
+                modifier = if (id != null) Modifier.bouncyClickable(CpShapes.pill, pressedScale = 0.97f, role = Role.Button) {
+                    runCatching { links.openUri(io.github.prithirajn.readync.source.Isfdb.titleUrl(id)) }
+                } else Modifier,
+            )
+        }
+    }
+}
+
+private const val AWARDS_SHOWN = 5
 
 /** "4.4 from 5.1k readers · 2021", the rating's star drawn beside it. */
 @Composable
@@ -217,15 +273,15 @@ fun FeelCard(f: BookFacts?) {
  * at that pace. Finished books say how long they took.
  */
 @Composable
-fun ReadingStatsCard(book: Book) {
-    val r = remember(book) { ReadingStats.of(book) }
+fun ReadingStatsCard(book: Book, readDays: Map<String, io.github.prithirajn.readync.data.ReadDay>? = null) {
+    val r = remember(book, readDays) { ReadingStats.of(book, readDays = readDays) }
     if (r.isEmpty) return
     val c = Cp.colors
     val fmt = remember { DateTimeFormatter.ofPattern("d MMM yyyy") }
     val finished = book.status == ReadStatus.FINISHED
     val cells = buildList {
         if (r.pagesRead != null && r.pageCount != null) add("Print pages" to "${r.pagesRead} of ${r.pageCount}")
-        r.days?.let { d -> add((if (finished) "Read in" else "Reading for") to "$d day${if (d == 1) "" else "s"}") }
+        r.days?.let { d -> add((if (finished) "Read in" else "Days read") to "$d day${if (d == 1) "" else "s"}") }
         r.started?.let { add("Started" to fmt.format(it)) }
         r.finished?.let { add("Finished" to fmt.format(it)) }
         r.pagesPerDay?.let { p ->

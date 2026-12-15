@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.prithirajn.readync.send"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     val keyFile = rootProject.file("signing/signing-shared.properties")
