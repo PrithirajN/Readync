@@ -120,7 +120,11 @@ object KoHighlightSync {
         /** Positions read but not taken, and why (for the sync log). */
         val notes: List<String> = emptyList(),
         /** Position files that moved a book on. */
-        val changedPaths: List<String> = emptyList())
+        val changedPaths: List<String> = emptyList(),
+        /** KOReader's exact place (XPointer) with its percentage, for each book a position moved on. */
+        val places: Map<String, Pair<String, Double>> = emptyMap(),
+        /** The KOReader file's own id (partial MD5) for each of [places]. */
+        val placeFiles: Map<String, String> = emptyMap())
 
     /**
      * Where KOReader is in each book. A book already here (by document ID, a linked KOSync
@@ -139,6 +143,8 @@ object KoHighlightSync {
         val unmatched = ArrayList<String>()
         val notes = ArrayList<String>()
         val changedPaths = ArrayList<String>()
+        val places = HashMap<String, Pair<String, Double>>()
+        val placeFiles = HashMap<String, String>()
         val sameAs = HashMap(s.koSameAs)
         /** KOReader's page count for the book, from where it is (page 592 at 98.2% -> 603). */
         fun learnPages(doc: String, p: KoPosition) {
@@ -181,6 +187,7 @@ object KoHighlightSync {
                 val hadCopy = hex32.matches(b.document) || b.document in s.koSameAs.values
                 val newCopy = hadCopy && idsOf(asFile).any { it != b.document && it !in b.aliases && it !in s.koSameAs }
                 val longer = newCopy && s.webNovels.containsKey(b.document) && p.percentage < b.percentage - 0.01 && p.percentage > 0.01
+                p.xpointer?.let { places[b.document] = it to p.percentage; p.documentId?.let { id -> placeFiles[b.document] = id } }
                 books[b.document] = b.copy(
                     percentage = p.percentage, timestamp = p.timestamp, currentPage = null,
                     pageCount = if (longer && b.pageCount != null) Math.round(b.pageCount * b.percentage / p.percentage).toInt() else b.pageCount,
@@ -226,7 +233,7 @@ object KoHighlightSync {
                 if (links[key] == null) links[key] = Link(t.id, doc, null, source = LinkSource.NONE, note = "Not synced")
             }
         }
-        return Moved(s.copy(books = books, pending = pending, links = links, koPages = pagesOf, koSameAs = sameAs), moved, added, unmatched, notes, changedPaths)
+        return Moved(s.copy(books = books, pending = pending, links = links, koPages = pagesOf, koSameAs = sameAs), moved, added, unmatched, notes, changedPaths, places, placeFiles)
     }
 
     /** How far a device's clock may be behind and its further-on place still be taken. */

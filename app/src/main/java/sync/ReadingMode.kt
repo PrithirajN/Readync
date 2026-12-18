@@ -50,10 +50,12 @@ object ReadingMode {
         Thread {
             val rate = 22050
             val size = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
-            val t = AudioTrack.Builder()
+            val t = runCatching { AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(size).build()
+                .setBufferSizeInBytes(size).build() }.getOrNull()
+            // No audio output to be had (another app holds it, a device without one): quietly nothing.
+            if (t == null) { playing = false; return@Thread }
             track = t
             runCatching { t.play() }
             val buf = ShortArray(2048)
@@ -66,9 +68,9 @@ object ReadingMode {
                     fade = (fade + 1.0 / (rate * 3)).coerceAtMost(1.0)
                     buf[i] = (last * 3.5 * fade * 9000).toInt().coerceIn(-32000, 32000).toShort()
                 }
-                if (t.write(buf, 0, buf.size) < 0) break
+                if (runCatching { t.write(buf, 0, buf.size) }.getOrDefault(-1) < 0) break
             }
-            runCatching { t.stop() }; t.release(); track = null
+            runCatching { t.stop() }; runCatching { t.release() }; track = null
         }.apply { isDaemon = true }.start()
     }
 

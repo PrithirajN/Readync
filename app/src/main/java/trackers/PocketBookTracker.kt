@@ -53,7 +53,10 @@ object PocketBookTracker : Tracker {
         throw AuthException("PocketBook Cloud didn't accept that password")
     }
 
-    private fun access(session: Session): String {
+    private fun access(session: Session): String =
+        Renewals.run(id, session, "refresh", listOf("access", "refresh", "expires")) { accessNow(session) }
+
+    private fun accessNow(session: Session): String {
         if (session.data.optLong("expires") - 600 > System.currentTimeMillis() / 1000) return session.data.str("access") ?: throw AuthException("Link PocketBook again")
         val r = Http.request("POST", "$API/auth/renew-token", mapOf("Content-Type" to "application/x-www-form-urlencoded", "Accept" to "application/json"),
             Http.form("refresh_token" to (session.data.str("refresh") ?: throw AuthException("Link PocketBook again")), "client_id" to CLIENT_ID, "client_secret" to CLIENT_SECRET, "grant_type" to "refresh_token"))

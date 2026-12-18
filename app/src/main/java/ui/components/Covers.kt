@@ -164,7 +164,8 @@ object CoverCache {
             file.readBytes()
         } else {
             val downloaded = Http.bytes(url) ?: return null
-            runCatching { file.writeBytes(downloaded) }
+            // Written whole and swapped in: a half-written cover (the app closed mid-way) was read back as if whole.
+            runCatching { val t = File(file.path + ".part"); t.writeBytes(downloaded); if (!t.renameTo(file)) t.delete() }
             downloaded
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

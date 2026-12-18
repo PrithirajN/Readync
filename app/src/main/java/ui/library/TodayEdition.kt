@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -118,6 +119,24 @@ internal fun TodayEdition(state: Snapshot, book: Book, modifier: Modifier = Modi
                 },
                 style = CpType.body, color = c.textMid,
                 modifier = Modifier.padding(top = 10.dp),
+            )
+            // The journal, up front: your last line on this book, and a way to write the next.
+            val last = state.journal[book.document]?.maxByOrNull { it.at }
+            last?.shown?.takeIf { it.isNotBlank() }?.let { said ->
+                Text(
+                    "\u201C$said\u201D" + (io.github.prithirajn.readync.sync.Journal.placeLabel(last)?.let { " \u00B7 $it" } ?: ""),
+                    fontFamily = Display, fontStyle = FontStyle.Italic, fontSize = 15.sp, lineHeight = 20.sp, color = c.textMid,
+                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            Text(
+                if (last == null) "Write in your journal \u203A" else "Write the next line \u203A",
+                style = CpType.small, color = c.accentText,
+                modifier = Modifier.padding(top = 6.dp).clickable(role = Role.Button) {
+                    Haptics.tick(view)
+                    AppActions.pending.value = AppAction.OpenJournal(book.document)
+                },
             )
         }
         Ribbon(pct, ink, animate, Modifier.align(Alignment.TopEnd)) {

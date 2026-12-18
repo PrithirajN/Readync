@@ -78,6 +78,11 @@ internal fun SyncEngine.pullChanges() {
             .takeIf { it.isNotEmpty() }?.let { docs -> store.update { s -> KoreaderDevice.seen(s, docs) } }
         // Every reported position is kept for a while, to place highlights in the book.
         if (page.changes.isNotEmpty()) store.update { s -> HighlightPosition.record(s, page.changes) }
+        // The reader's exact places, to send back with "Move it back" (Readync's own sends left out).
+        runCatching {
+            io.github.prithirajn.readync.source.CrossPointPlaces.remember(page.changes.filter { it.deviceId != DEVICE_ID }
+                .mapNotNull { c -> c.progress?.let { Triple(c.document, it, c.percentage to c.timestamp) } })
+        }
         cursor = page.cursor
         pages++
     } while (page.more && pages < 40)
@@ -174,7 +179,9 @@ internal fun SyncEngine.pullChanges() {
             books[c.document] = if (old != null && old.timestamp > c.timestamp) base.copy(aliases = c.aliases)
             else {
                 // The book got longer (a web novel's new chapters): read on, yet a lower percentage.
-                val longer = old != null && grewLonger(s.positions[c.document] ?: emptyList(), old.percentage, c)
+                // Only a web novel grows; a finished book paged back in (to look at a highlight) stays finished.
+                val longer = old != null && (s.webNovels.containsKey(c.document) || c.aliases.any { s.webNovels.containsKey(it) }) &&
+                    grewLonger(s.positions[c.document] ?: emptyList(), old.percentage, c)
                 if (longer) grew[c.document] = c.timestamp
                 base.copy(
                     percentage = c.percentage, timestamp = c.timestamp, aliases = c.aliases, currentPage = null,
@@ -185,6 +192,16 @@ internal fun SyncEngine.pullChanges() {
                 )
             }
             for (alias in c.aliases) books.remove(alias)
+        }
+        // Finished books an earlier version took for a web novel that grew (18 Dec: This Is How You Lose
+        // the Time War went back to Reading after being opened again for its highlights): finished again.
+        for ((doc, _) in HashMap(grew)) {
+            if (s.webNovels.containsKey(doc)) continue
+            val b = books[doc] ?: continue
+            if (b.status == ReadStatus.READING && b.finishedAt != null && b.percentage >= 0.95 && b.manualAt == null) {
+                books[doc] = b.copy(status = ReadStatus.FINISHED)
+                grew.remove(doc)
+            }
         }
 
         // On the very first pull, only recent books are queued, so a new install
@@ -613,7 +630,6 @@ internal fun SyncEngine.pullPositions() {
                     moved++
                 }
             }
-            if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
             if (moved > 0) store.log(t.id, "$moved book${if (moved == 1) "" else "s"} further along in ${t.name}")
         } catch (e: AuthException) {
             store.updateService(t.id) { it.copy(needsReauth = true, lastError = e.message) }
@@ -625,7 +641,9 @@ internal fun SyncEngine.pullPositions() {
                 rest(t.id, (e as? BusyException)?.retryAfterSec)
                 store.log(t.id, "${t.name} is busy; your places there are read again later (${e.message})", error = true)
             } else store.log(t.id, "Couldn't read your places in ${t.name} (${e.message})", error = true)
-            if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+        } finally {
+            // A renewed sign-in is kept whatever happened (it used to be lost after a sign-in or network error).
+            SyncEngine.keepSession(store, t.id, session)
         }
     }
 }
@@ -636,8 +654,10 @@ internal fun SyncEngine.pullSources() {
         val svc = store.snapshot.service(t.id)
         val bridgeForKindle = t.id == "goodreads" && store.snapshot.kindle != null
         if (!svc.linked || !svc.enabled || svc.needsReauth || (!svc.importReading && !bridgeForKindle)) continue
-        // Resting after being busy (see rest): its library is read again once that's over.
-        if (resting(t.id)) continue
+        // Resting after being busy (see rest): its library is read again once that's over. The
+        // library read has its own rest: Goodreads' bot check on its shelf pages kept every update
+        // from being sent for two days, as the sends waited on the same rest (18 Dec).
+        if (resting(t.id) || resting("${t.id}:library")) continue
         val session = Session(svc.credential)
         try {
             learnLibraryKeys(t, session)
@@ -650,8 +670,8 @@ internal fun SyncEngine.pullSources() {
             netFail(t.id, "Couldn't reach ${t.name} for your reading; will retry", e)
         } catch (e: Exception) {
             if (BusyException.looksBusy(e)) {
-                rest(t.id, (e as? BusyException)?.retryAfterSec)
-                store.log(t.id, "${t.name} is busy; your library there is read again later (${e.message})", error = true)
+                rest("${t.id}:library", (e as? BusyException)?.retryAfterSec)
+                store.log(t.id, "${t.name} is busy; your library there is read again later, updates still go (${e.message})", error = true)
             } else store.log(t.id, "Couldn't read your ${t.name} library (${e.message})", error = true)
         } finally {
             // Cookies it renewed while being read (a session cookie, a bot check cleared) are kept.
@@ -683,6 +703,7 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
     var changedCount = 0
     var history = 0
     store.update { s ->
+        val moves = ArrayList<io.github.prithirajn.readync.source.Change>()
         val books = HashMap(s.books)
         val pending = HashMap(s.pending)
         val links = HashMap(s.links)
@@ -863,6 +884,17 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
                 pageCount = item.pageCount ?: old?.pageCount,
             )
             books[doc] = book
+            // The book's moves there, so Stats count the days read in that app (pages, streak, this
+            // month): a book first seen is only a starting point; one that moved on adds where it was and
+            // where it is now. Worked out into reading days the way CrossPoint's and KOReader's are.
+            if (!held && (book.status == ReadStatus.READING || book.status == ReadStatus.FINISHED) && book.timestamp > 0) {
+                fun point(pct: Double, at: Long) = io.github.prithirajn.readync.source.Change(document = doc, aliases = emptyList(), percentage = pct, timestamp = at, device = null, spine = null)
+                if (old == null) moves += point(book.percentage, book.timestamp)
+                else if (book.percentage > old.percentage + 0.0005 && book.timestamp > old.timestamp) {
+                    if (old.timestamp > 0) moves += point(old.percentage, old.timestamp)
+                    moves += point(book.percentage, book.timestamp)
+                }
+            }
             val changed = old == null || old.percent != book.percent || old.status != book.status
             if (old == null && held) history++
             // Moved back to Want to Read: nothing to tell the others.
@@ -911,8 +943,8 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
         // What this check brought: shown on the source's page.
         val summary = org.json.JSONObject().put("at", now).put("listed", items.size).put("added", added + history).put("moved", changedCount)
             .put("left", leftOut.size).put("hl", s.extras[summaryKey(source.id)]?.let { runCatching { org.json.JSONObject(it).optInt("hl") }.getOrNull() } ?: 0)
-        s.copy(books = books, pending = pending, links = links, removedBooks = removed, historyClips = clips, readingDays = days,
-            extras = if (bridgeOnly) s.extras else newExtras + (summaryKey(source.id) to summary.toString()))
+        HighlightPosition.record(s.copy(books = books, pending = pending, links = links, removedBooks = removed, historyClips = clips, readingDays = days,
+            extras = if (bridgeOnly) s.extras else newExtras + (summaryKey(source.id) to summary.toString())), moves)
     }
     if (handed > 0) store.log(source.id, "$handed book${if (handed == 1) "" else "s"} read in ${source.name} ${if (handed == 1) "is" else "are"} now on CrossPoint too: carried on there, with ${if (handed == 1) "its" else "their"} matches and highlights")
     if (added > 0) store.log(source.id, "Brought in $added book${if (added == 1) "" else "s"} you're reading on ${source.name}")
@@ -957,6 +989,186 @@ internal fun SyncEngine.pullReadingSessions() {
     store.update { s ->
         s.copy(extras = (if (summary != null) s.extras + (ReadingSessions.KEY to ReadingSessions.toJson(summary)) else s.extras - ReadingSessions.KEY) + ReadingSessions.stamp())
     }
+}
+
+/** Readest's page reads kept so far ("<book>|<page>|<start>" -> [duration s, total pages]). */
+internal val READEST_ROWS = KeptRows("readest-stats")
+
+/**
+ * Your reading days from Readest's own statistics (which pages you read, when, for how long):
+ * pages and minutes for each day, on the book brought in from Readest (or the same file read on
+ * CrossPoint), for Stats, the streak and the week. Its whole history the first time, then only
+ * what's new (Readest counts what each account pulls a day). Each page read is kept, so one sent
+ * again (read for longer) replaces itself and nothing is counted twice ([SourceDays]). Only with
+ * "Send my Readest reading" on.
+ */
+internal fun SyncEngine.readestDays() {
+    val svc = store.snapshot.service("readest")
+    if (!svc.linked || !svc.enabled || svc.needsReauth || !svc.importReading) return
+    val session = io.github.prithirajn.readync.trackers.Session(svc.credential)
+    val key = "readest.statsAt"
+    val from = store.snapshot.extras[key]?.toLongOrNull() ?: 0L
+    var since = from
+    val rows = ArrayList<io.github.prithirajn.readync.trackers.ReadestTracker.StatPage>()
+    try {
+        for (i in 0 until 5) {
+            val (got, next) = io.github.prithirajn.readync.trackers.ReadestTracker.stats(session, since)
+            rows += got
+            if (next <= since) break
+            since = next
+            if (got.size < 1000) break
+        }
+    } catch (e: Exception) {
+        store.log("readest", "Couldn't read your Readest reading statistics (${e.message})", error = true)
+    }
+    if (session.changed) store.updateService("readest") { it.copy(credential = session.encode()) }
+    if (since == from && rows.isEmpty()) return
+    READEST_ROWS.put(rows.associate { "${it.book}|${it.page}|${it.start}" to org.json.JSONArray().put(it.duration).put(it.total) })
+    // Every book with new reads: its days from all its reads so far.
+    val touched = rows.map { it.book }.toSet()
+    val all = READEST_ROWS.all().entries.mapNotNull { (k, v) ->
+        val parts = k.split('|'); if (parts.size != 3 || parts[0] !in touched) return@mapNotNull null
+        io.github.prithirajn.readync.trackers.ReadestTracker.StatPage(parts[0], parts[1].toIntOrNull() ?: return@mapNotNull null,
+            parts[2].toLongOrNull() ?: return@mapNotNull null, v.optInt(0), v.optInt(1))
+    }
+    val zone = java.time.ZoneId.systemDefault()
+    var count = 0
+    store.update { s ->
+        val computed = HashMap<String, Map<String, io.github.prithirajn.readync.data.ReadDay>>()
+        for ((hash, pages) in all.groupBy { it.book }) {
+            val doc = listOf(SyncEngine.importedDocument("readest", hash), hash).firstOrNull { it in s.books } ?: continue
+            val b = s.books.getValue(doc)
+            computed[doc] = pages.groupBy { java.time.Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate().toString() }
+                .mapValues { (_, list) ->
+                    val total = list.maxOf { it.total }
+                    io.github.prithirajn.readync.data.ReadDay(
+                        pages = SourceDays.printPages(list.map { it.page }.distinct().size, total, ReadPace.pagesOf(b)).takeIf { it > 0 },
+                        minutes = Math.round(list.sumOf { it.duration } / 60.0).toInt().coerceAtLeast(1),
+                        reached = if (total > 0) (list.maxOf { it.page }.toDouble() / total).coerceIn(0.0, 1.0) else null, source = "readest")
+                }
+            count += computed.getValue(doc).size
+        }
+        s.copy(readingDays = SourceDays.merge(s.readingDays, "readest", computed), extras = s.extras + (key to since.toString()))
+    }
+    if (count > 0) store.log("readest", "Reading days from your Readest statistics: $count")
+}
+
+/** Audiobookshelf's listening sessions kept so far (session id -> [item, startedAt ms, seconds listened, from s, to s, duration s]). */
+internal val ABS_SESSIONS = KeptRows("abs-sessions")
+
+/**
+ * Your listening days from Audiobookshelf's own listening sessions (when, for how long, from where
+ * to where in the book), past ones too: minutes and the pages that covers, on the book the
+ * audiobook is linked to, for Stats, the streak and the week. Each session is kept and replaces
+ * itself when it's sent again (a session grows while you listen), and a day another source
+ * measured stays as it is, so nothing is counted twice ([SourceDays]).
+ */
+internal fun SyncEngine.audiobookshelfDays() {
+    val t = io.github.prithirajn.readync.trackers.AudiobookshelfTracker
+    val svc = store.snapshot.service(t.id)
+    if (!svc.linked || !svc.enabled || svc.needsReauth) return
+    val session = io.github.prithirajn.readync.trackers.Session(svc.credential)
+    val key = "abs.sessionsAt"
+    val from = store.snapshot.extras[key]?.toLongOrNull() ?: 0L
+    val got = try {
+        t.listeningSessions(session, from)
+    } catch (e: Exception) {
+        store.log(t.id, "Couldn't read your Audiobookshelf listening history (${e.message})", error = true)
+        null
+    }
+    if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+    if (got.isNullOrEmpty()) return
+    ABS_SESSIONS.put(got.associate { it.id to org.json.JSONArray().put(it.item).put(it.startedAt).put(it.seconds).put(it.from).put(it.to).put(it.duration) })
+    val touched = got.map { it.item }.toSet()
+    val zone = java.time.ZoneId.systemDefault()
+    var count = 0
+    store.update { s ->
+        // The book each audiobook is linked to.
+        val docOf = s.links.values.filter { it.service == t.id && it.externalId in touched }.associate { it.externalId!! to it.document }
+        val computed = HashMap<String, Map<String, io.github.prithirajn.readync.data.ReadDay>>()
+        val byItem = ABS_SESSIONS.all().values.filter { it.optString(0) in touched }.groupBy { it.optString(0) }
+        for ((item, list) in byItem) {
+            val doc = docOf[item]?.takeIf { it in s.books } ?: continue
+            val b = s.books.getValue(doc)
+            computed[doc] = list.groupBy { java.time.Instant.ofEpochMilli(it.optLong(1)).atZone(zone).toLocalDate().toString() }
+                .mapValues { (_, day) ->
+                    val dur = day.maxOf { it.optDouble(5) }.takeIf { it > 0 } ?: 0.0
+                    // The share of the book listened through that day (where you went, not time spent on rewinds).
+                    val share = if (dur > 0) day.sumOf { (it.optDouble(4) - it.optDouble(3)).coerceAtLeast(0.0) } / dur else 0.0
+                    io.github.prithirajn.readync.data.ReadDay(
+                        pages = Math.round(share.coerceIn(0.0, 1.0) * ReadPace.pagesOf(b)).toInt().takeIf { it > 0 },
+                        minutes = Math.round(day.sumOf { it.optDouble(2) } / 60.0).toInt().coerceAtLeast(1),
+                        reached = if (dur > 0) (day.maxOf { it.optDouble(4) } / dur).coerceIn(0.0, 1.0) else null,
+                        source = "audiobookshelf")
+                }
+            count += computed.getValue(doc).size
+        }
+        s.copy(readingDays = SourceDays.merge(s.readingDays, "audiobookshelf", computed),
+            extras = s.extras + (key to got.maxOf { it.updatedAt }.coerceAtLeast(from).toString()))
+    }
+    if (count > 0) store.log(t.id, "Listening days from Audiobookshelf: $count")
+}
+
+/**
+ * Your reading days from KOReader's own statistics, read by themselves: the statistics file its
+ * "Synchronize" keeps on your WebDAV storage (the one Readync reads KOReader from), and the one
+ * on a KOReader reached over SSH. Pages (on the book's print scale) and minutes per day, matched
+ * to your books by the file's id, else by title and author. Two copies of the same statistics
+ * (the device's and the synced one) give each day once: the larger of the two, not their sum. A day
+ * another source measured stays as it is ([SourceDays]). Books not in your library aren't added
+ * (bringing in a KOReader history is still on Sync › Bring in history).
+ */
+internal fun SyncEngine.koreaderStats() {
+    val s0 = store.snapshot
+    val found = ArrayList<io.github.prithirajn.readync.source.KoStats.Book>()
+    val where = ArrayList<String>()
+    s0.koHl?.let { account ->
+        runCatching {
+            val c = io.github.prithirajn.readync.source.KoHighlightsClient(account)
+            val path = c.findStatistics(s0.extras["ko.statsPath"])
+            if (path != null) {
+                if (path != s0.extras["ko.statsPath"]) store.update { it.copy(extras = it.extras + ("ko.statsPath" to path)) }
+                c.bytes(path)?.let { found += io.github.prithirajn.readync.source.KoStats.read(it); where += "your storage" }
+            }
+        }.onFailure { store.log(null, "KOReader statistics: ${it.message}", error = true) }
+    }
+    s0.koSsh?.takeIf { it.enabled }?.let { acct ->
+        runCatching {
+            io.github.prithirajn.readync.source.KoSshClient(acct).connect().use { c ->
+                val d = acct.koDir ?: KoSshSync.probe(c, null).koDir
+                c.readOrNull("$d/settings/statistics.sqlite3")?.let { found += io.github.prithirajn.readync.source.KoStats.read(it); where += "KOReader over SSH" }
+            }
+        }
+    }
+    if (found.isEmpty()) return
+    var count = 0
+    store.update { s ->
+        val books = s.books.values.filter { it.title != null }
+        fun docFor(k: io.github.prithirajn.readync.source.KoStats.Book): String? {
+            k.md5?.let { m -> if (m in s.books) return m; books.firstOrNull { m in it.aliases }?.let { return it.document } }
+            return books.filter { Matcher.sameBook(k.title, k.authors, it.title!!, it.author) }.maxByOrNull { it.timestamp }?.document
+        }
+        val computed = HashMap<String, MutableMap<String, io.github.prithirajn.readync.data.ReadDay>>()
+        for (k in found) {
+            val doc = docFor(k) ?: continue
+            val b = s.books.getValue(doc)
+            val into = computed.getOrPut(doc) { HashMap() }
+            for ((day, d) in k.days) {
+                val pages = SourceDays.printPages(d.pages, d.total.takeIf { it > 0 } ?: ReadPace.pagesOf(b), ReadPace.pagesOf(b))
+                val mins = Math.round(d.seconds / 60.0).toInt()
+                if (pages <= 0 && mins <= 0) continue
+                val prev = into[day]
+                // The same day in two copies of the statistics: once, the larger.
+                into[day] = io.github.prithirajn.readync.data.ReadDay(
+                    pages = maxOf(pages, prev?.pages ?: 0).takeIf { it > 0 },
+                    minutes = maxOf(mins, prev?.minutes ?: 0).takeIf { it > 0 },
+                    source = "KOReader")
+            }
+        }
+        count = computed.values.sumOf { it.size }
+        s.copy(readingDays = SourceDays.merge(s.readingDays, "KOReader", computed))
+    }
+    if (count > 0) store.log(null, "Reading days from KOReader's statistics (${where.distinct().joinToString(" and ")}): $count")
 }
 
 internal fun SyncEngine.crossPointDays(force: Boolean = false) {
@@ -1039,6 +1251,10 @@ internal fun SyncEngine.findWebNovels() {
  * looked up a few at a time, the most recently finished first, so a history brought in fills
  * in over a few syncs. Each book is asked at most as often as its own page would ask.
  */
+/** Books with no cover that were never looked up yet: their covers are looked for sooner. */
+internal fun SyncEngine.coversWaiting(): Boolean =
+    store.snapshot.books.values.any { it.coverUrl == null && it.title != null && !it.isMangaOrComic && !it.detailsFetched }
+
 internal fun SyncEngine.fillPastBooks() {
     val s0 = store.snapshot
     val deadline = System.currentTimeMillis() + PAST_BOOKS_BUDGET_MS
@@ -1053,7 +1269,10 @@ internal fun SyncEngine.fillPastBooks() {
         if (System.currentTimeMillis() > deadline || timeUp()) return
         runCatching { loadFacts(store, b.document) }
     }
-    val details = done.filter { (it.pageCount == null || it.coverUrl == null) && needsDetails(store.snapshot, it) }.take(PAST_BOOKS_PER_RUN)
+    // Finished books with no page count or cover, then any book with no cover yet (a library just
+    // brought in: Readest, Goodreads, a history), so their covers come in over the next syncs.
+    val details = (done.filter { it.pageCount == null || it.coverUrl == null } + rest.filter { it.coverUrl == null })
+        .filter { needsDetails(store.snapshot, it) }.take(PAST_BOOKS_PER_RUN)
     for (b in details) {
         if (System.currentTimeMillis() > deadline || timeUp()) return
         runCatching { loadDetails(store, b.document) }
@@ -1077,4 +1296,5 @@ internal fun SyncEngine.fillCovers(client: CrossPointClient) {
             ?: continue
         store.update { s -> s.books[b.document]?.let { s.copy(books = s.books + (b.document to it.copy(coverUrl = url))) } ?: s }
     }
+    sqSession?.let { SyncEngine.keepSession(store, "seekquel", it) }
 }

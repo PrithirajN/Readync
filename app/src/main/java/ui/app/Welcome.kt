@@ -62,7 +62,7 @@ private val pages = listOf(
 internal fun WelcomeScreen(onStart: () -> Unit, onSample: () -> Unit, onBackup: (() -> Unit)? = null) {
     val c = Cp.colors
     val pager = rememberPagerState { pages.size }
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val inks = c.inks.map { it.ink }
     Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

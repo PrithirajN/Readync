@@ -51,6 +51,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import io.github.prithirajn.readync.ui.theme.CpShapes
 
 /**
  * On the Activity tab: library checks (books whose details would make your numbers wrong), your
@@ -170,31 +178,69 @@ private fun RubricSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) 
     }
 }
 
-/** On a finished book's page: its rubric scores (1 to 10 each) and their average. */
+/**
+ * On a finished book's page: its rubric scores (1 to 10 each) and their average. Folded to one line
+ * (the average and a bar per category) until opened; each whole number felt as the slider passes it.
+ */
 @Composable
 fun RubricCard(vm: AppViewModel, state: Snapshot, book: Book) {
     if (state.rubric.isEmpty() || (book.status != ReadStatus.FINISHED && book.status != ReadStatus.DNF && book.rating == null)) return
     val c = Cp.colors
+    val view = androidx.compose.ui.platform.LocalView.current
     val scores = state.rubricScores[book.document].orEmpty()
+    // Opened at first when nothing is scored yet; folded once it is.
+    var open by remember(book.document) { mutableStateOf(state.rubric.none { scores[it] != null }) }
     VSpace(16)
     CpCard {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(16.dp).animateContentSize()) {
+            Row(
+                Modifier.fillMaxWidth().bouncyClickable(CpShapes.card, pressedScale = 0.99f, onClickLabel = if (open) "Fold the rubric" else "Open the rubric") { open = !open; Haptics.flip(view, open) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("Rubric", style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
                 val avg = state.rubric.mapNotNull { scores[it] }.takeIf { it.isNotEmpty() }?.average()
                 Text(avg?.let { String.format(java.util.Locale.US, "%.1f / 10", it) } ?: "not scored", style = CpType.bodyStrong, color = if (avg != null) c.accentText else c.faint)
+                HSpace(8)
+                Icon(
+                    painterResource(io.github.prithirajn.readync.R.drawable.lucide_chevron_right), contentDescription = null, tint = c.textMid,
+                    modifier = Modifier.size(20.dp).rotate(if (open) -90f else 90f),
+                )
+            }
+            if (!open) {
+                // Folded: a small bar for each category, so the shape of it shows at a glance.
+                VSpace(10)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                    for (cat in state.rubric) {
+                        val v = scores[cat] ?: 0
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.BottomCenter) {
+                                Box(Modifier.fillMaxWidth().height((28 * v / 10f).coerceAtLeast(2f).dp).background(if (v > 0) c.accent else c.divider, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)))
+                            }
+                            VSpace(4)
+                            Text(cat, style = CpType.small, color = c.faint, maxLines = 1)
+                        }
+                    }
+                }
+                return@Column
             }
             book.rating?.let { Quiet("Your stars: ${if (it % 1.0 == 0.0) it.toInt() else it} of 5 (${(it * 2).let { g -> if (g % 1.0 == 0.0) g.toInt() else g }} of 10)", color = c.faint) }
             for (cat in state.rubric) {
                 VSpace(8)
+                var v by remember(book.document, cat, scores[cat]) { mutableStateOf((scores[cat] ?: 0).toFloat()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(cat, style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
-                    Text(scores[cat]?.toString() ?: "–", style = CpType.label, color = c.textMid)
+                    Text(Math.round(v).takeIf { it > 0 }?.toString() ?: "\u2013", style = CpType.label, color = c.textMid)
                 }
-                var v by remember(book.document, cat, scores[cat]) { mutableStateOf((scores[cat] ?: 0).toFloat()) }
                 Slider(
-                    value = v, onValueChange = { v = it }, valueRange = 0f..10f, steps = 9,
-                    onValueChangeFinished = { vm.setRubricScore(book.document, cat, v.toInt().takeIf { it > 0 }) },
+                    value = v,
+                    onValueChange = { n ->
+                        // A notch felt at each whole number passed; a firmer one at 0 and 10.
+                        val was = Math.round(v); val now = Math.round(n)
+                        if (now != was) { if (now == 0 || now == 10) Haptics.thud(view, 0.4f) else Haptics.detent(view) }
+                        v = n
+                    },
+                    valueRange = 0f..10f, steps = 9,
+                    onValueChangeFinished = { vm.setRubricScore(book.document, cat, Math.round(v).takeIf { it > 0 }) },
                     colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.divider),
                 )
             }
@@ -264,7 +310,7 @@ internal fun topBooks(s: Snapshot, year: Int, n: Int): List<Book> {
 internal fun TopBooksSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val thisYear = remember { LocalDate.now().year }
     var year by remember { mutableStateOf(thisYear) }
     var count by remember { mutableStateOf(10) }
@@ -515,7 +561,7 @@ internal fun ellipsize(text: String, p: Paint, width: Float): String {
 internal fun ExportSheet(state: Snapshot, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var said by remember { mutableStateOf<String?>(null) }
     val stamp = remember { LocalDate.now().toString() }
     var pending by remember { mutableStateOf<ByteArray?>(null) }

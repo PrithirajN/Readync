@@ -33,6 +33,8 @@ data class Change(
     val spine: Int? = null,
     /** The sending app's own id ("crosspoint-reader" for a CrossPoint device, a random one for KOReader). */
     val deviceId: String? = null,
+    /** The reader's place string: a KOReader XPointer ("/body/DocFragment[16]/body/p[24]/text().12") when it sends one. */
+    val progress: String? = null,
 )
 
 /** A highlight from GET /api/v1/clippings. [createdAt] is unix seconds. */
@@ -152,6 +154,7 @@ class CrossPointClient(private val account: Account) {
                 device = c.str("device"),
                 spine = c.obj("position")?.int("spine"),
                 deviceId = c.str("device_id"),
+                progress = c.str("progress"),
             )
         }
         return ChangesPage(o.long("cursor") ?: since, o.bool("more"), changes)
@@ -356,13 +359,14 @@ class CrossPointClient(private val account: Account) {
      * percentage-only source, like the server's own imports: the reader takes it up on its next
      * sync as a newer position. [timestamp] is when it was set (unix seconds).
      */
-    fun putProgress(document: String, percentage: Double, timestamp: Long, deviceId: String) {
+    fun putProgress(document: String, percentage: Double, timestamp: Long, deviceId: String, place: String? = null) {
         val p = percentage.coerceIn(0.0, 1.0)
         send(
             "PUT", "/api/v1/progress",
             JSONObject()
                 .put("document", document)
-                .put("progress", "tracker-sync:" + Math.round(p * 1_000_000))
+                // The reader's own exact place when Readync kept one for this very position, else a percentage-only placeholder.
+                .put("progress", place?.takeIf { it.startsWith("/body") } ?: ("tracker-sync:" + Math.round(p * 1_000_000)))
                 .put("percentage", p)
                 .put("device", "Tracker Sync")
                 .put("device_id", deviceId)

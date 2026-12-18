@@ -80,7 +80,7 @@ import java.io.File
 fun VideoStudio(input: QuoteVideo.Input, plain: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var spec by remember { mutableStateOf(QuoteVideo.saved(context)) }
     var mode by remember { mutableStateOf("Motion") }
     var making by remember { mutableStateOf<Float?>(null) }

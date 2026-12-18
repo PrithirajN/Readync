@@ -36,7 +36,7 @@ import org.json.JSONTokener
 @Composable
 internal fun WebFollowsCard(vm: AppViewModel) {
     val c = Cp.colors
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var site by remember { mutableStateOf<WebFollows.Site?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     CpCard {

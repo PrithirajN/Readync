@@ -45,6 +45,14 @@ object BookWyrmTracker : Tracker {
     override val highlightsNote = "As quotes on the book in BookWyrm, with your note and page (private unless you choose Everyone)."
     override val oneEntryPerHighlight = true
     override val highlightsKeyedById = true
+
+    /** Your quotes on the book can be read back: one whose answer was lost is looked for before it's sent again. */
+    override val checksHighlights = true
+
+    override fun existingHighlightTexts(session: Session, link: Link): String? {
+        val n = book(link) ?: return null
+        return runCatching { mineOnBook(session, n, "quote", 3).joinToString("\n") { it.quote } }.getOrNull()
+    }
     override val deletesHighlights = true
     override val bringsHighlights = true
     override val reviews = ReviewSupport.RATING_AND_TEXT

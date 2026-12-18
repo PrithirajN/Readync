@@ -82,7 +82,7 @@ fun AudiobookCard(vm: AppViewModel, state: Snapshot, book: Book) {
                         tr == null -> Quiet(error ?: "${t.name} has no chapters for it.", color = c.faint)
                         else -> {
                             val pos = tr.positionMs
-                            val at = pos?.let { p -> tr.tracks.indexOfLast { it.startMs <= p }.coerceAtLeast(0) }
+                            val at = pos?.takeIf { tr.tracks.isNotEmpty() }?.let { p -> tr.tracks.indexOfLast { it.startMs <= p }.coerceAtLeast(0) }
                             Quiet(
                                 if (pos == null || at == null) "Not listened to yet."
                                 else "Listening: ${tr.tracks[at].name}, ${clock(pos - tr.tracks[at].startMs)} in (${Math.round(pos * 100.0 / tr.totalMs.coerceAtLeast(1))}% of ${clock(tr.totalMs)})." +

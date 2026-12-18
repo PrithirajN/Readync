@@ -49,6 +49,10 @@ class SyncEngine(internal val store: Store) {
         Store.gate = { before, after -> Primary.gate(before, after) }
         // The exact place in a CrossPoint book, from crosspoint-sync's KOSync side (for Readest and
         // other KOSync servers, which need KOReader's own place string, not just a percentage).
+        // KOReader's own file for a book, only when it's the very file KOReader reads (its places are in it).
+        io.github.prithirajn.readync.source.KoReadingPlaces.fileOf = { document ->
+            koEpub(store.snapshot, document)?.takeIf { it.second }?.first
+        }
         io.github.prithirajn.readync.trackers.ExactPositions.lookup = lookup@{ document ->
             val s = store.snapshot
             val b = s.books[document] ?: return@lookup null
@@ -91,6 +95,28 @@ class SyncEngine(internal val store: Store) {
      * A request that couldn't get through: logged as a problem, unless the phone itself was
      * offline (no DNS, no route), when the whole sync is marked offline instead.
      */
+    /** A progress update whose answer was lost on the way back ([percent]), or none (null). */
+    internal fun unsure(service: String, doc: String, percent: Int?) {
+        val key = "unsure.p.$service|$doc"
+        if (store.snapshot.extras[key] == percent?.toString()) return
+        store.update { s -> s.copy(extras = if (percent == null) s.extras - key else s.extras + (key to percent.toString())) }
+    }
+
+    /**
+     * Whether [percent], sent last time with its answer lost, is on the tracker already (read back:
+     * its own progress, or the percent its page shows). Not knowing counts as not there: it's sent.
+     */
+    internal fun unsureLanded(t: Tracker, session: Session, link: Link, doc: String, percent: Int): Boolean {
+        if (store.snapshot.extras["unsure.p.${t.id}|$doc"] != percent.toString()) return false
+        val there = runCatching { t.peekPercent(session, link) ?: if (t.readsProgress) t.state(session, link).percent else null }.getOrNull()
+        val landed = there != null && kotlin.math.abs(there - percent) <= 1
+        if (landed) {
+            unsure(t.id, doc, null)
+            store.log(t.id, "${store.snapshot.books[doc]?.displayTitle ?: doc}: $percent% had gone through last time (the answer was lost), so not sent again")
+        }
+        return landed
+    }
+
     internal fun netFail(service: String?, message: String, e: Throwable) {
         when {
             !isOffline(e) -> store.log(service, message, error = true)
@@ -234,6 +260,9 @@ class SyncEngine(internal val store: Store) {
             extra("Reading time worked out") { store.update { s -> ReadPace.fill(s).let { d -> if (d === s.readingDays) s else s.copy(readingDays = d) } } }
             // Your CrossPoint books' reading days, as far back as the server has them.
             extra("CrossPoint days") { crossPointDays() }
+            extra("Readest days", everyS = 3 * 3600L) { readestDays() }
+            extra("Audiobookshelf days", everyS = 3 * 3600L) { audiobookshelfDays() }
+            extra("KOReader statistics", everyS = 6 * 3600L) { koreaderStats() }
             // When you read, from the sessions your device measures (every six hours).
             extra("Reading sessions") { pullReadingSessions() }
             // The time you read on your CrossPoint, day by day, to Seekquel (hourly, changed days only).
@@ -247,7 +276,8 @@ class SyncEngine(internal val store: Store) {
             extra("Serials", everyS = 3 * 3600L) { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
-            extra("Past books", everyS = 2 * 3600L) { fillPastBooks() }
+            // Every 2 hours; every half hour while books just brought in still wait for a cover.
+            extra("Past books", everyS = if (coversWaiting()) 30 * 60L else 2 * 3600L) { fillPastBooks() }
             // Prices of the books you're watching, a few each time (every two hours; each book at most twice a day).
             extra("Prices", everyS = 2 * 3600L) { io.github.prithirajn.readync.source.BookPrices.refresh(store) }
             // A copy of a book you're reading, from your OPDS catalogs (one a sync), for the words around quotes.
@@ -566,7 +596,7 @@ class SyncEngine(internal val store: Store) {
     /** Books opened this sync (a big EPUB takes a while to read, and several steps need it). */
     internal val opened = HashMap<String, Pair<io.github.prithirajn.readync.source.EpubText.Book, Boolean>?>()
 
-    internal val placeTrust = HashMap<String, Boolean>()
+    internal val placeTrust = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     data class BookmarkText(val spine: Int, val start: Int, val end: Int, val text: String)
 
@@ -716,7 +746,11 @@ class SyncEngine(internal val store: Store) {
             val b = store.snapshot.books[doc]
             if (b == null || b.origin != null) { store.update { s -> s.copy(toCrossPoint = s.toCrossPoint - doc) }; continue }
             try {
-                client.putProgress(doc, b.percentage, b.timestamp, DEVICE_ID)
+                // The reader's exact place for this very position, when it reported one (not for a finished book).
+                val place = if (b.status != ReadStatus.FINISHED) runCatching { io.github.prithirajn.readync.source.CrossPointPlaces.of(doc, b.percentage) }.getOrNull() else null
+                // Stamped now (when you chose it): the server hands the reader its newest place, and the reader's
+                // own later write (a book started again from the beginning) would otherwise stay newer.
+                client.putProgress(doc, b.percentage, maxOf(b.timestamp, System.currentTimeMillis() / 1000), DEVICE_ID, place?.xpointer)
                 val status = when (b.status) {
                     ReadStatus.FINISHED -> "finished"
                     ReadStatus.DNF -> "dnf"
@@ -926,7 +960,10 @@ class SyncEngine(internal val store: Store) {
                         // Already there (read back): recorded as what it has, so it shows like the others.
                         tracker.readsProgress && remote.percent == percent -> alreadyThere = true
                         !tracker.readsProgress && link.lastPercent == percent && remote.status == ReadStatus.READING -> Unit
-                        else -> {
+                        // Sent last time with the answer lost on the way back (it may have gone through): looked
+                        // at on the tracker first, and not sent a second time when it's there.
+                        unsureLanded(tracker, session, link, book.document, percent) -> alreadyThere = true
+                        else -> try {
                             // New highlights ride along in the same update where the tracker allows
                             // (StoryGraph: one journal entry, not a second "0 pages read" one).
                             val carry = if (tracker.progressCarriesHighlights) newHighlights(tracker, book.document) else emptyList()
@@ -947,6 +984,10 @@ class SyncEngine(internal val store: Store) {
                                 did += " with ${carry.size} highlight${if (carry.size == 1) "" else "s"}"
                                 carriedCount = carry.size
                             }
+                            unsure(tracker.id, book.document, null)
+                        } catch (e: NetworkException) {
+                            if (e.maybeSent) unsure(tracker.id, book.document, percent)
+                            throw e
                         }
                     }
                 }
@@ -1108,8 +1149,9 @@ class SyncEngine(internal val store: Store) {
                         // this key (no warning), said once in the log and on the book; a new key sends it.
                         store.putLink(link.copy(reviewSent = keyRefused, note = e.message))
                         if (e.ratingSent) {
-                            store.log(t.id, "${b.displayTitle}: rated ${stars(t.stepRating(b.rating!!))}; ${e.message}")
-                            recordSent(t.id, b.document, SendEvent(at = System.currentTimeMillis(), other = "rated ${stars(t.stepRating(b.rating))}"))
+                            val r = b.rating ?: 0.0
+                            store.log(t.id, "${b.displayTitle}: rated ${stars(t.stepRating(r))}; ${e.message}")
+                            recordSent(t.id, b.document, SendEvent(at = System.currentTimeMillis(), other = "rated ${stars(t.stepRating(r))}"))
                             sent++
                         } else store.log(t.id, "${b.displayTitle}: ${e.message}")
                     } catch (e: Exception) {
@@ -1370,6 +1412,7 @@ class SyncEngine(internal val store: Store) {
                 if (currLink?.externalId != null) continue
 
                 val session = Session(svc.credential)
+                try {
 
                 // PRIORITY 1: User's Shelf on tracker t ALWAYS WINS!
                 val shelf = runCatching { t.shelfCandidates(session) }.getOrDefault(emptyList())
@@ -1402,6 +1445,10 @@ class SyncEngine(internal val store: Store) {
                     store.putLink(linkFor(t.id, document, decision.best, LinkSource.AUTO))
                     store.log(t.id, "${book.displayTitle}: auto-matched to \"${decision.best.title}\" from ${Trackers.byId(fromTrackerId)?.name ?: fromTrackerId}")
                     queue(store, t.id, listOf(document))
+                }
+                } finally {
+                    // A sign-in the tracker renewed on the way is kept (else the old one is used again).
+                    keepSession(store, t.id, session)
                 }
             }
         }
@@ -1583,7 +1630,7 @@ class SyncEngine(internal val store: Store) {
                 if (!svc.linked || svc.needsReauth) return@mapNotNull null
                 val link = store.snapshot.link(id, document)?.takeIf { it.source != LinkSource.NONE }
                 val session = Session(svc.credential)
-                runCatching {
+                try { runCatching {
                     when (id) {
                         "hardcover" -> io.github.prithirajn.readync.trackers.HardcoverTracker.facts(session, link, title, book.author, now)
                         "storygraph" -> io.github.prithirajn.readync.trackers.StoryGraphTracker.facts(session, link, title, book.author, now)
@@ -1596,7 +1643,7 @@ class SyncEngine(internal val store: Store) {
                             }
                         }
                     }
-                }.getOrNull()
+                }.getOrNull() } finally { keepSession(store, id, session) }
             }
             // What the linked sites didn't give (or everything, with none linked): from Open Library and Google Books.
             val f = runCatching { io.github.prithirajn.readync.source.PublicFacts.fill(Facts.merge(parts, now), title, book.author, book.isbn) }
@@ -1798,8 +1845,8 @@ class SyncEngine(internal val store: Store) {
             val sqSvc = store.snapshot.service("seekquel")
             if (sqSvc.linked && !sqSvc.needsReauth && title != null && (description == null || cover == null)) {
                 asked += "Seekquel"
-                runCatching {
-                    val session = Session(sqSvc.credential)
+                val session = Session(sqSvc.credential)
+                try { runCatching {
                     val link = store.snapshot.link("seekquel", document)
                     val sq = SeekquelTracker.details(session, link, title, book.author)
                     if (sq != null) {
@@ -1811,22 +1858,22 @@ class SyncEngine(internal val store: Store) {
                             cover = sq.coverUrl
                         }
                     }
-                }
+                } } finally { keepSession(store, "seekquel", session) }
             }
 
             // Hardcover: the book it's matched to there, else a clear match from its search.
             val hcSvc = store.snapshot.service("hardcover")
             if (hcSvc.linked && !hcSvc.needsReauth && title != null && (description == null || cover == null)) {
                 asked += "Hardcover"
-                runCatching {
-                    val session = Session(hcSvc.credential)
+                val session = Session(hcSvc.credential)
+                try { runCatching {
                     val link = store.snapshot.link("hardcover", document)?.takeIf { it.source != LinkSource.NONE }
                     io.github.prithirajn.readync.trackers.HardcoverTracker.details(session, link, title, book.author)?.let { hc ->
                         if (description == null && hc.description != null) { description = hc.description; source = "Hardcover" }
                         if (cover == null) cover = hc.coverUrl
                         if (pages == null) pages = hc.pages
                     }
-                }
+                } } finally { keepSession(store, "hardcover", session) }
             }
 
             if (!isKindle && store.snapshot.link("goodreads", document)?.externalId != null) fromGoodreads()
@@ -1886,6 +1933,13 @@ class SyncEngine(internal val store: Store) {
                         s.detailsTried + (document to System.currentTimeMillis() / 1000) else s.detailsTried - document,
                 )
             }
+        }
+
+        /** Keeps a sign-in a tracker renewed during a lookup (a refreshed token), so the old one isn't used again. */
+        internal fun keepSession(store: Store, service: String, session: Session) {
+            if (!session.changed) return
+            val credential = runCatching { session.encode() }.getOrNull() ?: return
+            store.updateService(service) { if (it.linked) it.copy(credential = credential) else it }
         }
 
         fun linkFor(service: String, document: String, book: RemoteBook, source: LinkSource) = Link(

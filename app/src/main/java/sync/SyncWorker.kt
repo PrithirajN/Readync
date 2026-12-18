@@ -52,8 +52,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         runCatching { PhoneLink.refresh(applicationContext, app.store) }
         val engine = SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = began + JOB_BUDGET_MS }
         val result = engine.run()
-        Notices.after(applicationContext, app.store.snapshot.settings, result, app.store)
+        runCatching { Notices.after(applicationContext, app.store.snapshot.settings, result, app.store) }
         if (!isStopped) runCatching { Notices.priceDrops(applicationContext, app.store) }
+        // A reading session just ended: ask for a line for the journal (at most every few hours).
+        runCatching { Journal.afterSession(applicationContext, app.store) }
         // Web novels kept on the reader: new chapters queued, and waiting sends tried again.
         if (!isStopped) runCatching { DeviceSends.newChapters(applicationContext, app.store) }
         // New highlights out to Threads, when you've turned that on (with time left; else its own check does it).

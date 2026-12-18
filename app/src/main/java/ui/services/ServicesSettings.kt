@@ -545,7 +545,7 @@ internal fun openLink(context: android.content.Context, url: String) {
 internal fun AppUpdateCard(vm: AppViewModel, state: Snapshot, appVersion: String) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var checking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<AppUpdater.CheckResult?>(null) }
     var showSettings by remember { mutableStateOf(false) }
@@ -566,6 +566,7 @@ internal fun AppUpdateCard(vm: AppViewModel, state: Snapshot, appVersion: String
                     result = null
                     scope.launch(Dispatchers.IO) {
                         val res = AppUpdater.checkUpdate(repo, token.takeIf { it.isNotBlank() }, appVersion)
+                        if (res is AppUpdater.CheckResult.Available) io.github.prithirajn.readync.sync.UpdateNotice.remember(context, res.release.versionName, res.release.notes)
                         withContext(Dispatchers.Main) {
                             checking = false
                             result = res
@@ -574,6 +575,11 @@ internal fun AppUpdateCard(vm: AppViewModel, state: Snapshot, appVersion: String
                 }, busy = checking)
                 BigButton("Set up in Obtainium", { openObtainium(context, repo) }, filled = false)
                 PillButton(if (showSettings) "Hide GitHub token" else "GitHub token", { showSettings = !showSettings })
+            }
+            VSpace(8)
+            var tell by remember { mutableStateOf(io.github.prithirajn.readync.sync.UpdateNotice.on(context)) }
+            ThreadsSwitch("Tell me about new versions", "A notification and a popup when a new version is out, once each", tell) {
+                tell = it; io.github.prithirajn.readync.sync.UpdateNotice.set(context, it)
             }
 
             if (showSettings) {

@@ -117,9 +117,9 @@ fun CatalogsScreen(
 ) {
     val c = Cp.colors
     val context = LocalContext.current.applicationContext
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Opds.load(context) } }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Opds.load(context) } } }
     val servers by Opds.servers.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
 
     var query by rememberSaveable { mutableStateOf("") }
     val status = remember { mutableStateMapOf<String, SearchState>() }
@@ -270,7 +270,7 @@ fun CatalogsScreen(
                     Modifier.padding(horizontal = 16.dp), color = c.faint,
                 )
             }
-            items(latest.chunked(3), key = { row -> "lr-" + row.first().key }) { row ->
+            items(latest.distinctBy { it.key }.chunked(3), key = { row -> "lr-" + row.first().key }) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (h in row) Box(Modifier.weight(1f)) { HitTile(h) { open = h } }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -326,7 +326,7 @@ fun CatalogsScreen(
             val still = status.values.any { it.running }
             if (hits.isEmpty() && !still) item(key = "none") { Quiet("Nothing on any server for “$searched”.", Modifier.padding(16.dp)) }
             // Three to a row, covers first.
-            items(hits.chunked(3), key = { row -> "hr-" + row.first().key }) { row ->
+            items(hits.distinctBy { it.key }.chunked(3), key = { row -> "hr-" + row.first().key }) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (h in row) Box(Modifier.weight(1f)) { HitTile(h) { open = h } }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -500,7 +500,7 @@ private fun HitTile(h: Hit, onOpen: () -> Unit) {
 private fun HitSheet(vm: AppViewModel, state: Snapshot, h: Hit, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val e = h.entry
     // The download under way (or just done): which file, from where, how it's going.
     var dl by remember { mutableStateOf<Download?>(null) }
@@ -572,7 +572,7 @@ private fun HitSheet(vm: AppViewModel, state: Snapshot, h: Hit, onClose: () -> U
                         }
                         // Straight to your CrossPoint (it waits for the reader if it isn't on File transfer yet).
                         val epubAcq = io.github.prithirajn.readync.source.BookCopies.epubOf(entry)
-                        if (epubAcq != null && vm.state.value.account != null) {
+                        if (epubAcq != null && vm.state.collectAsState().value.account != null) {
                             PillButton("Send to CrossPoint", { vm.sendOpdsToDevice(server, epubAcq, e.title, e.authors.firstOrNull()); said = "Sending to your CrossPoint; it's listed under Sync › Devices" })
                         }
                         // The book's in your library: keep this EPUB inside the app, for the words around its quotes.
@@ -715,8 +715,8 @@ private fun CopiesSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) 
 private fun ServerSheet(server: Opds.Server?, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val isNew = server == null || Opds.servers.value.none { it.id == server.id }
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
+    val isNew = server == null || Opds.servers.collectAsState().value.none { it.id == server.id }
     var name by remember { mutableStateOf(server?.name.orEmpty()) }
     var url by remember { mutableStateOf(server?.url.orEmpty()) }
     var user by remember { mutableStateOf(server?.user.orEmpty()) }
@@ -776,7 +776,7 @@ private fun BrowseServer(vm: AppViewModel, state: Snapshot, server: Opds.Server,
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<Opds.Entry?>(null) }
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val here = stack.last()
     LaunchedEffect(here) {
         loading = true; error = null; entries.clear(); next = null
@@ -798,7 +798,7 @@ private fun BrowseServer(vm: AppViewModel, state: Snapshot, server: Opds.Server,
             RowDivider()
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
                 error?.let { item(key = "err") { Quiet(it, Modifier.padding(16.dp), color = c.errorText) } }
-                items(entries, key = { "e-" + it.id + it.navigation }) { e ->
+                items(entries.distinctBy { it.id + it.navigation }, key = { "e-" + it.id + it.navigation }) { e ->
                     if (e.navigation != null && e.acquisitions.isEmpty()) {
                         Row(
                             Modifier.fillMaxWidth().bouncyClickable(RoundedCornerShape(0.dp), pressedScale = 0.99f, onClickLabel = "Open ${e.title}") { stack.add(e.navigation) }
@@ -849,14 +849,14 @@ private data class Tried(val address: String, val state: String, val name: Strin
 private fun PasteServersSheet(onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var text by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val tried = remember { mutableStateListOf<Tried>() }
     var running by remember { mutableStateOf(false) }
     val addresses = remember(text) { Opds.addressesIn(text) }
-    val existing = Opds.servers.value
+    val existing = Opds.servers.collectAsState().value
     val fresh = addresses.filter { a -> existing.none { Opds.sameAddress(it.url, a) } }
     PlainSheet("Paste a list of servers", onClose) {
         Quiet("One address per line (or separated by spaces or commas). A bare address like 192.168.1.20:8080 is fine: the catalog is looked for where servers usually keep it. The ones that answer are added; the rest are left out.")

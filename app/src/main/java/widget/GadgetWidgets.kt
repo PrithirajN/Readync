@@ -55,8 +55,8 @@ internal object GadgetDraw {
 
 /** 3×1: your current book on the device's screen, its percentage in pixel digits and a bar of segments. */
 class DeviceWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) { runCatching { refresh(context) } }
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) { runCatching { refresh(context) } }
 
     companion object {
         fun refresh(context: Context) {
@@ -121,8 +121,8 @@ class DeviceWidget : AppWidgetProvider() {
 
 /** 4×2: one of your highlights each day, on the device's screen, with its book. */
 class HighlightWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) { runCatching { refresh(context) } }
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) { runCatching { refresh(context) } }
 
     companion object {
         fun refresh(context: Context) {

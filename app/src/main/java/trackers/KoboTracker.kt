@@ -82,7 +82,10 @@ object KoboTracker : Tracker {
         return jsonOrNull(r.body)?.takeIf { it.str("AccessToken") != null } ?: throw ServiceException("Kobo didn't sign this phone in")
     }
 
-    private fun refresh(session: Session) {
+    private fun refresh(session: Session) =
+        Renewals.run(id, session, "refresh", listOf("access", "refresh")) { refreshNow(session) }
+
+    private fun refreshNow(session: Session) {
         val body = JSONObject().put("AppVersion", APP_VERSION).put("ClientKey", CLIENT_KEY).put("PlatformId", PLATFORM)
             .put("RefreshToken", session.data.str("refresh") ?: throw AuthException("Link Kobo again"))
         val r = Http.request("POST", "$STORE/v1/auth/refresh", mapOf("Content-Type" to "application/json", "User-Agent" to UA,

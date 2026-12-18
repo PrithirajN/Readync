@@ -244,18 +244,22 @@ open class MediaBrowserServer(override val id: String, override val name: String
         val share = found.char.toDouble() / bt.total
         if (share <= 0 || share >= 1) return null
         Anchors.addHeard(session, id, Anchors.Anchor(share, second / dur))
+        // The words there, to put another edition (Readest's) at the same sentence.
+        runCatching { io.github.prithirajn.readync.source.HeardPlaces.remember(link.document, bt.text(found.char, found.char + 160), share) }
         return share
     }
 
     /** Where in the audiobook (0–1) your exact reading place is, worked out by listening when it has moved on, else null. */
     private fun heardAudio(session: Session, link: Link, f: Double): Double? {
         val id = link.externalId ?: return null
-        val xpath = ExactPositions.of(link.document)?.first ?: return null
+        // CrossPoint's exact place, else KOReader's (while the book is still at its percentage).
+        val xpath = ExactPositions.of(link.document)?.first
+            ?: io.github.prithirajn.readync.source.KoReadingPlaces.of(link.document, f)?.xpointer ?: return null
         val dur = item(session, link)?.takeIf { it.audio }?.seconds?.takeIf { it > 0 } ?: return null
         val bytes = epub(link) ?: return null
         val key = textKey(session, link)
         val bt = AudioAlign.bookText(key, bytes) ?: return null
-        // CrossPoint's place in this copy of the book: only when it's the same book there (the place lands near the percentage).
+        // The place in this copy of the book: only when it's the same book there (the place lands near the percentage).
         val pos = runCatching { EpubCfi.position(EpubCfi.cached(key) { bytes }, xpath) }.getOrNull() ?: return null
         if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
         val n = EpubText.open(bytes)?.size ?: return null

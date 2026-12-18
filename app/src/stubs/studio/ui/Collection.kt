@@ -26,8 +26,3 @@ fun CollectionSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) {
 @Composable
 fun OwnedCard(vm: AppViewModel, state: Snapshot, book: Book, startOpen: Boolean = false) {
 }
-
-@Composable
-fun JournalSheet(state: Snapshot, book: Book, onClose: () -> Unit) {
-    LaunchedEffect(Unit) { onClose() }
-}

@@ -37,7 +37,7 @@ object WebChapters {
     fun keep(url: String, list: List<WebChapter>) {
         val k = key(url)
         memory[k] = list
-        dir?.let { d -> runCatching { d.mkdirs(); File(d, "$k.json").writeText(toJson(list)) } }
+        dir?.let { d -> runCatching { d.mkdirs(); val t = File(d, "$k.json.tmp"); t.writeText(toJson(list)); if (!t.renameTo(File(d, "$k.json"))) t.delete() } }
     }
 
     /** Reads the list from the site and keeps it; null when the site couldn't be read. */

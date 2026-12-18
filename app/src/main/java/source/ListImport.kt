@@ -99,7 +99,7 @@ return JSON.stringify(out);})()"""
      * web address is a shop page. A file of only links (one per line) works too. At most [max] rows.
      */
     fun fromCsv(text: String, max: Int = 300): List<Row> {
-        val rows = parseCsv(text.removePrefix("﻿")).filter { r -> r.any { it.isNotBlank() } }
+        val rows = parseCsv(text.removePrefix("\uFEFF")).filter { r -> r.any { it.isNotBlank() } }
         if (rows.isEmpty()) throw CsvException("That file is empty")
         val head = rows.first().map { it.trim().lowercase() }
         fun col(vararg names: String) = names.firstNotNullOfOrNull { n -> head.indexOf(n).takeIf { it >= 0 } }

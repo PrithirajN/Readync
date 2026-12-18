@@ -64,7 +64,7 @@ fun Modifier.liftable(maxTilt: Float = 14f, lift: Float = 1.1f): Modifier = comp
     val tiltX = remember { Animatable(0f) }
     val tiltY = remember { Animatable(0f) }
     val shadow = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     this
         .pointerInput(animate) {
             if (!animate) return@pointerInput
@@ -261,7 +261,7 @@ class PullToAct internal constructor(private val threshold: Float, private val v
 fun rememberPullToAct(threshold: Float = 96f, onAct: () -> Unit): PullToAct {
     val view = LocalView.current
     val px = with(LocalDensity.current) { threshold.dp.toPx() }
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val state = remember(px) { PullToAct(px, view, scope) }
     state.onAct = onAct
     return state

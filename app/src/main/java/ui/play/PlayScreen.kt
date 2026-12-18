@@ -394,7 +394,7 @@ private fun Theatre(s: Snapshot, r: Play.Result, color: Color, onDone: () -> Uni
             val pop by androidx.compose.animation.core.animateFloatAsState(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 300f), label = "pop")
             books.getOrNull(at - 1)?.let { Box(Modifier.align(Alignment.CenterStart).width(70.dp)) { BookCoverThumb(it) } }
             books.getOrNull(at + 1)?.let { Box(Modifier.align(Alignment.CenterEnd).width(70.dp)) { BookCoverThumb(it) } }
-            androidx.compose.animation.AnimatedContent(books[at], transitionSpec = {
+            androidx.compose.animation.AnimatedContent(books[at.coerceIn(0, books.lastIndex)], transitionSpec = {
                 (androidx.compose.animation.scaleIn(initialScale = 0.6f, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 400f)) + androidx.compose.animation.fadeIn())
                     .togetherWith(androidx.compose.animation.scaleOut(targetScale = 1.2f) + androidx.compose.animation.fadeOut())
             }, label = "book") { b -> Box(Modifier.width((150 * pop).dp)) { BookCoverThumb(b) } }
@@ -449,7 +449,7 @@ private fun Reveal(r: Play.Result, dark: Boolean, size: ShareCards.Size, title: 
 private fun Scratch(s: Snapshot, dark: Boolean, cardSize: ShareCards.Size, onDone: () -> Unit) {
     val context = LocalContext.current
     var bmp by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(Unit) { bmp = withContext(Dispatchers.IO) { Play.run(s, "scratch").result?.let { PlayDraw.draw(context, it, ShareCards.Look(dark), cardSize) } } }
+    LaunchedEffect(Unit) { bmp = withContext(Dispatchers.IO) { runCatching { Play.run(s, "scratch").result?.let { PlayDraw.draw(context, it, ShareCards.Look(dark), cardSize) } }.getOrNull() } }
     val strokes = remember { mutableStateListOf<Offset>() }
     var rubbed by remember { mutableStateOf(0f) }
     Text("Rub the card with your finger.", style = CpType.body, color = Cp.colors.text)

@@ -141,7 +141,7 @@ fun SyncLogSheet(state: Snapshot, onClose: () -> Unit) {
 fun DiagnosticsRow(onLog: (() -> Unit)?) {
     val c = Cp.colors
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var gathering by remember { mutableStateOf(false) }
 
     Row(Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

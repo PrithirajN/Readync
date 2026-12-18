@@ -100,7 +100,10 @@ object SpotifyTracker : Tracker {
         return SignInResult(s.encode(), if (country != null && country !in MARKETS) "$who (no Spotify audiobooks in $country)" else who)
     }
 
-    private fun access(session: Session): String {
+    private fun access(session: Session): String =
+        Renewals.run(id, session, "refresh_token", listOf("access_token", "refresh_token", "expires_at")) { accessNow(session) }
+
+    private fun accessNow(session: Session): String {
         val exp = session.data.optLong("expires_at", 0)
         session.data.str("access_token")?.takeIf { exp - 60 > System.currentTimeMillis() / 1000 }?.let { return it }
         val refresh = session.data.str("refresh_token") ?: throw AuthException("Link Spotify again")

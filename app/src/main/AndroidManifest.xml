@@ -306,6 +306,10 @@
                 android:resource="@xml/page_photos" />
         </provider>
 
+        <!-- The answer given in the journal notification after a reading session. -->
+        <receiver
+            android:name="io.github.prithirajn.readync.sync.JournalReceiver"
+            android:exported="false" />
         <receiver
             android:name="io.github.prithirajn.trackersync.widget.RingWidget"
             android:exported="true"

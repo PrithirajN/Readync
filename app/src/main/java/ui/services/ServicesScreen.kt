@@ -475,7 +475,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             }
             VSpace(24)
             Text(
-                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Bodoni Moda, Literata, Lora, Inter, Caveat (OFL) · Icons: Lucide (ISC) · Requests based on ShelfSync (MIT)",
+                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Fraunces, Literata, Lora, Inter, Caveat (OFL) · Icons: Lucide (ISC) · Requests based on ShelfSync (MIT)",
                 style = CpType.small,
                 color = c.faint,
                 modifier = Modifier.padding(horizontal = 4.dp),

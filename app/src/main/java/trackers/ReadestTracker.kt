@@ -29,8 +29,9 @@ private val RX_2 = Regex("[,&;]| and ")
  * document hash CrossPoint's binary matching uses, so nothing is matched; it links a copy it
  * doesn't know to the library book with the same title and first author.
  *
- * Readest keeps exact places only (KOReader XPointers), so only CrossPoint books, whose exact
- * place crosspoint-sync has, are sent. Linked with Readest's device sign-in, approved once on
+ * Readest keeps exact places only (KOReader XPointers), so only CrossPoint books (whose exact
+ * place crosspoint-sync has) and KOReader books (whose XPointer Readync keeps, sent the way
+ * Readest's own KOReader plugin does) are sent. Linked with Readest's device sign-in, approved once on
  * web.readest.com/link; the session that gives then approves a reader key of its own.
  */
 object ReadestTracker : Tracker {
@@ -39,7 +40,7 @@ object ReadestTracker : Tracker {
     override val name = "Readest"
     override val signInKind = SignInKind.DEVICE_CODE
     override val beta = true
-    override val betaNote = "Beta: follows crosspoint-sync's Readest connection. Only CrossPoint books' places go to Readest (it needs their exact place); highlights need the book in your Readest Cloud library. Books read only in Readest come in from your Readest Cloud library when \"Send my Readest reading\" is on."
+    override val betaNote = "Beta: follows crosspoint-sync's Readest connection. Only exact places go to Readest: from CrossPoint and KOReader books, and where you stopped listening to an audiobook. A KOReader place or an audiobook's goes to the copy in your Readest Cloud library, found there by its words when it's another edition (a KOReader one needs KOReader's own file here). Highlights need the book in your Readest Cloud library. Books read only in Readest come in from your Readest Cloud library when \"Send my Readest reading\" is on."
     override val highlights = HighlightSupport.PRIVATE_JOURNAL
     override val highlightsNote = "Added as highlights in Readest's copy of the book (it has to be in your Readest Cloud library), with your notes."
     override val oneEntryPerHighlight = true
@@ -145,7 +146,7 @@ object ReadestTracker : Tracker {
 
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
         val exact = ExactPositions.of(link.document)
-            ?: throw SkipException("Readest takes exact places only, which come from CrossPoint books")
+            ?: return pushKoreaderPlace(session, link, percent)
         val body = JSONObject()
             .put("document", link.document)
             .put("progress", exact.first)
@@ -160,6 +161,81 @@ object ReadestTracker : Tracker {
         checkAnswer(r, name, authOn403 = false)
     }
 
+    /**
+     * A KOReader book's place, the way Readest's own KOReader plugin sends it: a book config
+     * (book hash, metadata hash, page and page count, and KOReader's XPointer) through Readest's
+     * main sync. Only for the very file Readest holds (same partial MD5), so the XPointer lands in
+     * the same text; Readest keeps another device's newer place. Otherwise nothing is sent, as before.
+     */
+    private fun pushKoreaderPlace(session: Session, link: Link, percent: Int) {
+        val place = io.github.prithirajn.readync.source.KoReadingPlaces.of(link.document, percent / 100.0)
+            ?: return pushHeardPlace(session, link, percent)
+        val (hash, meta) = readestBook(session, link)
+            ?: throw SkipException("This book isn't in your Readest library (upload the EPUB to Readest Cloud)")
+        if (meta == null) throw SkipException("Readest hasn't finished adding this book yet")
+        val xpointer = if (hash == place.file || hash == link.document) place.xpointer else {
+            // Another edition: the words at KOReader's place, found in Readest's copy.
+            if (place.file != null && place.file != link.document) throw SkipException("Readest's copy isn't the file KOReader is reading")
+            val mine = io.github.prithirajn.readync.source.KoReadingPlaces.fileFor(link.document)
+                ?: throw SkipException("Readest's copy is another edition, and KOReader's file isn't here to find the place by its words")
+            io.github.prithirajn.readync.source.EpubText.samePlace(mine, place.xpointer, readestText(session, hash), place.percentage)
+                ?: throw SkipException("Couldn't find KOReader's place in Readest's edition of the book")
+        }
+        val total = pagesOf(session, link).takeIf { it > 0 } ?: 100
+        val page = Math.round(place.percentage * total).toInt().coerceIn(1, total)
+        val config = JSONObject().put("bookHash", hash).put("metaHash", meta)
+            .put("progress", JSONArray().put(page).put(total)).put("xpointer", xpointer)
+            .put("updatedAt", place.at * 1000)
+        sync(session, "POST", "", JSONObject().put("books", JSONArray()).put("notes", JSONArray()).put("configs", JSONArray().put(config)))
+    }
+
+    /**
+     * Where you stopped listening, sent to Readest as the same sentence in its copy: the words at
+     * the place the audiobook was heard at, found in Readest's edition (nearest that far through).
+     * Nothing is sent when they aren't found there.
+     */
+    private fun pushHeardPlace(session: Session, link: Link, percent: Int) {
+        val heard = io.github.prithirajn.readync.source.HeardPlaces.of(link.document, percent / 100.0)
+            ?: throw SkipException("Readest takes exact places only, which come from CrossPoint and KOReader books and audiobooks")
+        val (hash, meta) = readestBook(session, link)
+            ?: throw SkipException("This book isn't in your Readest library (upload the EPUB to Readest Cloud)")
+        if (meta == null) throw SkipException("Readest hasn't finished adding this book yet")
+        val xpointer = io.github.prithirajn.readync.source.EpubText.placeOf(readestText(session, hash), heard.words, heard.percentage)
+            ?: throw SkipException("Couldn't find where you're listening in Readest's edition of the book")
+        sendConfig(session, link, hash, meta, xpointer, heard.percentage, heard.at)
+    }
+
+    /** One book config to Readest's main sync, the way its KOReader plugin sends one. */
+    private fun sendConfig(session: Session, link: Link, hash: String, meta: String, xpointer: String, percentage: Double, at: Long) {
+        val total = pagesOf(session, link).takeIf { it > 0 } ?: 100
+        val page = Math.round(percentage * total).toInt().coerceIn(1, total)
+        val config = JSONObject().put("bookHash", hash).put("metaHash", meta)
+            .put("progress", JSONArray().put(page).put(total)).put("xpointer", xpointer)
+            .put("updatedAt", at * 1000)
+        sync(session, "POST", "", JSONObject().put("books", JSONArray()).put("notes", JSONArray()).put("configs", JSONArray().put(config)))
+    }
+
+    private val texts = object : LinkedHashMap<String, io.github.prithirajn.readync.source.EpubText.Book>(2, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, io.github.prithirajn.readync.source.EpubText.Book>?) = size > 2
+    }
+
+    /** Readest's copy of the book as text, for finding a place by its words (the last two kept). */
+    private fun readestText(session: Session, hash: String): io.github.prithirajn.readync.source.EpubText.Book {
+        synchronized(texts) { texts[hash]?.let { return it } }
+        val r = Http.request("GET", server(session) + "/books/" + Http.enc(hash), headers(session))
+        if (r.code == 404) throw SkipException("This book isn't in your Readest library (upload the EPUB to Readest Cloud)")
+        checkAnswer(r, name, authOn403 = false)
+        val url = jsonOrNull(r.body)?.str("downloadUrl") ?: throw ServiceException("Readest gave no download link")
+        // Up to 80 MB (a whole book held in memory: a bigger one could close the app on a phone).
+        val bytes = Http.bytes(url, 80_000_000, timeoutMs = 60_000) ?: throw SkipException("Couldn't download Readest's copy of the book (or it's over 80 MB)")
+        val book = io.github.prithirajn.readync.source.EpubText.open(bytes) ?: throw SkipException("Couldn't read Readest's copy of the book")
+        return book.also { synchronized(texts) { texts[hash] = it } }
+    }
+
+    /** Readest's page count for its copy of the book (0 when it doesn't say), kept with the book. */
+    private fun pagesOf(session: Session, link: Link): Int =
+        session.data.optJSONObject("books")?.optJSONObject(link.document)?.optInt("pages", 0) ?: 0
+
     // ---- Highlights, through Readest's main sync (with the Readest session) ----
 
     // Readest's sign-in project and its public key, as its KOReader plugin ships them.
@@ -168,8 +244,10 @@ object ReadestTracker : Tracker {
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZic3l4ZnVzampxZHhranFseXNjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzQxMjM2NzEsImV4cCI6MjA0OTY5OTY3MX0.3U5Uqaou_1SgrVe1eo9rApc0uKjqhpQdUXhvwUHmUfg"
 
     /** The session's access token, renewed when it's about to run out (refresh tokens change each time, so the new one is kept). */
-    @Synchronized
-    private fun access(session: Session): String {
+    private fun access(session: Session): String =
+        Renewals.run(id, session, "refresh_token", listOf("access_token", "refresh_token", "expires_at")) { accessNow(session) }
+
+    private fun accessNow(session: Session): String {
         val refresh = session.data.str("refresh_token") ?: throw SkipException("Link Readest again to send highlights")
         if (session.data.optLong("expires_at", 0) - 300 > System.currentTimeMillis() / 1000) session.data.str("access_token")?.let { return it }
         val r = Http.request("POST", "$SUPABASE/auth/v1/token?grant_type=refresh_token",
@@ -190,6 +268,79 @@ object ReadestTracker : Tracker {
         return jsonOrNull(r.body) ?: JSONObject()
     }
 
+    /** Where Readest's library and highlights are kept between syncs (set by the app). */
+    @Volatile var cacheDir: java.io.File? = null
+    private const val FULL_EVERY_MS = 7 * 86_400_000L
+    private const val OVERLAP_MS = 10 * 60_000L
+
+    /** The account's own id (the sign-in's subject), so another account's kept copy isn't used. */
+    private fun who(session: Session): String = runCatching {
+        val part = access(session).split('.')[1]
+        val json = String(java.util.Base64.getUrlDecoder().decode(part.padEnd((part.length + 3) / 4 * 4, '=')))
+        JSONObject(json).str("sub")
+    }.getOrNull()?.filter { it.isLetterOrDigit() || it == '-' }?.takeIf { it.isNotEmpty() } ?: "me"
+
+    /**
+     * Readest's rows of [type] ("books", "configs", or "notes" for one [book]), kept here and asked
+     * again only for what changed since the last time (a little overlap for clocks), and in full once
+     * a week. Readest counts what each account pulls a day and refuses past its budget, so a library
+     * isn't pulled whole every sync. Rows are merged by [idOf]; deleted ones stay, marked, as Readest sends them.
+     */
+    private fun kept(session: Session, type: String, idOf: (JSONObject) -> String?, book: String? = null): List<JSONObject> {
+        val dir = java.io.File(cacheDir ?: return pull(session, type, 0, book), who(session))
+        val file = java.io.File(dir, (if (book != null) "$type-${book.filter { it.isLetterOrDigit() }}" else type) + ".json")
+        synchronized(this) {
+            val now = System.currentTimeMillis()
+            val old = runCatching { JSONObject(file.readText()) }.getOrNull()
+            val full = old == null || now - old.optLong("full") > FULL_EVERY_MS
+            val since = if (full) 0L else maxOf(0L, old!!.optLong("at") - OVERLAP_MS)
+            val rows = if (full) JSONObject() else old!!.optJSONObject("rows") ?: JSONObject()
+            for (r in pull(session, type, since, book)) idOf(r)?.let { rows.put(it, r) }
+            runCatching {
+                dir.mkdirs()
+                val tmp = java.io.File(dir, file.name + ".tmp")
+                tmp.writeText(JSONObject().put("at", now).put("full", if (full) now else old!!.optLong("full")).put("rows", rows).toString())
+                tmp.renameTo(file)
+            }
+            return rows.keys().asSequence().mapNotNull { rows.optJSONObject(it) }.toList()
+        }
+    }
+
+    private fun pull(session: Session, type: String, since: Long, book: String?): List<JSONObject> =
+        sync(session, "GET", "?since=$since&type=$type" + (book?.let { "&book=${Http.enc(it)}" } ?: "")).arr(type)?.objects().orEmpty()
+
+    private fun libraryRows(session: Session) = kept(session, "books", { it.str("book_hash") })
+
+    /** One page read in Readest: its book, the page in Readest's own pages, when (unix seconds), for how long (seconds), and the book's page total then. */
+    data class StatPage(val book: String, val page: Int, val start: Long, val duration: Int, val total: Int)
+
+    /**
+     * Readest's own reading statistics (page by page, as KOReader keeps them) changed after
+     * [sinceMs], a page of [limit] at a time, and the cursor to go on from. Pages of a book whose
+     * statistics you deleted in Readest, read before you did, are left out. Readest counts what
+     * each account pulls a day, so this is asked for only what's new.
+     */
+    fun stats(session: Session, sinceMs: Long, limit: Int = 1000): Pair<List<StatPage>, Long> {
+        val o = sync(session, "GET", "?since=$sinceMs&type=stats&limit=$limit")
+        val deleted = o.arr("statBooks")?.objects().orEmpty()
+            .mapNotNull { b -> b.str("book_hash")?.let { h -> b.long("deleted_at_ms")?.let { h to it } } }.toMap()
+        var cursor = sinceMs
+        val out = ArrayList<StatPage>()
+        for (r in o.arr("statPages")?.objects().orEmpty()) {
+            r.long("updated_at_ms")?.let { cursor = maxOf(cursor, it) }
+            if (r.opt("deleted_at") != null && r.opt("deleted_at") != JSONObject.NULL) continue
+            val book = r.str("book_hash") ?: continue
+            val start = r.long("start_time") ?: continue
+            if (deleted[book]?.let { start * 1000 < it } == true) continue
+            val dur = (r.long("duration") ?: 0L).toInt()
+            val page = (r.long("page") ?: continue).toInt()
+            val total = (r.long("total_pages") ?: 0L).toInt()
+            if (dur <= 0 || total <= 0) continue
+            out += StatPage(book, page, start, dur, total)
+        }
+        return out to cursor
+    }
+
     override val bringsHighlights = true
 
     /**
@@ -204,7 +355,7 @@ object ReadestTracker : Tracker {
         val out = LinkedHashMap<String, io.github.prithirajn.readync.source.Clipping>()
         for (hash in hashes) {
             // A copy Readest doesn't hold mustn't hide the other one.
-            val notes = runCatching { sync(session, "GET", "?since=0&type=notes&book=${Http.enc(hash)}").arr("notes")?.objects() }.getOrNull() ?: continue
+            val notes = runCatching { kept(session, "notes", { it.idString("id") }, book = hash) }.getOrNull() ?: continue
             for (n in notes) {
                 if (n.str("type") != "annotation") continue
                 if (n.str("deleted_at") != null || n.str("deletedAt") != null) continue
@@ -234,18 +385,19 @@ object ReadestTracker : Tracker {
         known.optJSONObject(link.document)?.let { k -> k.str("hash")?.let { return it to k.str("meta") } }
         fun usable(b: JSONObject) = b.str("book_hash") != null && b.str("deleted_at") == null && b.str("uploaded_at") != null &&
             (b.str("format") ?: "EPUB").equals("EPUB", true)
-        var book = sync(session, "GET", "?since=0&type=books&book=${Http.enc(link.document)}").arr("books")?.objects()
-            ?.firstOrNull { usable(it) && it.str("book_hash") == link.document }
+        val library = libraryRows(session)
+        var book = library.firstOrNull { usable(it) && it.str("book_hash") == link.document }
         if (book == null) {
             val title = squash(link.title).ifEmpty { return null }
             val author = squash(link.author?.split(RX_2)?.firstOrNull())
-            book = sync(session, "GET", "?since=0&type=books").arr("books")?.objects()
-                ?.filter { usable(it) && squash(it.str("title")) == title && (author.isEmpty() || squash(it.str("author")).startsWith(author)) }
-                ?.maxByOrNull { it.str("updated_at") ?: "" }
+            book = library
+                .filter { usable(it) && squash(it.str("title")) == title && (author.isEmpty() || squash(it.str("author")).startsWith(author)) }
+                .maxByOrNull { it.str("updated_at") ?: "" }
         }
         val hash = book?.str("book_hash") ?: return null
         val meta = book.str("meta_hash")
-        session.put("books", known.put(link.document, JSONObject().put("hash", hash).put("meta", meta ?: JSONObject.NULL)))
+        session.put("books", known.put(link.document, JSONObject().put("hash", hash).put("meta", meta ?: JSONObject.NULL)
+            .put("pages", (book.opt("page_count") as? Number)?.toInt() ?: 0)))
         return hash to meta
     }
 
@@ -255,7 +407,7 @@ object ReadestTracker : Tracker {
         if (r.code == 404) throw SkipException("This book isn't in your Readest library (upload the EPUB to Readest Cloud)")
         checkAnswer(r, name, authOn403 = false)
         val url = jsonOrNull(r.body)?.str("downloadUrl") ?: throw ServiceException("Readest gave no download link")
-        Http.bytes(url, 200_000_000, timeoutMs = 60_000) ?: throw ServiceException("Couldn't download Readest's copy of the book")
+        Http.bytes(url, 80_000_000, timeoutMs = 60_000) ?: throw SkipException("Couldn't download Readest's copy of the book (or it's over 80 MB)")
     }
 
     /** One highlight as a Readest note, at its place in Readest's copy; the same id each time, so an edit updates it. */
@@ -266,7 +418,9 @@ object ReadestTracker : Tracker {
         } catch (e: EpubCfi.EpubException) {
             throw SkipException("Couldn't place this highlight in Readest's copy of the book")
         }
-        val id = previousId ?: md5Hex("readync:${link.document}:${clip.id}").take(7)
+        // A highlight that came from Readest is changed there in place (its own id), not added again.
+        val own = clip.id.takeIf { it.startsWith("$id:") }?.removePrefix("$id:")
+        val id = previousId ?: own ?: md5Hex("readync:${link.document}:${clip.id}").take(7)
         val created = (clip.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis() / 1000) * 1000
         val note = JSONObject().put("bookHash", hash).put("id", id).put("type", "annotation").put("cfi", range.cfi)
             .put("text", clip.text).put("style", "highlight").put("color", "yellow")
@@ -290,8 +444,8 @@ object ReadestTracker : Tracker {
      * recognised and not brought in twice.
      */
     override fun library(session: Session): List<LibraryBook> {
-        val books = sync(session, "GET", "?since=0&type=books").arr("books")?.objects().orEmpty()
-        val configs = runCatching { sync(session, "GET", "?since=0&type=configs").arr("configs")?.objects() }.getOrNull().orEmpty()
+        val books = libraryRows(session)
+        val configs = runCatching { kept(session, "configs", { it.str("book_hash") }) }.getOrNull().orEmpty()
             .filter { it.str("deleted_at") == null }.associateBy { it.str("book_hash") }
         val out = ArrayList<LibraryBook>()
         for (b in books) {
@@ -323,7 +477,8 @@ object ReadestTracker : Tracker {
                 id = hash,
                 title = title,
                 author = b.str("author")?.trim()?.takeIf { it.isNotEmpty() },
-                coverUrl = null,
+                // A web cover Readest's metadata lookup found (Google Books, Open Library), when there is one.
+                coverUrl = meta?.str("coverImageUrl")?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
                 status = status,
                 fraction = if (status == ReadStatus.FINISHED) 1.0 else f,
                 updatedAt = at,

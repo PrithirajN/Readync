@@ -216,11 +216,17 @@ object AutoBackup {
     fun make(c: Context, store: Store, key: Vault.Key, books: Boolean, appVersion: String): Pair<File, Manifest> {
         val dir = work(c)
         val zip = File(dir, "plain.zip")
-        val m = zip.outputStream().buffered().use { pack(c, store.snapshot, books, it, appVersion) }
-        val sealed = File(dir, "sealed.rdbk")
-        zip.inputStream().buffered().use { i -> sealed.outputStream().buffered().use { o -> Vault.seal(i, o, key) } }
-        zip.delete()
-        return sealed to m
+        try {
+            val m = zip.outputStream().buffered().use { pack(c, store.snapshot, books, it, appVersion) }
+            val sealed = File(dir, "sealed.rdbk")
+            zip.inputStream().buffered().use { i -> sealed.outputStream().buffered().use { o -> Vault.seal(i, o, key) } }
+            zip.delete()
+            return sealed to m
+        } catch (e: Throwable) {
+            // A backup that couldn't be made (phone full, say) leaves no half-made copy behind.
+            dir.deleteRecursively()
+            throw e
+        }
     }
 
     /** Backs up now, to every place set; the newest [Settings.keep] stay in each. Blocking; network. */

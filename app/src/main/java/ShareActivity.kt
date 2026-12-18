@@ -56,7 +56,7 @@ class ShareActivity : Activity() {
             }.getOrNull()
             val app = applicationContext as ReadyncApp
             Thread {
-                val job = io.github.prithirajn.readync.sync.DeviceSends.fromUri(app, app.store, uri, name)
+                val job = runCatching { io.github.prithirajn.readync.sync.DeviceSends.fromUri(app, app.store, uri, name) }.getOrNull()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     said(if (job == null) "Couldn't read that EPUB" else "Sending \u201C${job.title}\u201D to your CrossPoint. Open File transfer on the reader (same Wi-Fi).")
                 }

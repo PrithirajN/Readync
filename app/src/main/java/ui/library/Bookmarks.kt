@@ -256,6 +256,7 @@ internal fun BookmarkSheet(vm: AppViewModel, state: Snapshot, book: Book, b: Cro
                         save(p.text.substring(s, e), EpubText.Place(p.spine, p.start + s, p.start + e))
                     }, Modifier.weight(1f), busy = busy, enabled = selection != null && !busy)
                     BigButton("Whole page", {
+                        if (words.isEmpty()) return@BigButton
                         val (s, e) = words.first().first to words.last().second
                         save(p.text.substring(s, e), EpubText.Place(p.spine, p.start + s, p.start + e))
                     }, Modifier.weight(1f), filled = false, enabled = !busy)

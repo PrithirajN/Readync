@@ -87,6 +87,14 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         // Web novels' chapter lists, a file per story.
         io.github.prithirajn.readync.source.WebChapters.dir = File(filesDir, "webchapters")
         io.github.prithirajn.readync.source.SessionLog.dir = File(filesDir, "sessions")
+        io.github.prithirajn.readync.source.KoReadingPlaces.dir = File(filesDir, "ko-places")
+        io.github.prithirajn.readync.source.CrossPointPlaces.dir = File(filesDir, "cp-places")
+        io.github.prithirajn.readync.source.HeardPlaces.dir = File(filesDir, "heard-places")
+        io.github.prithirajn.readync.trackers.ReadestTracker.cacheDir = File(filesDir, "readest")
+        io.github.prithirajn.readync.sync.KeptRows.dir = File(filesDir, "source-days")
+        // A tracker login renewed while in use is kept, whichever part of the app used it.
+        io.github.prithirajn.readync.trackers.Session.renewed = { was, now -> io.github.prithirajn.readync.sync.SessionKeeper.renewed(store, was, now) }
+        io.github.prithirajn.readync.source.KoStats.tmpDir = cacheDir
         // What went wrong, written down if the app ever closes on its own (offered to share next time).
         CrashLog.install(this)
         // Look like the system WebView, which is what signed in to StoryGraph and Goodreads. Asking for
@@ -170,9 +178,11 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             // Closes the error handler can't see (native crashes, not responding, killed for memory), from Android's record.
             runCatching { CrashLog.recordExits(this) { line -> store.log(null, line, error = true) } }
             // Last time's crash, in the sync log too (once).
-            CrashLog.pending(this)?.let { r ->
-                val line = "Readync closed unexpectedly: " + CrashLog.headline(r)
-                if (store.snapshot.log.none { it.message == line }) store.log(null, line, error = true)
+            runCatching {
+                CrashLog.pending(this)?.let { r ->
+                    val line = "Readync closed unexpectedly: " + CrashLog.headline(r)
+                    if (store.snapshot.log.none { it.message == line }) store.log(null, line, error = true)
+                }
             }
             runCatching { fixLinksFromV010() }
             runCatching { resendFromV011() }
@@ -199,8 +209,10 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             if (store.snapshot.mangaLinks.sendPair != null) runCatching { io.github.prithirajn.readync.sync.MihonSendWorker.schedule(this) }
             // The Sunday reading recap (on unless turned off on Stats).
             runCatching { io.github.prithirajn.readync.sync.WeeklyRecap.schedule(this) }
+            // New versions: twice a day, a notification and a popup once per version.
+            runCatching { io.github.prithirajn.readync.sync.UpdateNotice.schedule(this) }
             runCatching { io.github.prithirajn.readync.sync.AutoBackup.cleanUp(this); io.github.prithirajn.readync.sync.BackupWorker.schedule(this) }
-            watchForWidget()
+            runCatching { watchForWidget() }
         }, "app-start").start()
         Startup.note("app", android.os.SystemClock.elapsedRealtime() - appStart)
     }

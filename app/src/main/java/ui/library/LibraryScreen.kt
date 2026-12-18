@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.ui.theme.keyEdge
 import io.github.prithirajn.readync.data.finishDay
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -132,6 +133,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     var addScan by remember { mutableStateOf(false) }
     var rating by remember { mutableStateOf<String?>(null) }
     var autoSnap by remember { mutableStateOf(false) }
+    var journalFirst by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(Shelves.Sort.RECENT) }
@@ -182,6 +184,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
             is AppAction.AddBook -> { addQuery = ""; adding = true; AppActions.pending.value = null }
             is AppAction.CheckBook -> { addQuery = ""; addScan = true; adding = true; AppActions.pending.value = null }
             is AppAction.OpenBook -> { open = a.document; AppActions.pending.value = null }
+            is AppAction.OpenJournal -> { journalFirst = true; open = a.document; AppActions.pending.value = null }
             is AppAction.ScanShelf -> { scanningShelf = true; scanFromRoom = a.fromRoom; AppActions.pending.value = null }
             is AppAction.AddFromShare -> { addQuery = a.query; adding = true; AppActions.pending.value = null }
             is AppAction.AddStory -> { AppActions.pending.value = null; vm.addStory(a.url) { doc, _ -> if (doc != null) { tab = ReadStatus.TO_READ; open = doc } } }
@@ -594,7 +597,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     }
     open?.let { doc ->
         state.books[doc]?.let {
-            BookSheet(vm, state, it, linked, autoSnap = autoSnap, onRate = { rating = doc }) { open = null; autoSnap = false }
+            BookSheet(vm, state, it, linked, autoSnap = autoSnap, journalFirst = journalFirst, onRate = { rating = doc }) { open = null; autoSnap = false; journalFirst = false }
         }
     }
     rating?.let { doc -> state.books[doc]?.let { RateSheet(vm, state, it) { rating = null } } }
@@ -939,6 +942,7 @@ private fun BookSheet(
     book: Book,
     allLinked: List<Tracker>,
     autoSnap: Boolean = false,
+    journalFirst: Boolean = false,
     onRate: () -> Unit = {},
     onClose: () -> Unit,
 ) {
@@ -1149,6 +1153,9 @@ private fun BookSheet(
                     // Where your copy stands at home, from a shelf photo.
                     val home = remember(book.document) { io.github.prithirajn.readync.data.SpinePhotos.get(appContext, book.document)?.home }
                     home?.let { h -> VSpace(12); Quiet("On your shelf: ${h.shelf}, ${nth(h.pos)} from the left", color = c.accentText) }
+                    // Your journal for this book: a notebook open on its page (18 Dec: on the Book tab, not a tab of its own).
+                    BookSection("Journal")
+                    JournalNotebook(vm, state, book, startWriting = journalFirst)
                     FeelCard(state.facts[book.document])
                     // Awards it was up for, from ISFDB (SF, fantasy and horror).
                     AwardsCard(state.facts[book.document])
@@ -1200,14 +1207,11 @@ private fun BookSheet(
                     // review; and where you are, a boarding pass, its days stamped, its heartbeat…); and its journal page.
                     run {
                         var cards by remember(book.document) { mutableStateOf(false) }
-                        var journal by remember(book.document) { mutableStateOf(false) }
                         VSpace(12)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton("Share cards", { cards = true })
-                            if (CollectionHooks.available) PillButton("Journal page", { journal = true })
                         }
                         if (cards) BookCardsSheet(state, book) { cards = false }
-                        if (journal) JournalSheet(state, book) { journal = false }
                     }
                 
                 BookSection("Sync")
@@ -1601,7 +1605,7 @@ internal fun PageTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit
                 .fillMaxWidth(1f / tabs.size.coerceAtLeast(1))
                 .height(38.dp)
                 .graphicsLayer { translationX = at * size.width }
-                .drawBehind { drawRoundRect(c.signalLedge, topLeft = androidx.compose.ui.geometry.Offset(1.5.dp.toPx(), 2.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)) }
+                .drawBehind { drawRoundRect(c.keyEdge, topLeft = androidx.compose.ui.geometry.Offset(1.dp.toPx(), 2.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)) }
                 .clip(CpShapes.pill)
                 .background(c.accent),
         )
@@ -1661,7 +1665,7 @@ private fun BookStamp(icon: Int, label: String, modifier: Modifier = Modifier, f
             .height(66.dp)
             .graphicsLayer { scaleX = 1f - 0.05f * ink; scaleY = 1f - 0.05f * ink }
             .drawBehind {
-                if (filled) drawShape(shape, c.signalLedge, androidx.compose.ui.geometry.Offset(2.5.dp.toPx(), 3.dp.toPx()))
+                if (filled) drawShape(shape, c.keyEdge, androidx.compose.ui.geometry.Offset(1.5.dp.toPx(), 3.dp.toPx()))
             }
             .clip(shape)
             .background(if (filled) c.accent else c.accentTint.copy(alpha = 0.25f + 0.75f * ink))

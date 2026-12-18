@@ -218,6 +218,7 @@ private fun OAuthPage(t: Tracker, start: OAuthStart, onClose: () -> Unit, onCode
 private fun googleIds(context: android.content.Context): Pair<String, String> {
     val pkg = context.packageName
     val sha1 = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < 28) return@runCatching "?"
         val info = context.packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
         val cert = info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray() ?: return@runCatching "?"
         java.security.MessageDigest.getInstance("SHA-1").digest(cert).joinToString(":") { "%02X".format(it) }

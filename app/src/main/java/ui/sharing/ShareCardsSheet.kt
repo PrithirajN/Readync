@@ -79,7 +79,7 @@ private fun currency(): String = runCatching { Currency.getInstance(Locale.getDe
 @Composable
 internal fun CardActions(context: Context, bmp: Bitmap, text: String, video: (suspend ((Float) -> Unit) -> java.io.File?)? = null) {
     val c = Cp.colors
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var said by remember(bmp) { mutableStateOf<String?>(null) }
     var asVideo by remember { mutableStateOf(false) }
     var clip by remember(bmp) { mutableStateOf<java.io.File?>(null) }
@@ -181,7 +181,8 @@ internal fun StatCardsSheet(vm: AppViewModel, state: Snapshot, start: CardShare.
     // The list's pictures, small, one after another (a full picture each is too much to keep).
     LaunchedEffect(period, size, dark) {
         thumbs.clear(); whys.clear(); busy = true
-        val st = withContext(Dispatchers.Default) { ShareCards.Stretch(state, period) }
+        val st = withContext(Dispatchers.Default) { runCatching { ShareCards.Stretch(state, period) }.getOrNull() }
+        if (st == null) { busy = false; return@LaunchedEffect }
         for (k in kinds) {
             val made = withContext(Dispatchers.IO) { ShareCards.make(context, k, ShareCards.Look(dark), size, st, null, opt) }
             made.bmp?.let { b -> thumbs[k] = thumb(b); b.recycle() } ?: run { whys[k] = made.why ?: "Nothing to show yet" }
@@ -191,7 +192,7 @@ internal fun StatCardsSheet(vm: AppViewModel, state: Snapshot, start: CardShare.
     LaunchedEffect(picked, period, size, dark, opt.bookPrice) {
         big = null
         val k = picked ?: return@LaunchedEffect
-        big = withContext(Dispatchers.IO) { ShareCards.make(context, k, ShareCards.Look(dark), size, ShareCards.Stretch(state, period), null, opt) }
+        big = withContext(Dispatchers.IO) { runCatching { ShareCards.make(context, k, ShareCards.Look(dark), size, ShareCards.Stretch(state, period), null, opt) }.getOrNull() }
     }
     PlainSheet(picked?.label ?: "Share cards", { if (picked != null && start.kind == null) picked = null else onClose() }) {
         Quiet(picked?.line ?: "Pictures made from your reading, for a month or a year. Pick one to see it large.")
@@ -250,7 +251,7 @@ internal fun BookCardsSheet(state: Snapshot, book: Book, onClose: () -> Unit) {
     if (coverCard) { CoverCardSheet(state, book) { coverCard = false }; return }
     LaunchedEffect(size, dark) {
         thumbs.clear(); whys.clear()
-        val ob = ShareCards.OfBook(state, book)
+        val ob = runCatching { ShareCards.OfBook(state, book) }.getOrNull() ?: return@LaunchedEffect
         for (k in kinds) {
             val made = withContext(Dispatchers.IO) { ShareCards.make(context, k, ShareCards.Look(dark), size, null, ob) }
             made.bmp?.let { b -> thumbs[k] = thumb(b); b.recycle() } ?: run { whys[k] = made.why ?: "Nothing to show yet" }
@@ -260,7 +261,7 @@ internal fun BookCardsSheet(state: Snapshot, book: Book, onClose: () -> Unit) {
     LaunchedEffect(picked, size, dark, feel) {
         big = null
         val k = picked ?: return@LaunchedEffect
-        big = withContext(Dispatchers.IO) { ShareCards.make(context, k, ShareCards.Look(dark), size, null, ShareCards.OfBook(state, book), ShareCards.Options(feelings = feel)) }
+        big = withContext(Dispatchers.IO) { runCatching { ShareCards.make(context, k, ShareCards.Look(dark), size, null, ShareCards.OfBook(state, book), ShareCards.Options(feelings = feel)) }.getOrNull() }
     }
     PlainSheet(picked?.label ?: "Share cards", { if (picked != null) picked = null else onClose() }) {
         Quiet(picked?.line ?: "Pictures of ${book.displayTitle} made from your reading of it. Pick one to see it large.")

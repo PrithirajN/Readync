@@ -122,10 +122,48 @@ object CrossPointDevice {
     }
 
     /**
-     * The reader's cache folder for a book at [path]: "/.crosspoint/epub_" + its C++ std::hash
-     * (libstdc++'s 32-bit MurmurHash2 with seed 0xc70f6907), as an unsigned number.
+     * The reader's cache folder for a book at [path] as firmware before Dec 2026 names it:
+     * "/.crosspoint/epub_" + its C++ std::hash (libstdc++'s 32-bit MurmurHash2 with seed
+     * 0xc70f6907), as an unsigned number. Newer firmware still moves a folder of this name to its
+     * own name when the book is next opened, so a place written here is taken up by both.
      */
-    fun cacheDir(path: String): String = "/.crosspoint/epub_" + (stdHash(path).toLong() and 0xFFFFFFFFL)
+    fun cacheDir(path: String): String = "/.crosspoint/" + cacheKey(path)
+
+    private fun cacheKey(path: String) = "epub_" + (stdHash(path).toLong() and 0xFFFFFFFFL)
+
+    /**
+     * The cache folder that holds the book at [path]'s place now. Firmware from Dec 2026 names it
+     * epub_<hash>_<file size>_<file's FAT date and time> (and moves an old epub_<hash> there when
+     * the book is opened); older firmware keeps epub_<hash>. Found in the listing of /.crosspoint,
+     * with [size] (the book file's size) picking the folder for the file as it is now. The old name
+     * when the listing can't be read.
+     */
+    fun findCacheDir(host: String, path: String, size: Long? = null): String {
+        val names = runCatching { list(host, "/.crosspoint") }.getOrNull()
+            ?.filter { it.dir }?.map { it.name } ?: return cacheDir(path)
+        return "/.crosspoint/" + pickCache(cacheKey(path), names, size)
+    }
+
+    /** Picks the book's cache folder among [names] (see [findCacheDir]). */
+    internal fun pickCache(key: String, names: List<String>, size: Long?): String {
+        val newer = names.mapNotNull { n ->
+            if (!n.startsWith(key + "_")) return@mapNotNull null
+            val parts = n.removePrefix(key + "_").split('_')
+            val s = parts.getOrNull(0)?.toLongOrNull()
+            val t = parts.getOrNull(1)?.toLongOrNull()
+            if (parts.size != 2 || s == null || t == null) null else Triple(n, s, t)
+        }
+        val forSize = newer.filter { size != null && it.second == size }
+        // A folder for the file as it is now; else the old name while it's there (older firmware,
+        // or not opened since the update); else the newest folder of the new kind.
+        val pick = forSize.maxByOrNull { it.third } ?: if (key in names) null else newer.maxByOrNull { it.third }
+        return pick?.first ?: key
+    }
+
+    /** The size of the file at [path] on the reader, from its folder's listing; null when unknown. */
+    fun sizeOf(host: String, path: String): Long? = runCatching {
+        list(host, path.substringBeforeLast('/').ifEmpty { "/" }).firstOrNull { !it.dir && it.name == path.substringAfterLast('/') }?.size
+    }.getOrNull()
 
     internal fun stdHash(s: String): Int {
         val data = s.toByteArray(Charsets.UTF_8)
@@ -225,8 +263,9 @@ object CrossPointDevice {
         val path = existing ?: (folder.trimEnd('/') + "/" + name)
         val dir = path.substringBeforeLast('/').ifEmpty { "/" }
         val fileName = path.substringAfterLast('/')
-        // The reading place, kept across the replace (the reader clears the book's cache).
-        val place = if (existing != null) download(host, cacheDir(path) + "/progress.bin") else null
+        // The reading place, kept across the replace (the reader clears the book's cache). Read from
+        // wherever the reader keeps it now; put back under the old name, which every firmware takes up.
+        val place = if (existing != null) download(host, findCacheDir(host, path, sizeOf(host, path)) + "/progress.bin") else null
         upload(host, dir, fileName, file = file, progress = progress)
         if (place != null && place.size in 4..32) {
             runCatching {

@@ -104,7 +104,10 @@ object HardcoverTracker : Tracker {
     }
 
     /** The session's token, renewed first when it's an OAuth one about to run out. */
-    private fun accessToken(session: Session): String {
+    private fun accessToken(session: Session): String =
+        Renewals.run(id, session, "refresh", listOf("token", "refresh", "expires")) { accessTokenNow(session) }
+
+    private fun accessTokenNow(session: Session): String {
         val token = session.data.str("token") ?: throw AuthException("Sign in to Hardcover again")
         val refresh = session.data.str("refresh") ?: return token
         if (session.data.optLong("expires", 0) - 60 > System.currentTimeMillis() / 1000) return token
@@ -206,7 +209,10 @@ object HardcoverTracker : Tracker {
     private fun gql(token: String, query: String, variables: JSONObject): JSONObject {
         guard(query)
         val bearer = if (token.startsWith("Bearer ")) token else "Bearer $token"
-        val r = Http.retryGateway {
+        // An insert (a journal entry, a read) isn't sent again after a gateway error: it may have been
+        // saved before the error, and would show twice. Reads and in-place updates are.
+        val adds = query.trimStart().startsWith("mutation") && changesIn(query).any { it.startsWith("insert_") }
+        val send = {
             Http.request(
                 "POST", API,
                 mapOf(
@@ -218,6 +224,7 @@ object HardcoverTracker : Tracker {
                 JSONObject().put("query", query).put("variables", variables).toString(),
             )
         }
+        val r = Http.retryGateway(adds, send)
         if (r.code == 401) throw AuthException("Hardcover rejected the API token; paste a new one")
         if (r.code == 429) throw io.github.prithirajn.readync.net.BusyException("Hardcover is rate-limiting; will retry", io.github.prithirajn.readync.net.BusyException.retryAfter(r))
         if (r.code in 500..599) throw io.github.prithirajn.readync.net.BusyException("Hardcover is having trouble (HTTP ${r.code}); will retry")

@@ -114,6 +114,8 @@ object GoodreadsTracker : Tracker {
         body: String? = null,
         extra: Map<String, String> = emptyMap(),
         raw: ByteArray? = null,
+        /** False for a post that mustn't be made twice (a status update): no repeat on a gateway error. */
+        repeatable: Boolean = true,
     ): HttpResponse {
         var jar = jar(session)
         var url = if (path.startsWith("http")) path else BASE + path
@@ -122,13 +124,20 @@ object GoodreadsTracker : Tracker {
         var rb = raw
         var cleared = false
         repeat(6) {
-            val r = Http.retryGateway { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }
+            val send = { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }
+            val r = Http.retryGateway(!repeatable, send)
             if (jar.absorb(r)) session.put("cookies", jar.header())
             if (isBotCheck(r)) {
                 // The bot check isn't a sign-out: the session is usually still good. Cleared unseen
                 // once (at most every 20 minutes) and the same request tried again with its cookie;
                 // still blocked, the update is kept and Goodreads is left alone for an hour.
-                if (!cleared) {
+                // A clearing that didn't help is not tried again for 3 hours: the unseen browser it
+                // takes is heavy, and Android was closing Readync for it (18 Dec diagnostics: a
+                // clearing every hour, still blocked each time). Remembered with the sign-in, so a
+                // restart doesn't forget it.
+                val failedAt = session.data.str("botCheckFailedAt")?.toLongOrNull() ?: 0L
+                if (cleared) session.put("botCheckFailedAt", System.currentTimeMillis().toString())
+                if (!cleared && System.currentTimeMillis() - failedAt > 3 * 3600_000L) {
                     cleared = true
                     val fresh = io.github.prithirajn.readync.net.BotCheck.clear("$BASE/", jar.header(), session.data.str("userAgent"))
                     if (fresh != null) {
@@ -925,11 +934,49 @@ object GoodreadsTracker : Tracker {
             "user_status[percent]" to percent.coerceIn(0, 100).toString(),
             "user_status[body]" to "",
         )
-        var r = request(session, "POST", "/user_status.json", form, ajax(csrf(session)).plus("Accept" to "*/*"))
-        // A stale token (422/403) or a passing hiccup: once more with a fresh one, as for the shelf.
-        if (!r.ok) r = request(session, "POST", "/user_status.json", form, ajax(csrf(session)).plus("Accept" to "*/*"))
+        var r = request(session, "POST", "/user_status.json", form, ajax(csrf(session)).plus("Accept" to "*/*"), repeatable = false)
+        // A stale token (422/403): once more with a fresh one. Not after a server error, which may come
+        // after it was saved (a second update in your feed).
+        if (r.code in REFUSED) r = request(session, "POST", "/user_status.json", form, ajax(csrf(session)).plus("Accept" to "*/*"), repeatable = false)
         if (!r.ok) throw ServiceException("Goodreads didn't accept the progress (HTTP ${r.code})")
     }
+
+    /**
+     * Your recent status updates on this book, read back from your "Recent Status Updates" page
+     * (/user_status/list/<you>, 30 a page: each update's book link and its words in div.readable.body).
+     * Used only to see whether a highlight whose answer was lost went through. Null when it can't be read.
+     */
+    override fun existingHighlightTexts(session: Session, link: Link): String? {
+        val book = link.externalId?.takeWhile { it.isDigit() }?.takeIf { it.isNotEmpty() } ?: return null
+        val uid = runCatching { myUid(session) }.getOrNull() ?: return null
+        val out = StringBuilder()
+        var read = false
+        for (page in 1..4) {
+            val r = runCatching { request(session, "GET", "/user_status/list/$uid?page=$page") }.getOrNull() ?: break
+            if (!r.ok) break
+            read = true
+            val (texts, count) = statusTexts(r.body, book)
+            out.append(texts)
+            if (count < 30) break
+        }
+        return if (read) out.toString() else null
+    }
+
+    /** The words of each update on [book] in one page of your status updates, and how many updates the page had. */
+    internal fun statusTexts(html: String, book: String): Pair<String, Int> {
+        val out = StringBuilder()
+        val items = html.split("user_status_header").drop(1)
+        for (item in items) {
+            if (RX_4.find(item)?.groupValues?.get(1) != book) continue
+            RX_STATUS_BODY.find(item)?.let { out.append(Html.text(it.groupValues[1])).append('\n') }
+        }
+        return out.toString() to items.size
+    }
+
+    private val RX_STATUS_BODY = Regex("""(?s)class="readable body"[^>]*>(.*?)</div>""")
+
+    /** Answers that mean Goodreads didn't take the post at all (a stale sign-in token). */
+    private val REFUSED = setOf(401, 403, 422)
 
     override val oneEntryPerHighlight = true
     override val highlightEntriesSetProgress = true
@@ -963,9 +1010,12 @@ object GoodreadsTracker : Tracker {
                 "user_status[body]" to note,
             ),
             ajax(token).plus("Accept" to "*/*"),
+            repeatable = false,
         )
         var r = post(page != null)
-        if (!r.ok && page != null && r.code !in setOf(401, 403)) r = post(false)
+        // By percent instead only when the page was refused outright; after a server error it may
+        // already be there, and a second post would show twice.
+        if (!r.ok && page != null && r.code in setOf(400, 422)) r = post(false)
         if (!r.ok) throw ServiceException("Goodreads didn't accept the highlight (HTTP ${r.code})")
         return null
     }

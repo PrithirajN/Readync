@@ -221,7 +221,7 @@ internal fun Ledge(books: List<Release>, pulled: String?, readAuthors: Set<Strin
     // fixed height: a week of small covers otherwise sat under a wide empty band.
     val stand = remember(books, scale) { (books.maxOfOrNull { coverHeight(it) } ?: 128f) * scale + 16f }
     LazyRow(state = list, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        items(books, key = { it.key }) { r ->
+        items(books.distinctBy { it.key }, key = { it.key }) { r ->
             FaceOut(r, pulled == r.key, pulled != null && pulled != r.key, isNew(r), r.author?.let { Matcher.baseTitle(it) in readAuthors } == true, stand, scale) { onPick(r) }
         }
     }
@@ -276,7 +276,7 @@ private fun FaceOut(r: Release, pulled: Boolean, dimmed: Boolean, new: Boolean, 
             Box(Modifier.fillMaxWidth().height(6.dp).background(c.textMid))
         }
         VSpace(6)
-        PriceTag(r, byYours, Modifier.width(slot - 10.dp).graphicsLayer { alpha = fade; rotationZ = -lean * 0.6f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) })
+        PriceTag(r, byYours, Modifier.width((slot - 10.dp).coerceAtLeast(0.dp)).graphicsLayer { alpha = fade; rotationZ = -lean * 0.6f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f) })
     }
 }
 
@@ -319,7 +319,7 @@ private fun PriceTag(r: Release, byYours: Boolean, modifier: Modifier) {
 private fun SortDeck(vm: AppViewModel, books: List<Release>, title: String, onClose: () -> Unit) {
     val c = Cp.colors
     val view = LocalView.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var at by remember { mutableStateOf(0) }
     val dx = remember { Animatable(0f) }
     val dy = remember { Animatable(0f) }

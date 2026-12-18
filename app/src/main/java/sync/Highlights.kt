@@ -92,6 +92,8 @@ object Highlights {
 
     /** "Hardcover history" for an imported highlight, from its id ("hist-hardcover-…"). */
     private fun historyFrom(id: String): String {
+        // One brought in from an app's own library ("readest:<id>"): that app's name.
+        if (!id.startsWith("hist-")) return io.github.prithirajn.readync.trackers.Trackers.byId(id.substringBefore(':'))?.name ?: "Imported"
         val src = id.removePrefix("hist-").substringBefore('-')
         return (HistoryImport.originName(HistoryImport.ORIGIN_PREFIX + src) ?: "Imported") + " history"
     }
@@ -180,8 +182,8 @@ object Highlights {
     }
 
     /**
-     * New text and note. A paper highlight is changed itself; a CrossPoint one keeps its original on
-     * crosspoint-sync and your version is what's shown and sent from here.
+     * New text and note. A paper highlight is changed itself; one from CrossPoint, Kindle, KOReader,
+     * Readest or a history keeps its original there, and your version is what's shown and sent from here.
      */
     fun edit(store: Store, clipId: String, text: String, note: String?) {
         val t = text.trim()
@@ -191,7 +193,9 @@ object Highlights {
             if (s.paperClips.any { it.id == clipId }) {
                 s.copy(paperClips = s.paperClips.map { if (it.id == clipId) it.copy(text = t, note = n) else it })
             } else {
-                val original = s.cpClips.firstOrNull { it.id == clipId } ?: throw ServiceException("That highlight is gone")
+                // From the reader, another app or a history: its own copy stays, your version is kept here.
+                val original = (s.cpClips + s.kindleClips + s.libbyClips + s.hooplaClips + s.everandClips + s.moonClips + s.historyClips + s.koClips)
+                    .firstOrNull { it.id == clipId } ?: throw ServiceException("That highlight is gone")
                 val edits = if (original.text == t && original.note == n) s.clipEdits - clipId else s.clipEdits + (clipId to ClipEdit(t, n))
                 s.copy(clipEdits = edits)
             }

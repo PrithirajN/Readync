@@ -273,7 +273,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
         }
         if (cardsOpen) CardsSheet { cardsOpen = false }
         // An EPUB on this phone, straight to your CrossPoint reader (with a CrossPoint account).
-        if (mode == null && vm.state.value.account != null) {
+        if (mode == null && vm.state.collectAsState().value.account != null) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val pickEpub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {

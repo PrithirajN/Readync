@@ -105,7 +105,7 @@ private class Pick(rect: RectF, document: String?, val text: String) {
 fun ShelfScanDialog(state: Snapshot, onClose: () -> Unit, onOpenRoom: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var image by remember { mutableStateOf<Bitmap?>(null) }
     val picks = remember { mutableStateListOf<Pick>() }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -459,7 +459,7 @@ private fun SpineEditor(img: Bitmap, start: RectF, onDone: (RectF?) -> Unit) {
 fun SpinePhotoSheet(book: Book, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var image by remember { mutableStateOf<Bitmap?>(null) }
     var start by remember { mutableStateOf<RectF?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -475,7 +475,7 @@ fun SpinePhotoSheet(book: Book, onClose: () -> Unit) {
                 }
             }
             busy = false
-            r.onSuccess { res -> image = res.image; start = res.spines.first().rect }.onFailure { error = it.message ?: "That didn't work" }
+            r.onSuccess { res -> image = res.image; start = res.spines.firstOrNull()?.rect ?: start }.onFailure { error = it.message ?: "That didn't work" }
         }
     }
     Dialog(onDismissRequest = onClose, properties = FullScreen) {

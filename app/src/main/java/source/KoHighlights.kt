@@ -63,6 +63,8 @@ data class KoPosition(
     val page: Int? = null,
     /** The book's own file name, when the position file is named after it. */
     val fileName: String? = null,
+    /** KOReader's exact place (an XPointer, "/body/DocFragment[16]/body/p[24]/text().12"), when it gives one. */
+    val xpointer: String? = null,
 )
 
 /**
@@ -116,6 +118,17 @@ class KoHighlightsClient(account: Account) {
 
     /** A book file's bytes. */
     fun bytes(rel: String): ByteArray? = dav.fetch(rel)
+
+    /**
+     * Where KOReader's statistics "Synchronize" keeps its database on this storage
+     * (".../statistics.sqlite3"): [hint] while it's still there, else looked for. Null when it isn't.
+     */
+    fun findStatistics(hint: String?): String? {
+        fun isStats(e: MoonReaderClient.Entry) = e.path.substringAfterLast('/').equals("statistics.sqlite3", true)
+        hint?.let { h -> if (walk(h.substringBeforeLast('/').ifEmpty { "/" }, 1).any { isStats(it) }) return h }
+        val folder = dav.findFolders(likely + listOf("/KOReader/statistics", "/statistics", "/Statistics"), max = 1) { isStats(it) }.firstOrNull() ?: return null
+        return folder.trimEnd('/') + "/statistics.sqlite3"
+    }
 
     /** Where the plugins usually keep their files, tried before looking through everything. */
     private val likely = listOf(
@@ -276,7 +289,8 @@ class KoHighlightsClient(account: Account) {
                 if (at > now + 86_400) continue
                 if (best == null || at > best.timestamp) {
                     val (docId, name) = nameOf(path.substringBeforeLast(".progress.json").substringBeforeLast(".PROGRESS.JSON") + ".json")
-                    best = KoPosition(path, docId, name, pct, at, device, d.optInt("page", 0).takeIf { it > 0 }, fileNameOf(path))
+                    best = KoPosition(path, docId, name, pct, at, device, d.optInt("page", 0).takeIf { it > 0 }, fileNameOf(path),
+                        xpointer = d.optString("xpointer", "").takeIf { it.startsWith("/body") && it.length < 4096 })
                 }
             }
             return best

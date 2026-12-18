@@ -298,7 +298,7 @@ private fun render(context: Context, s: Snapshot, year: Int, part: Part, ink: Bo
 fun YearSetSheet(state: Snapshot, onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val thisYear = remember { LocalDate.now().year }
     var year by remember { mutableStateOf(thisYear) }
     var ink by remember { mutableStateOf(true) }

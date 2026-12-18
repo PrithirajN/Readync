@@ -41,7 +41,7 @@ fun MoreExportsSection(vm: AppViewModel, state: Snapshot) {
 private fun MorePlaceCard(vm: AppViewModel, state: Snapshot, p: MoreExports.Place) {
     val c = Cp.colors
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val o = MoreExports.of(state, p.id)
     val on = o?.optBoolean("on") == true
     var open by remember { mutableStateOf(false) }
@@ -143,7 +143,7 @@ private fun MorePlaceCard(vm: AppViewModel, state: Snapshot, p: MoreExports.Plac
 private fun HighlightFiles(state: Snapshot) {
     val c = Cp.colors
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var pending by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -154,7 +154,7 @@ private fun HighlightFiles(state: Snapshot) {
                 when (kind) { "md" -> MoreExports.markdownFile(state); "csv" -> MoreExports.csvFile(state); else -> MoreExports.clippingsFile(state) }
             }
             val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write((if (kind == "csv") "﻿" else "").toByteArray() + text.toByteArray(Charsets.UTF_8)) } != null }.getOrDefault(false)
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write((if (kind == "csv") "\uFEFF" else "").toByteArray() + text.toByteArray(Charsets.UTF_8)) } != null }.getOrDefault(false)
             }
             done = if (ok) "Saved." else "Couldn't save the file."
         }

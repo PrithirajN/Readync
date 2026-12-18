@@ -131,7 +131,7 @@ object FableTracker : Tracker, GoogleViaWeb {
             webHeaders(session.data.str("idToken")),
             body?.toString(),
         )
-        var r = Http.retryGateway(::send)
+        var r = Http.retryGateway(method == "POST", ::send)
         if (r.code == 401 || r.code == 403) {
             session.put("expiresAt", 0L)
             ensureToken(session)
@@ -606,7 +606,7 @@ object FableTracker : Tracker, GoogleViaWeb {
                 null, raw = out.toByteArray(),
             )
         }
-        var r = Http.retryGateway(::send)
+        var r = Http.retryGateway(true, ::send)
         if (r.code == 401 || r.code == 403) {
             session.put("expiresAt", 0L)
             ensureToken(session)
@@ -701,6 +701,54 @@ object FableTracker : Tracker, GoogleViaWeb {
 
     override fun postHighlights(session: Session, link: Link, percent: Int, entries: List<Clipping>) {
         for (c in entries) postHighlight(session, link, percent, c, null)
+    }
+
+    /**
+     * Your own posts on this book, read back to see whether a highlight whose answer was lost went
+     * through. Fable's app reads them with its posts list; the ways it's known to be asked are
+     * tried in turn, and only posts that say they're yours count (never someone else's same quote).
+     * Null when none answers: the highlight is then left for Send again, as before.
+     */
+    override fun existingHighlightTexts(session: Session, link: Link): String? {
+        val book = link.externalId ?: return null
+        val uid = runCatching { userId(session) }.getOrNull() ?: return null
+        val ways = listOf(
+            "/api/user_posts/?user_id=${Http.enc(uid)}&book_id=${Http.enc(book)}&limit=50",
+            "/api/v2/users/${Http.enc(uid)}/user_posts?book_id=${Http.enc(book)}&limit=50",
+            "/api/v2/users/${Http.enc(uid)}/posts?book_id=${Http.enc(book)}&limit=50",
+        )
+        for (path in ways) {
+            val r = runCatching { request(session, "GET", path) }.getOrNull() ?: continue
+            if (!r.ok) continue
+            val root: Any = runCatching { JSONObject(r.body) }.getOrNull() ?: runCatching { JSONArray(r.body) }.getOrNull() ?: continue
+            val posts = ArrayList<JSONObject>()
+            fun collect(v: Any?, depth: Int) {
+                if (depth > 4) return
+                when (v) {
+                    is JSONArray -> for (i in 0 until v.length()) collect(v.opt(i), depth + 1)
+                    is JSONObject -> if (v.has("body") && (v.has("user") || v.has("user_id") || v.has("author"))) posts += v
+                        else for (k in v.keys()) collect(v.opt(k), depth + 1)
+                }
+            }
+            collect(root, 0)
+            fun owner(p: JSONObject) = p.obj("user")?.idString("id") ?: p.idString("user_id") ?: p.obj("author")?.idString("id")
+            val mine = posts.filter { owner(it) == uid }
+            if (posts.isNotEmpty() && mine.isEmpty() && posts.none { owner(it) == null }) continue
+            val texts = StringBuilder()
+            for (p in mine) {
+                p.str("body")?.let { texts.append(it).append('\n') }
+                fun quotes(v: Any?, depth: Int) {
+                    if (depth > 3) return
+                    when (v) {
+                        is JSONArray -> for (i in 0 until v.length()) quotes(v.opt(i), depth + 1)
+                        is JSONObject -> { v.str("text")?.let { texts.append(it).append('\n') }; v.str("quote")?.let { texts.append(it).append('\n') }; for (k in v.keys()) if (k.contains("quote")) quotes(v.opt(k), depth + 1) }
+                    }
+                }
+                for (k in p.keys()) if (k.contains("quote")) quotes(p.opt(k), 0)
+            }
+            return texts.toString()
+        }
+        return null
     }
 
     override fun deleteHighlight(session: Session, remoteId: String) {

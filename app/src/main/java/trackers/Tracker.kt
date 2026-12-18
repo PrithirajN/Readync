@@ -200,12 +200,29 @@ class Session(json: String?) {
     var changed: Boolean = false
         private set
 
+    /** The login as it was last saved: how [renewed] finds whose it is. */
+    private var saved: String? = json
+
     fun put(key: String, value: Any?) {
         data.put(key, value ?: JSONObject.NULL)
         changed = true
+        // Saved straight away wherever the login was used (a refreshed token, new cookies): some
+        // places that use a login didn't save it, and a site that replaces its token on renewal
+        // then asked you to sign in again.
+        val now = encode()
+        val was = saved
+        if (was != null && was != now) {
+            runCatching { renewed?.invoke(was, now) }
+            saved = now
+        }
     }
 
     fun encode(): String = data.toString()
+
+    companion object {
+        /** Set by the app: (login before, login now) saved to the service that holds the one before. */
+        @Volatile var renewed: ((String, String) -> Unit)? = null
+    }
 }
 
 /** What a tracker takes from the finish flow. */
@@ -694,3 +711,36 @@ fun quoted(text: String): String {
     return "\u201C$t\u201D"
 }
 
+
+/**
+ * Renewing a sign-in where the site hands out a new refresh token each time and refuses (or signs
+ * you out for) the old one used again (Readest, Kitsu, Kobo, PocketBook, Spotify, Hardcover).
+ * A sync, the book page and an import can each hold their own copy of the session: one renewal at
+ * a time per tracker, and a copy holding a token another copy already swapped takes that copy's
+ * newer tokens instead of using the old one ("sign in again" out of nowhere before).
+ */
+object Renewals {
+    private class Newest(val values: JSONObject, val from: LinkedHashSet<String>)
+    private val newest = HashMap<String, Newest>()
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    fun <T> run(tracker: String, session: Session, refreshKey: String, keys: List<String>, renew: () -> T): T =
+        synchronized(locks.getOrPut(tracker) { Any() }) {
+            val mine = session.data.optString(refreshKey).takeIf { it.isNotEmpty() && !session.data.isNull(refreshKey) }
+            val n = synchronized(newest) { newest[tracker] }
+            if (n != null && mine != null && mine in n.from) {
+                for (k in keys) if (n.values.has(k)) session.put(k, n.values.opt(k))
+            }
+            val before = session.data.optString(refreshKey).takeIf { it.isNotEmpty() && !session.data.isNull(refreshKey) }
+            val out = renew()
+            val after = session.data.optString(refreshKey).takeIf { it.isNotEmpty() && !session.data.isNull(refreshKey) }
+            if (before != null && after != null && after != before) synchronized(newest) {
+                val prev = newest[tracker]
+                val from = prev?.takeIf { before == prev.values.optString(refreshKey) || before in prev.from }?.from ?: LinkedHashSet()
+                from.add(before)
+                while (from.size > 20) from.remove(from.first())
+                newest[tracker] = Newest(JSONObject().also { j -> keys.forEach { k -> j.put(k, session.data.opt(k) ?: JSONObject.NULL) } }, from)
+            }
+            out
+        }
+}

@@ -267,11 +267,49 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                  * doesn't hold up the rest: a long one is tried again cut to $LONG_CLIP characters,
                  * and after $CLIP_TRIES syncs it's left out. A busy or rate-limited tracker stops for now.
                  */
+                // What the tracker already has for this book, read once (for highlights whose answer was lost).
+                var thereNow: String? = null
+                var thereRead = false
                 fun post(c: io.github.prithirajn.readync.source.Clipping, clipPct: Int, previous: String?): kotlin.Result<String?> {
                     val key = "${t.id}|${c.id}"
                     fun transient(e: Exception) = e is AuthException || e is NetworkException ||
                         RX_1.containsMatchIn(e.message ?: "")
-                    val first = try { return kotlin.Result.success(t.postHighlight(session, link, clipPct, c, previous)) } catch (e: Exception) { if (transient(e)) throw e; e }
+                    val unsureKey = "unsure.h.$key"
+                    // Sent last time with the answer lost on the way back: looked for on the tracker first
+                    // (your entries or posts on the book, where they can be read). Found: not sent again.
+                    // Can't be read: not sent again either (twice is worse than once by hand), and said so.
+                    if (previous == null && store.snapshot.extras[unsureKey] != null) {
+                        if (!thereRead) {
+                            thereRead = true
+                            // What the tracker shows of your highlights there: its own look-up, else the
+                            // highlights it brings in (Readest, Literal, Readwise…).
+                            thereNow = runCatching { t.existingHighlightTexts(session, link) }.getOrNull()
+                                // (none back can mean it couldn't be read: then it's left for Send again)
+                                ?: if (t.bringsHighlights) runCatching { t.highlights(session, link).takeIf { it.isNotEmpty() }?.joinToString("\n") { it.text } }.getOrNull() else null
+                        }
+                        val there = thereNow
+                        store.update { s -> s.copy(extras = s.extras - unsureKey) }
+                        when {
+                            there == null -> {
+                                store.log(t.id, "$name: a highlight was sent last time but ${t.name}'s answer was lost, and ${t.name} couldn't be checked, so it isn't sent again in case it's there. If it's missing on ${t.name}, use Send again on it.", error = true)
+                                return kotlin.Result.success(null)
+                            }
+                            Highlights.foundIn(there, c.text) -> {
+                                store.log(t.id, "$name: a highlight had gone through last time (the answer was lost), so not sent again")
+                                return kotlin.Result.success(null)
+                            }
+                            else -> store.log(t.id, "$name: a highlight whose answer was lost last time isn't on ${t.name}, so it's sent now")
+                        }
+                    }
+                    val first = try {
+                        return kotlin.Result.success(t.postHighlight(session, link, clipPct, c, previous))
+                    } catch (e: Exception) {
+                        // Gone out, answer lost: it may be there. Looked for next time before sending again.
+                        if (e is NetworkException && e.maybeSent && previous == null) {
+                            store.update { s -> s.copy(extras = s.extras + (unsureKey to (System.currentTimeMillis() / 1000).toString())) }
+                        }
+                        if (transient(e)) throw e; e
+                    }
                     if (c.text.length > LONG_CLIP) {
                         try {
                             val id = t.postHighlight(session, link, clipPct, c.copy(text = c.text.take(LONG_CLIP).trimEnd() + "\u2026"), previous)
@@ -349,7 +387,14 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                                 positions += clipPct
                             }
                         } else {
-                            t.postHighlights(session, link, pct, sortedNew)
+                            try {
+                                t.postHighlights(session, link, pct, sortedNew)
+                            } catch (e: NetworkException) {
+                                // Sent together in one post (Micro.blog, Open Library notes…): with the answer
+                                // lost it may be up, and can't be looked for, so it counts as sent and is said.
+                                if (!e.maybeSent) throw e
+                                store.log(t.id, "$name: ${sortedNew.size} highlight${if (sortedNew.size == 1) " was" else "s were"} sent but ${t.name}'s answer was lost, so they aren't sent again in case they're there. If they're missing on ${t.name}, use Send again.", error = true)
+                            }
                             store.update { s -> s.copy(sentClippings = s.sentClippings + sortedNew.map { "${t.id}|${it.id}" }) }
                             stampSent(t.id, sortedNew.map { rawById[it.id] ?: it })
                         }

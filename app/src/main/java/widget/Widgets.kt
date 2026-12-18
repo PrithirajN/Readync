@@ -27,11 +27,12 @@ import io.github.prithirajn.readync.util.Palette
 /** Redraws every Tracker Sync widget that's placed: the sync card, the ring and the shelf. */
 object Widgets {
     fun refreshAll(context: Context) {
-        SyncWidget.refresh(context)
-        RingWidget.refresh(context)
-        ShelfWidget.refresh(context)
-        DeviceWidget.refresh(context)
-        HighlightWidget.refresh(context)
+        // Each on its own: one that can't be drawn doesn't stop the others (or close the app).
+        runCatching { SyncWidget.refresh(context) }
+        runCatching { RingWidget.refresh(context) }
+        runCatching { ShelfWidget.refresh(context) }
+        runCatching { DeviceWidget.refresh(context) }
+        runCatching { HighlightWidget.refresh(context) }
     }
 
     internal fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -58,14 +59,16 @@ object Widgets {
         val ids = manager.getAppWidgetIds(ComponentName(context, cls))
         if (ids.isEmpty()) return
         val s = snapshot(context) ?: return
-        val views = build(s)
-        for (id in ids) manager.updateAppWidget(id, views)
+        // A widget that can't be drawn (too big a picture for Android to pass on, say) stays as it was,
+        // rather than closing the app with it.
+        val views = runCatching { build(s) }.getOrNull() ?: return
+        for (id in ids) runCatching { manager.updateAppWidget(id, views) }
     }
 }
 
 /** 2×1: the current book as a progress ring in its own colour, with its title and page. */
 class RingWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) { runCatching { refresh(context) } }
 
     companion object {
         fun refresh(context: Context) = Widgets.update(context, RingWidget::class.java) { s -> build(context, s) }
@@ -127,7 +130,7 @@ class RingWidget : AppWidgetProvider() {
 
 /** 4×2: covers of up to four books you're reading, newest first, each with its percentage. */
 class ShelfWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) { runCatching { refresh(context) } }
 
     companion object {
         private val covers = intArrayOf(R.id.shelf_cover0, R.id.shelf_cover1, R.id.shelf_cover2, R.id.shelf_cover3)

@@ -83,6 +83,13 @@ data class CpColors(
 )
 
 /** A spot ink: the ink itself, and the shade of it that reads as text on the paper. */
+/**
+ * The second ink under a coloured key (buttons, the chosen tab or segment, a picked stamp, streak
+ * dots): the teal riso misprint, kept but quieter: part see-through and only a little off register
+ * (17 Dec; full teal set 2 dp across read too loud on every button).
+ */
+val CpColors.keyEdge: Color get() = signalLedge.copy(alpha = if (isDark) 0.5f else 0.42f)
+
 @Immutable
 data class RisoInk(val ink: Color, val text: Color)
 
@@ -218,19 +225,33 @@ val Body = FontFamily(
     axes(R.font.riso_literata_italic, 400, 12f, true), axes(R.font.riso_literata_italic, 600, 12f, true),
 )
 
-/** Bodoni Moda at display size: titles, folios, big numbers. */
+@OptIn(ExperimentalTextApi::class)
+private fun fraunces(weight: Int, opsz: Float, italic: Boolean = false) =
+    Font(if (italic) R.font.riso_fraunces_italic else R.font.riso_fraunces, FontWeight(weight),
+        if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(weight), FontVariation.Setting("opsz", opsz),
+            // Softened corners, and the italic's lively letters (wonky n, h, m) left on.
+            FontVariation.Setting("SOFT", 50f), FontVariation.Setting("WONK", if (italic) 1f else 0f),
+        ))
+
+/**
+ * Fraunces at display size: titles, folios, big numbers. Bodoni Moda until 17 Dec: its hairlines
+ * vanished on the dotted paper ("H ow", "W ar", "11 4"); Fraunces keeps the old-style display
+ * character with strokes that hold.
+ */
 val Display = FontFamily(
-    axes(R.font.riso_bodoni, 500, 72f), axes(R.font.riso_bodoni, 700, 72f), axes(R.font.riso_bodoni, 900, 72f),
-    axes(R.font.riso_bodoni_italic, 500, 72f, true), axes(R.font.riso_bodoni_italic, 700, 72f, true),
+    fraunces(500, 72f), fraunces(700, 72f), fraunces(900, 72f),
+    fraunces(500, 72f, true), fraunces(700, 72f, true),
 )
 
-/** Bodoni Moda cut for smaller headings, so its hairlines hold up. */
+/** Fraunces cut for smaller headings. */
 val DisplaySmall = FontFamily(
-    axes(R.font.riso_bodoni, 600, 18f), axes(R.font.riso_bodoni, 700, 18f), axes(R.font.riso_bodoni, 800, 18f),
-    axes(R.font.riso_bodoni_italic, 600, 18f, true),
+    fraunces(600, 18f), fraunces(700, 18f), fraunces(800, 18f),
+    fraunces(600, 18f, true),
 )
 
-/** Literata cut for display, its heaviest: the big figures (its 1 keeps its flag, unlike Bodoni's). */
+/** Literata cut for display, its heaviest: the big figures (its 1 keeps its flag). */
 val Figures = FontFamily(axes(R.font.riso_literata, 800, 72f), axes(R.font.riso_literata, 900, 72f))
 
 /** The UI face (Literata now; the name is kept so older screens keep compiling). */

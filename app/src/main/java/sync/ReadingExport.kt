@@ -39,7 +39,7 @@ object ReadingExport {
     fun csv(s: Snapshot): ByteArray {
         fun cell(v: String) = if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
         // A byte-order mark so Excel reads the accents and the ₹ right.
-        return ("﻿" + rows(s).joinToString("\r\n") { r -> r.joinToString(",") { cell(it) } }).toByteArray(Charsets.UTF_8)
+        return ("\uFEFF" + rows(s).joinToString("\r\n") { r -> r.joinToString(",") { cell(it) } }).toByteArray(Charsets.UTF_8)
     }
 
     /** A minimal Excel workbook: one sheet, a bold header row frozen at the top, numbers as numbers. */

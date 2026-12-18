@@ -321,6 +321,7 @@ internal fun TargetRow(w: PriceWatch, onSet: (Double?) -> Unit) {
 internal fun Sparkline(values: List<Double>, modifier: Modifier) {
     val c = Cp.colors
     Canvas(modifier) {
+        if (values.isEmpty()) return@Canvas
         val lo = values.min(); val hi = values.max()
         val span = (hi - lo).takeIf { it > 0 } ?: 1.0
         fun pt(i: Int) = Offset(size.width * i / (values.size - 1).coerceAtLeast(1), (size.height - 6.dp.toPx()) * (1 - ((values[i] - lo) / span).toFloat()) + 3.dp.toPx())

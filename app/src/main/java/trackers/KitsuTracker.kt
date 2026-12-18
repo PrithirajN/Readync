@@ -55,7 +55,10 @@ object KitsuTracker : Tracker {
     }
 
     /** The access token, refreshed when it's run out (or nearly). */
-    private fun access(session: Session): String {
+    private fun access(session: Session): String =
+        Renewals.run(id, session, "refresh", listOf("access", "refresh", "expires")) { accessNow(session) }
+
+    private fun accessNow(session: Session): String {
         val exp = session.data.optLong("expires", 0)
         if (exp - 3600 > System.currentTimeMillis() / 1000) return session.data.str("access") ?: throw AuthException("Link Kitsu again")
         val refresh = session.data.str("refresh") ?: throw AuthException("Link Kitsu again")

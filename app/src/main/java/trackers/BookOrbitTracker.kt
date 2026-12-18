@@ -282,7 +282,7 @@ object BookOrbitTracker : Tracker {
     /** BookOrbit's copy of the book (its EPUB file), kept briefly. */
     private fun epub(session: Session, file: String): EpubCfi.Book =
         EpubCfi.cached("bookorbit|${api(session)}|$file") {
-            Http.bytes(api(session) + "/books/files/${Http.enc(file)}/serve", 200_000_000, mapOf(auth(session)), 60_000)
+            Http.bytes(api(session) + "/books/files/${Http.enc(file)}/serve", 80_000_000, mapOf(auth(session)), 60_000)
                 ?: throw ServiceException("Couldn't download BookOrbit's copy of the book")
         }
 

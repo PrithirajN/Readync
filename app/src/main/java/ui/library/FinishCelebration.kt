@@ -93,7 +93,7 @@ fun FinishCelebrationOverlay(vm: AppViewModel, state: Snapshot) {
         Box(
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xF20E0B08), Color(0xF21C140A), Color(0xF22A1C0C))))
-                .clickable(MutableInteractionSource(), indication = null) { close() },
+                .clickable(remember { MutableInteractionSource() }, indication = null) { close() },
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {

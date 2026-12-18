@@ -44,7 +44,7 @@ import kotlinx.coroutines.withContext
 internal fun NearbyView(vm: AppViewModel, state: Snapshot) {
     val c = Cp.colors
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var city by remember { mutableStateOf("") }
     var where by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }

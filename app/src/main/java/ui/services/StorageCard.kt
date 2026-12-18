@@ -34,12 +34,12 @@ import java.io.File
 fun StorageCard(vm: AppViewModel, onAi: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var round by remember { mutableIntStateOf(0) }
     var sizes by remember { mutableStateOf<Map<String, Long>?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(round) {
-        sizes = withContext(Dispatchers.IO) { measure(context) }
+        sizes = withContext(Dispatchers.IO) { runCatching { measure(context) }.getOrNull() } ?: sizes
     }
     val s = sizes
     Quiet("Android's \"Data\" for Readync is all of this together; \"Cache\" is the pictures line, which Android may clear by itself when space is short.", Modifier.padding(start = 4.dp, bottom = 10.dp))

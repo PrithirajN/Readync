@@ -1794,6 +1794,41 @@ data class PriceWatch(
 }
 
 /** [est]: the minutes (and, for source "estimate", the pages) were worked out by [io.github.prithirajn.readync.sync.ReadPace], not measured. */
+/**
+ * A journal entry on a book: what you wrote (or the preset you tapped), when, and where you were
+ * in it then. [from] is "you" (written in the app) or "notification" (answered after a session).
+ */
+data class JournalEntry(
+    val id: String,
+    val at: Long,
+    val text: String,
+    val preset: String? = null,
+    val percent: Double? = null,
+    val page: Int? = null,
+    val from: String = "you",
+) {
+    /** What it says: the words written, else the preset. */
+    val shown: String get() = text.ifBlank { preset ?: "" }
+
+    fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("id", id); put("at", at); put("t", text)
+        preset?.let { put("p", it) }; percent?.let { put("pc", it) }; page?.let { put("pg", it) }
+        if (from != "you") put("f", from)
+    }
+
+    companion object {
+        fun fromJson(o: org.json.JSONObject) = JournalEntry(
+            id = o.optString("id").ifEmpty { java.util.UUID.randomUUID().toString() },
+            at = o.optLong("at"),
+            text = o.optString("t"),
+            preset = o.optString("p").ifEmpty { null },
+            percent = if (o.has("pc")) o.optDouble("pc").takeIf { !it.isNaN() } else null,
+            page = if (o.has("pg")) o.optInt("pg") else null,
+            from = o.optString("f", "you"),
+        )
+    }
+}
+
 data class ReadDay(val pages: Int? = null, val minutes: Int? = null, val reached: Double? = null, val source: String, val est: Boolean = false) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         pages?.let { put("p", it) }; minutes?.let { put("m", it) }; reached?.let { put("r", it) }; put("s", source)
@@ -2107,6 +2142,8 @@ data class Snapshot(
      * statistics, Hardcover's reading journal…). document -> ("2024-03-09" -> that day).
      */
     val readingDays: Map<String, Map<String, ReadDay>> = emptyMap(),
+    /** Your journal: document -> its entries (Journal). */
+    val journal: Map<String, List<JournalEntry>> = emptyMap(),
     /** Each Moon+ sync file's "last modified" when it was last read (path -> as the server gives it), so unchanged ones aren't fetched again. */
     val moonMods: Map<String, String> = emptyMap(),
     /** Libby titles whose page count couldn't be found, so they aren't looked up on every sync. */

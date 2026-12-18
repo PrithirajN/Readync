@@ -83,7 +83,7 @@ object MoreExports {
 
     /** Turns [id] on with [settings]; for chat-like places everything already here counts as sent. */
     fun start(store: Store, id: String, settings: Map<String, String>) {
-        val place = places.first { it.id == id }
+        val place = places.firstOrNull { it.id == id } ?: return
         val existing = if (place.pastToo) emptyList() else Exports.books(store.snapshot).flatMap { (_, items) -> items.map { it.clip.id } }
         update(store, id) { o ->
             for (k in o.keys().asSequence().toList()) o.remove(k)

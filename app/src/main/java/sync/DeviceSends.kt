@@ -94,7 +94,7 @@ object DeviceSends {
     fun jobs(s: io.github.prithirajn.readync.data.Snapshot): List<Job> =
         runCatching { JSONArray(s.extras[KEY] ?: "[]").let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Job::fromJson) } } }.getOrDefault(emptyList())
 
-    private fun save(store: Store, f: (List<Job>) -> List<Job>) = store.update { s ->
+    internal fun save(store: Store, f: (List<Job>) -> List<Job>) = store.update { s ->
         val list = f(jobs(s)).sortedByDescending { it.at }
         // The newest 60, and nothing finished more than 30 days ago.
         val now = System.currentTimeMillis() / 1000
@@ -120,7 +120,12 @@ object DeviceSends {
         start(context)
     }
 
-    fun remove(store: Store, id: String) = save(store) { l -> l.filterNot { it.id == id } }
+    fun remove(store: Store, id: String) {
+        // A shared file waiting here goes with its job (it was left behind before).
+        jobs(store.snapshot).firstOrNull { it.id == id }?.takeIf { it.kind == Kind.FILE || it.kind == Kind.OPDS }?.source
+            ?.let { File(it) }?.takeIf { it.parentFile?.name == "device-out" }?.let { runCatching { it.delete() } }
+        save(store) { l -> l.filterNot { it.id == id } }
+    }
 
     fun newId() = java.util.UUID.randomUUID().toString().take(12)
 
@@ -180,6 +185,12 @@ class DeviceSendWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val app = applicationContext as ReadyncApp
         val store = app.store
         val ds = DeviceSends
+        // One left "Sending" when the app was closed mid-send (only one of these runs at a time, so
+        // nothing is really sending now): back in the queue. It used to stay stuck, and a web novel
+        // stuck there never got its new chapters sent again.
+        if (ds.jobs(store.snapshot).any { it.state == DeviceSends.State.SENDING }) {
+            ds.save(store) { l -> l.map { if (it.state == DeviceSends.State.SENDING) it.copy(state = DeviceSends.State.WAITING) else it } }
+        }
         val waiting = ds.jobs(store.snapshot).filter { it.state == DeviceSends.State.WAITING }
         if (waiting.isEmpty()) return Result.success()
         val host = ds.reader(store)

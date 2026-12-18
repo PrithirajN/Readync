@@ -242,6 +242,16 @@ object Primary {
             if (new.progressDenied[doc] == percent) continue
             // Within the same whole percent as here (11.2% against 11%): nothing to choose between.
             if (percent == Math.round(ob.percentage * 100).toInt() && (nb.status == ob.status || nb.status == null)) continue
+            // The same place, only now finished there (18 Dec: "CrossPoint 100% · Finished · here 100%"):
+            // nothing to choose between either; the book is finished.
+            if (nb.status == ReadStatus.FINISHED && ob.status != ReadStatus.FINISHED && percent >= Math.round(ob.percentage * 100).toInt() && percent >= 98) {
+                books()[doc] = nb
+                for (k in new.pending.keys) if (k.endsWith("|$doc")) pending()[k] = new.pending[k]!!
+                if (doc in new.toCrossPoint) toCp = toCp + doc
+                if (doc in new.toKosync) toKo = toKo + doc
+                asks().remove(doc)
+                continue
+            }
             // A source you said to always use: its position is taken, no question.
             if (trusted(new, doc, source)) {
                 books()[doc] = nb
@@ -282,6 +292,22 @@ object Primary {
             val b = (books ?: new.books)[doc]
             b != null && a.percent == Math.round(b.percentage * 100).toInt() && (a.status == null || a.status == b.status)
         }.keys
+        // A card that only offers "Finished" at the place the book is already at: the book is finished, no question.
+        val onlyFinishes = (asks ?: new.progressAsks).filter { (doc, a) ->
+            val b = (books ?: new.books)[doc]
+            b != null && a.status == ReadStatus.FINISHED && b.status != ReadStatus.FINISHED && a.percent >= 98 && a.percent >= Math.round(b.percentage * 100).toInt()
+        }
+        for ((doc, a) in onlyFinishes) {
+            val b = (books ?: new.books)[doc]!!
+            books()[doc] = b.copy(status = ReadStatus.FINISHED, percentage = maxOf(b.percentage, a.fraction), finishedAt = b.finishedAt ?: a.updatedAt, timestamp = maxOf(b.timestamp, a.updatedAt))
+            asks().remove(doc)
+            // Sent on to the trackers linked to it, as any finish is.
+            val nowMs = System.currentTimeMillis()
+            for (svc in new.services.values) if (svc.linked && svc.enabled) {
+                if (new.link(svc.id, doc)?.source == io.github.prithirajn.readync.data.LinkSource.NONE || b.origin == svc.id || b.held) continue
+                pending()[io.github.prithirajn.readync.data.Link.key(svc.id, doc)] = io.github.prithirajn.readync.data.Pending(svc.id, doc, nowMs)
+            }
+        }
         if (sameAsHere.isNotEmpty()) sameAsHere.forEach { asks().remove(it) }
         if (books == null && primaries == null && asks == null && pending == null && streaks == null && rereadAsks == null && denied == null) return new
         return new.copy(

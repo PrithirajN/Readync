@@ -47,7 +47,8 @@ fun CopyCard(vm: AppViewModel, book: Book, alwaysShow: Boolean = false) {
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.useCopyFile(book.document, uri)
     }
-    val hasReader = vm.state.value.account != null || vm.state.value.extras[io.github.prithirajn.readync.sync.DeviceSends.HOST] != null
+    val st = vm.state.collectAsState().value
+    val hasReader = st.account != null || st.extras[io.github.prithirajn.readync.sync.DeviceSends.HOST] != null
     /** The three places a copy can come from. */
     @Composable fun Sources(catalogLabel: String) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

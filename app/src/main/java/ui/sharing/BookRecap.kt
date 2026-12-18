@@ -779,7 +779,7 @@ object BookRecap {
 fun BookRecapSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val data = remember(book, state.readingDays, state.books) { BookRecap.data(state, book) }
     val caption = remember(data) { BookRecap.caption(data) }
     var mode by remember { mutableStateOf("Video") }

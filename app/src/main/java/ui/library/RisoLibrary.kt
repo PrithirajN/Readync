@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.ui.theme.keyEdge
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
@@ -201,7 +202,7 @@ private fun Stamps(streak: Int, readToday: Boolean) {
                         val r = size.minDimension / 2f
                         when {
                             on -> {
-                                drawCircle(c.signalLedge, r, center + Offset(1.2.dp.toPx(), 1.2.dp.toPx()))
+                                drawCircle(c.keyEdge, r, center + Offset(0.8.dp.toPx(), 1.dp.toPx()))
                                 drawCircle(c.accent, r)
                             }
                             isToday -> drawCircle(c.accent, r - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
@@ -245,7 +246,7 @@ private fun ViewSwitch(grid: Boolean, onGrid: (Boolean) -> Unit) {
                 .padding(3.dp)
                 .size(width = 67.dp, height = 34.dp)
                 .graphicsLayer { translationX = at * 67.dp.toPx() }
-                .drawBehind { drawRoundRect(c.signalLedge, topLeft = Offset(1.5.dp.toPx(), 2.dp.toPx()), size = size, cornerRadius = CornerRadius(17.dp.toPx())) }
+                .drawBehind { drawRoundRect(c.keyEdge, topLeft = Offset(1.dp.toPx(), 2.dp.toPx()), size = size, cornerRadius = CornerRadius(17.dp.toPx())) }
                 .clip(RoundedCornerShape(17.dp))
                 .background(c.accent),
         )
@@ -297,7 +298,7 @@ internal fun ShelfStamps(
                 Modifier
                     .graphicsLayer { translationY = -2.dp.toPx() * pop }
                     .drawBehind {
-                        if (pop > 0.01f) drawShape(shape, c.signalLedge.copy(alpha = pop.coerceIn(0f, 1f)), Offset(2.dp.toPx(), 3.dp.toPx()))
+                        if (pop > 0.01f) drawShape(shape, c.keyEdge.copy(alpha = c.keyEdge.alpha * pop.coerceIn(0f, 1f)), Offset(1.5.dp.toPx(), 3.dp.toPx()))
                     }
                     .clip(shape)
                     .background(fill)

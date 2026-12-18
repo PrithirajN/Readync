@@ -69,6 +69,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A short message shown as a toast. */
     val toast = MutableStateFlow<Toast?>(null)
 
+    /**
+     * Every job the screens start runs here (it stands in for the usual viewModelScope, cancelled
+     * with the screen the same way): an error that escapes one is written to the sync log and shown
+     * as a short message instead of closing the app.
+     */
+    val viewModelScope: kotlinx.coroutines.CoroutineScope by lazy {
+        kotlinx.coroutines.CoroutineScope(baseScope().coroutineContext + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            runCatching { store.log(null, "Something went wrong: ${e.javaClass.simpleName}${e.message?.let { ": $it" } ?: ""}", error = true) }
+            toast.value = Toast("Something went wrong", e.message?.take(160), error = true)
+        })
+    }
+
     /** A message at the bottom; [onUndo] adds an Undo button that reverses what was just done. */
     data class Toast(
         val title: String,
@@ -221,3 +233,6 @@ const val NO_CROSSPOINT = "noCrossPoint"
 
 /** Extras key: pairs of books you said aren't the same ("docA|docB", one per line). */
 const val NOT_SAME = "notSame"
+
+/** The lifecycle's own scope for this view model ([AppViewModel.viewModelScope] adds error handling to it). */
+private fun androidx.lifecycle.ViewModel.baseScope(): kotlinx.coroutines.CoroutineScope = viewModelScope

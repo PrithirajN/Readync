@@ -745,12 +745,18 @@ internal fun SyncEngine.syncTrackerBookmarks() {
             .sortedByDescending { s0.books[it.document]?.timestamp ?: 0L }
             .take(POSITIONS_PER_SYNC)
         var sent = 0; var came = 0; var gone = 0
+        // The tracker's own sign-in failing is that tracker's (it used to stop the whole sync as if
+        // CrossPoint's had failed); CrossPoint's still goes up as before.
+        class TrackerAuth(val e: AuthException) : Exception(e.message)
+        fun <T> tr(block: () -> T): T = try { block() } catch (e: AuthException) { throw TrackerAuth(e) }
+        class NetStop : Exception()
+        try {
         for (link in links) {
-            if (timeUp()) return
+            if (timeUp()) break
             val doc = link.document
             val all = store.snapshot.cpBookmarks[doc] ?: emptyList()
             val mine = all.filter { !it.deleted && it.xpath != null }
-            val theirs = try { t.bookmarks(session, link) } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { continue }
+            val theirs = try { tr { t.bookmarks(session, link) } } catch (e: TrackerAuth) { throw e } catch (e: NetworkException) { break } catch (e: Exception) { continue }
             val key = "tbm:${t.id}:$doc"
             val done = store.snapshot.extras[key].orEmpty().split('\n').filter { it.isNotBlank() }.toMutableSet()
             fun pair(cpId: String, remoteId: String) { done += "pair:$cpId|$remoteId" }
@@ -772,11 +778,11 @@ internal fun SyncEngine.syncTrackerBookmarks() {
                 val there = theirs.any { it.id == remoteId }
                 try {
                     when {
-                        cp?.deleted == true && there -> { t.deleteBookmark(session, link, remoteId); dropRemote += remoteId; done -= p; gone++ }
+                        cp?.deleted == true && there -> { tr { t.deleteBookmark(session, link, remoteId) }; dropRemote += remoteId; done -= p; gone++ }
                         cp != null && !cp.deleted && !there -> { client.deleteBookmark(doc, cpId); dropCp += cpId; done -= p; gone++ }
                         cp?.deleted == true || (cp == null && !there) -> done -= p
                     }
-                } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { }
+                } catch (e: AuthException) { throw e } catch (e: TrackerAuth) { throw e } catch (e: NetworkException) { throw NetStop() } catch (e: Exception) { }
             }
             val theirsNow = theirs.filter { it.id !in dropRemote }
             val mineNow = mine.filter { it.id !in dropCp }
@@ -785,9 +791,9 @@ internal fun SyncEngine.syncTrackerBookmarks() {
                 if ("cp:${b.id}" in done) continue
                 theirsNow.firstOrNull { near(it.xpath, b.xpath!!) }?.let { done += "cp:${b.id}"; pair(b.id, it.id); continue }
                 try {
-                    val rid = t.addBookmark(session, link, b.xpath!!, b.name ?: b.summary)
+                    val rid = tr { t.addBookmark(session, link, b.xpath!!, b.name ?: b.summary) }
                     done += "cp:${b.id}"; rid?.let { pair(b.id, it) }; sent++
-                } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: SkipException) { done += "cp:${b.id}" } catch (e: Exception) { }
+                } catch (e: AuthException) { throw e } catch (e: TrackerAuth) { throw e } catch (e: NetworkException) { throw NetStop() } catch (e: SkipException) { done += "cp:${b.id}" } catch (e: Exception) { }
             }
             // Theirs to CrossPoint (unless they came from here).
             for (rb in theirsNow) {
@@ -804,11 +810,18 @@ internal fun SyncEngine.syncTrackerBookmarks() {
                 try {
                     val cpId = client.addBookmark(doc, rb.xpath, pct, (rb.title ?: "").take(45), spine)
                     done += "t:${rb.id}"; if (cpId.isNotBlank()) pair(cpId, rb.id); came++
-                } catch (e: AuthException) { throw e } catch (e: NetworkException) { return } catch (e: Exception) { }
+                } catch (e: AuthException) { throw e } catch (e: NetworkException) { throw NetStop() } catch (e: Exception) { }
             }
             store.update { st -> st.copy(extras = st.extras + (key to done.toList().takeLast(400).joinToString("\n"))) }
         }
-        if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+        } catch (e: NetStop) {
+            return
+        } catch (e: TrackerAuth) {
+            store.updateService(t.id) { it.copy(needsReauth = true, lastError = e.message) }
+            store.log(t.id, e.message ?: "Sign in again", error = true)
+        } finally {
+            SyncEngine.keepSession(store, t.id, session)
+        }
         if (sent > 0) store.log(t.id, "$sent CrossPoint bookmark${if (sent == 1) "" else "s"} added in ${t.name}")
         if (came > 0) store.log(t.id, "$came ${t.name} bookmark${if (came == 1) "" else "s"} added to CrossPoint")
         if (gone > 0) store.log(t.id, "$gone bookmark${if (gone == 1) "" else "s"} deleted on one side, deleted on the other too")
@@ -1095,6 +1108,8 @@ internal fun SyncEngine.pullKoHighlights() {
         // Files that matched no book are read again next time (a book or its title may have arrived).
         res.snapshot.copy(koHlMods = s.koHlMods + stamps - res.unmatchedPaths.toSet() - moved.unmatchedPaths.toSet())
     }
+    // KOReader's exact places, for placing audiobooks at the sentence.
+    m?.let { mv -> runCatching { io.github.prithirajn.readync.source.KoReadingPlaces.remember(mv.places, files = mv.placeFiles) } }
     // Highlights read before their book's page count was known: their files are read again next time, to place them.
     store.snapshot.let { s1 ->
         val learned = s1.koPages.filter { (d, n) -> pagesBefore[d] != n }.keys

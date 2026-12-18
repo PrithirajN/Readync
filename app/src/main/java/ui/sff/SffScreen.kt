@@ -339,7 +339,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forYou(
             Column {
                 SectionHead("About your books", note = "${shelves.size}")
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(shelves, key = { "sh-" + it.id }) { s -> ShelfStory(s, onOpen) }
+                    items(shelves.distinctBy { it.id }, key = { "sh-" + it.id }) { s -> ShelfStory(s, onOpen) }
                 }
             }
         }
@@ -349,7 +349,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forYou(
             Column {
                 SectionHead("On screen", action = "All", onAction = onScreen)
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(screen, key = { "sc-" + it.id }) { s -> ScreenCard(s, onOpen) }
+                    items(screen.distinctBy { it.id }, key = { "sc-" + it.id }) { s -> ScreenCard(s, onOpen) }
                 }
             }
         }
@@ -359,7 +359,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forYou(
             Column {
                 SectionHead("New books")
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(books.take(16), key = { "b-" + it.id }) { s -> BookStory(s, onOpen) }
+                    items(books.distinctBy { it.id }.take(16), key = { "b-" + it.id }) { s -> BookStory(s, onOpen) }
                 }
             }
         }

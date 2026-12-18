@@ -114,7 +114,7 @@ object BookFusionTracker : Tracker {
         val url = jsonOrNull(r.body)?.str("url")?.takeIf { it.startsWith("https://") } ?: return null
         val host = runCatching { java.net.URL(url).host }.getOrNull() ?: return null
         if (listOf("bookfusion.com", "amazonaws.com", "cloudfront.net").none { host == it || host.endsWith(".$it") }) return null
-        return Http.bytes(url, 200_000_000, timeoutMs = 60_000)
+        return Http.bytes(url, 80_000_000, timeoutMs = 60_000)
     }
 
     private fun put(session: Session, link: Link, percent: Int) {

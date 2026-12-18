@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) io.github.prithirajn.readync.ui.IconSwitcher.apply(this)
         // Leaving the app: the last changes written out (off the screen's thread).
         val app = application as ReadyncApp
-        Thread({ app.store.flush() }, "store-flush").start()
+        Thread({ runCatching { app.store.flush() } }, "store-flush").start()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
         val action = when (intent?.action) {
             ACTION_RATE -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.Rate(it) }
             ACTION_OPEN_BOOK -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.OpenBook(it) }
+            ACTION_OPEN_JOURNAL -> intent.getStringExtra(EXTRA_DOCUMENT)?.let { AppAction.OpenJournal(it) }
             ACTION_SERVICES -> AppAction.Services
             ACTION_ADD_BOOK -> AppAction.AddBook
             ACTION_CHECK_BOOK -> AppAction.CheckBook
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_RATE = "io.github.prithirajn.trackersync.RATE"
         const val ACTION_OPEN_BOOK = "io.github.prithirajn.trackersync.OPEN_BOOK"
+        const val ACTION_OPEN_JOURNAL = "io.github.prithirajn.trackersync.OPEN_JOURNAL"
         const val ACTION_SERVICES = "io.github.prithirajn.trackersync.SERVICES"
         const val ACTION_ADD_BOOK = "io.github.prithirajn.trackersync.ADD_BOOK"
         const val ACTION_CHECK_BOOK = "io.github.prithirajn.trackersync.CHECK_BOOK"

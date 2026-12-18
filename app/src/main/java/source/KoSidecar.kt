@@ -46,12 +46,16 @@ object KoSidecar {
         if (modifiedMs <= 0) return null
         val root = runCatching { Lua.parse(lua) }.getOrNull() as? Map<*, *> ?: return null
         var pct = (root["percent_finished"] as? Double)?.takeIf { !it.isNaN() && it >= 0 }?.coerceAtMost(1.0) ?: return null
-        if (((root["summary"] as? Map<*, *>)?.get("status") as? String) == "complete") pct = 1.0
+        val complete = ((root["summary"] as? Map<*, *>)?.get("status") as? String) == "complete"
+        if (complete) pct = 1.0
+        // KOReader's exact place in an EPUB (not kept for a finished book).
+        val xp = (root["last_xpointer"] as? String)?.takeIf { !complete && it.startsWith("/body") && it.length < 4096 }
         val f = parse(path, lua)
         val pages = (root["doc_pages"] as? Double)?.toInt()?.takeIf { it > 0 }
         return KoPosition(
             path = path, documentId = f?.documentId, bookName = f?.bookName, percentage = pct, timestamp = modifiedMs / 1000,
             device = "KOReader on this device", page = pages?.let { Math.round(it * pct).toInt().coerceAtLeast(1) }, fileName = f?.fileName,
+            xpointer = xp,
         )
     }
 

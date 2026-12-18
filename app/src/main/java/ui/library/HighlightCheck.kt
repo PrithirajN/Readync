@@ -57,7 +57,7 @@ import kotlin.math.roundToInt
 @Composable
 fun HighlightCheckSheet(vm: AppViewModel, state: Snapshot, document: String? = null, onDone: () -> Unit) {
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     // The list as it was when opened, so a card marked here leaves and the rest keep their order.
     val ids = remember {
         SpoilerCheck.waiting(state).let { w -> if (document == null) w else w.filter { id -> Highlights.all(state).any { it.clip.id == id && it.clip.document == document } } }

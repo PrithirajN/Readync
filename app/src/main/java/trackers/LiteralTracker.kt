@@ -58,7 +58,7 @@ object LiteralTracker : Tracker {
             put("Content-Type", "application/json"); put("Accept", "application/json")
             token?.let { put("Authorization", "Bearer $it") }
         }
-        val r = Http.retryGateway { Http.request("POST", API, h, JSONObject().put("query", query).put("variables", variables).toString(), timeoutMs = 30_000) }
+        val r = Http.retryGateway(query.trimStart().startsWith("mutation")) { Http.request("POST", API, h, JSONObject().put("query", query).put("variables", variables).toString(), timeoutMs = 30_000) }
         if (r.code == 401) throw AuthException("Literal signed you out; sign in again")
         if (r.code == 429) throw io.github.prithirajn.readync.net.BusyException("Literal is rate-limiting; will retry", io.github.prithirajn.readync.net.BusyException.retryAfter(r))
         if (r.code in 500..599) throw io.github.prithirajn.readync.net.BusyException("Literal is having trouble (HTTP ${r.code}); will retry")

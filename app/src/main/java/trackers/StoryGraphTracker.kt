@@ -110,7 +110,7 @@ object StoryGraphTracker : Tracker {
         var rb = raw
         var cleared = false
         repeat(6) {
-            val r = Http.retryGateway { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }
+            val r = Http.retryGateway(m == "POST") { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }
             if (jar.absorb(r)) session.put("cookies", jar.header())
             // Cloudflare's check (a challenge page, not StoryGraph): cleared unseen once and the same
             // request tried again with its cookie; still there, the update is kept for an hour.
@@ -584,8 +584,21 @@ object StoryGraphTracker : Tracker {
         for (p in paths) {
             val fp = request(session, "GET", p)
             if (!fp.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${fp.code})")
-            val f = DateForm.parse(fp.body) ?: throw ServiceException("StoryGraph's read-dates form wasn't found")
-            forms += Triple(p, fp, f)
+            DateForm.parse(fp.body)?.let { forms += Triple(p, fp, it) }
+        }
+        if (forms.isEmpty()) {
+            // The book page's edit links (Dec 2026: "/edit-read-instance-from-book…") can open a page
+            // with no form Readync reads. The reading-history page lists each read's days: when the
+            // read already has them (StoryGraph sets today's finish itself), there's nothing to do.
+            val reads = history(session, id)
+            if (reads.any { it.finish == finished && (started == null || it.start == null || it.start == started) }) return
+            // Otherwise its reads' own edit forms ("/read_instances/<id>/edit"), newest first.
+            for (r in reads.sortedByDescending { it.id }.take(6)) {
+                val fp = request(session, "GET", r.editPath)
+                if (!fp.ok) continue
+                DateForm.parse(fp.body)?.let { forms += Triple(r.editPath, fp, it) }
+            }
+            if (forms.isEmpty()) throw ServiceException("StoryGraph's read-dates form wasn't found")
         }
         val choice = ReadPick.pick(forms.map { it.third.current() }, started, finished, sentDay(0), sentDay(1))
         if (choice == ReadPick.ALREADY) return
@@ -1092,7 +1105,9 @@ object StoryGraphTracker : Tracker {
         val headers = ajaxHeaders(csrf, "$BASE/books/$id") +
             ("Accept" to "text/vnd.turbo-stream.html, text/html, application/xhtml+xml")
         var r = request(session, "POST", "/update-progress-with-note", body(page != null), headers)
-        if (!(r.ok || r.isRedirect) && page != null && r.code !in setOf(401, 403)) r = request(session, "POST", "/update-progress-with-note", body(false), headers)
+        // By percent instead only when the page was refused outright: after a server error the entry
+        // may already be there, and a second one would show twice in your journal.
+        if (!(r.ok || r.isRedirect) && page != null && r.code in setOf(400, 422)) r = request(session, "POST", "/update-progress-with-note", body(false), headers)
         if (!(r.ok || r.isRedirect)) throw ServiceException("StoryGraph didn't accept the journal entry (HTTP ${r.code})")
     }
 

@@ -73,7 +73,7 @@ object PostShare {
 fun PostBooksView(vm: AppViewModel, state: Snapshot) {
     val c = Cp.colors
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val traps = remember { mutableStateListOf<PostBooks.Trap>().also { it.addAll(PostBooks.saved(context)) } }
     var link by remember { mutableStateOf("") }
     var working by remember { mutableStateOf<String?>(null) }
@@ -219,7 +219,7 @@ private fun TrapCard(vm: AppViewModel, state: Snapshot, t: PostBooks.Trap, isNew
     var said by remember(t.at) { mutableStateOf<String?>(null) }
     var details by remember(t.at) { mutableStateOf<PostBooks.Found?>(null) }
     // What was read on the post's pictures, to pick a title the finder missed, or one typed.
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var showWords by remember(t.at) { mutableStateOf(t.books.isEmpty()) }
     var typed by remember(t.at) { mutableStateOf("") }
     var looking by remember(t.at) { mutableStateOf<String?>(null) }

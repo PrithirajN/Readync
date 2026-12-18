@@ -117,7 +117,7 @@ fun DnfSceneOverlay() {
         val fade = when { p < 0.15f -> p / 0.15f; p > 0.85f -> (1f - p) / 0.15f; else -> 1f }.coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = fade }.background(sky(s.style))
-                .clickable(MutableInteractionSource(), indication = null) { DnfScenes.show.value = null },
+                .clickable(remember { MutableInteractionSource() }, indication = null) { DnfScenes.show.value = null },
             contentAlignment = Alignment.Center,
         ) {
             Weather(s.style, p, Modifier.fillMaxSize())

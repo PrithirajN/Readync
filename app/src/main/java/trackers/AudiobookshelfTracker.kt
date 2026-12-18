@@ -11,6 +11,7 @@ import io.github.prithirajn.readync.net.ServiceException
 import io.github.prithirajn.readync.util.arr
 import io.github.prithirajn.readync.util.bool
 import io.github.prithirajn.readync.util.idString
+import io.github.prithirajn.readync.util.int
 import io.github.prithirajn.readync.util.long
 import io.github.prithirajn.readync.util.num
 import io.github.prithirajn.readync.util.obj
@@ -63,6 +64,36 @@ object AudiobookshelfTracker : Tracker {
         if (r.code == 404) return null
         checkAnswer(r, name)
         return jsonOrNull(r.body)
+    }
+
+    /** One listening session: its id, the library item, when it started (ms), seconds listened, from and to (s in the book), the book's length (s), when it was last updated (ms). */
+    data class Listened(val id: String, val item: String, val startedAt: Long, val seconds: Double, val from: Double, val to: Double, val duration: Double, val updatedAt: Long)
+
+    /**
+     * Your listening sessions updated after [sinceMs] (the server lists them newest first), a
+     * hundred at a time, up to 50 pages the first time and 5 after. Podcast episodes are left out.
+     */
+    fun listeningSessions(session: Session, sinceMs: Long): List<Listened> {
+        val out = ArrayList<Listened>()
+        val pages = if (sinceMs == 0L) 50 else 5
+        for (page in 0 until pages) {
+            val o = get(session, "/api/me/listening-sessions?itemsPerPage=100&page=$page") ?: break
+            val list = o.arr("sessions")?.objects().orEmpty()
+            var older = false
+            for (x in list) {
+                val updated = x.long("updatedAt") ?: 0L
+                if (updated <= sinceMs) { older = true; continue }
+                if (x.str("mediaType") == "podcast") continue
+                out += Listened(
+                    id = x.str("id") ?: continue, item = x.str("libraryItemId") ?: continue,
+                    startedAt = x.long("startedAt") ?: updated,
+                    seconds = x.num("timeListening") ?: 0.0, from = x.num("startTime") ?: 0.0,
+                    to = x.num("currentTime") ?: 0.0, duration = x.num("duration") ?: 0.0, updatedAt = updated,
+                )
+            }
+            if (older || list.size < 100 || page + 1 >= (o.int("numPages") ?: 0)) break
+        }
+        return out.filter { it.seconds > 0 }
     }
 
     // ---- Signing in with a username and password (15 Dec) ----
@@ -181,7 +212,7 @@ object AudiobookshelfTracker : Tracker {
     fun epub(session: Session, link: Link): ByteArray? {
         Anchors.phoneCopy(link.document)?.let { return it }
         val id = link.externalId ?: return null
-        return runCatching { Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000) }.getOrNull()
+        return runCatching { Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 80_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000) }.getOrNull()
     }
 
     /** The reading share in [p]: the listening one (through the chapters and your calibration) for an audiobook, the reader's for an ebook-only item. */
@@ -242,17 +273,21 @@ object AudiobookshelfTracker : Tracker {
         val share = found.char.toDouble() / bt.total
         if (share <= 0 || share >= 1) return null
         Anchors.addHeard(session, id, Anchors.Anchor(share, second / dur))
+        // The words there, to put another edition (Readest's) at the same sentence.
+        runCatching { io.github.prithirajn.readync.source.HeardPlaces.remember(link.document, bt.text(found.char, found.char + 160), share) }
         return share
     }
 
     /** Where in the audiobook (0–1) your exact reading place is, worked out by listening when it has moved on, else null. */
     private fun heardAudio(session: Session, link: Link, f: Double): Double? {
         val id = link.externalId ?: return null
-        val xpath = ExactPositions.of(link.document)?.first ?: return null
+        // CrossPoint's exact place, else KOReader's (while the book is still at its percentage).
+        val xpath = ExactPositions.of(link.document)?.first
+            ?: io.github.prithirajn.readync.source.KoReadingPlaces.of(link.document, f)?.xpointer ?: return null
         val dur = duration(session, link) ?: return null
         val bytes = epub(session, link) ?: return null
         val bt = AudioAlign.bookText("abs|${base(session)}|$id", bytes) ?: return null
-        // CrossPoint's place in this copy of the book: only when it's the same book there (the place lands near the percentage).
+        // The place in this copy of the book: only when it's the same book there (the place lands near the percentage).
         val pos = runCatching { EpubCfi.position(EpubCfi.cached("abs|${base(session)}|$id") { bytes }, xpath) }.getOrNull() ?: return null
         if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
         val n = EpubText.open(bytes)?.size ?: return null
@@ -298,7 +333,7 @@ object AudiobookshelfTracker : Tracker {
         if (percent < 100) {
             val id = link.externalId
             if (id != null) exactIn("abs|${base(session)}|$id", link.document, f) {
-                Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 200_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000)
+                Http.bytes(base(session) + "/api/items/${Http.enc(id)}/ebook", 80_000_000, mapOf("Authorization" to "Bearer ${token(session)}"), 60_000)
             }?.let { body.put("ebookLocation", it.cfi) }
         }
         patch(session, link, body)

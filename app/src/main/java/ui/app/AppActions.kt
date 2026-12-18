@@ -19,6 +19,8 @@ sealed interface AppAction {
     data object Sync : AppAction
     /** Open a book's page in the Library (from the Highlights tab). */
     data class OpenBook(val document: String) : AppAction
+    /** Open a book's page on its Journal tab (from the journal notification, the Library's "Write a line"). */
+    data class OpenJournal(val document: String) : AppAction
     /** New & upcoming, on the Activity tab (from its notification). */
     data object Releases : AppAction
     /** The SFF tab, opened at a story ([storyId]) when there is one (from its notification). */

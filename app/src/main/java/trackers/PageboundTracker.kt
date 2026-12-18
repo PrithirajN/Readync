@@ -151,7 +151,7 @@ object PageboundTracker : Tracker, GoogleViaWeb {
             body?.toString(),
             timeoutMs = 45_000,
         )
-        var r = Http.retryGateway(::send)
+        var r = Http.retryGateway(method == "POST", ::send)
         if (r.code == 401 || r.code == 403) {
             ensureSession(session, true)
             r = send()

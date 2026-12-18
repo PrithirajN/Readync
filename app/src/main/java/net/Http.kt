@@ -22,8 +22,12 @@ class HttpResponse(
     fun headerAll(name: String): List<String> = headers[name.lowercase()] ?: emptyList()
 }
 
-/** The request never got an HTTP answer (offline, DNS, timeout, TLS). */
-class NetworkException(message: String, cause: Throwable? = null) : Exception(friendly(message, cause), cause)
+/**
+ * The request never got an HTTP answer (offline, DNS, timeout, TLS). [maybeSent]: it had already
+ * gone out whole when the answer didn't come (a post the site may have saved); false when it never
+ * left the phone (no connection, no name, refused), so sending it again can't make a second one.
+ */
+class NetworkException(message: String, cause: Throwable? = null, val maybeSent: Boolean = false) : Exception(friendly(message, cause), cause)
 
 /** A refused certificate said in words, with what to do (a home server's own certificate, usually). */
 private fun friendly(message: String, cause: Throwable?): String {
@@ -149,6 +153,8 @@ object Http {
         } catch (e: IOException) {
             throw NetworkException(e.message ?: "Couldn't open $url", e)
         }
+        // Whether the request had gone out whole: past here, a lost answer may mean it was saved.
+        var out = false
         try {
             try {
                 conn.requestMethod = method
@@ -166,7 +172,9 @@ object Http {
             }
             conn.instanceFollowRedirects = false
             conn.connectTimeout = timeoutMs
-            conn.readTimeout = timeoutMs
+            // A post waits longer for its answer: a slow site's late "saved" taken as a failure is what
+            // gets a post sent twice.
+            conn.readTimeout = if (method == "POST") maxOf(timeoutMs, 45_000) else timeoutMs
             conn.useCaches = false
             if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 conn.setRequestProperty("User-Agent", defaultUserAgent)
@@ -177,10 +185,11 @@ object Http {
                 conn.doOutput = true
                 conn.setFixedLengthStreamingMode(bytes.size)
                 conn.outputStream.use { it.write(bytes) }
-            }
+            } else conn.connect()
+            out = true
             val code = conn.responseCode
             val stream: InputStream? = if (code >= 400) conn.errorStream else conn.inputStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val text = stream?.use { readCapped(it) } ?: ""
             val hs = HashMap<String, List<String>>()
             for ((k, v) in conn.headerFields) {
                 if (k != null) hs[k.lowercase()] = v
@@ -189,10 +198,25 @@ object Http {
             return HttpResponse(code, hs, text, conn.url.toString())
         } catch (e: IOException) {
             if (e is java.net.SocketTimeoutException) timeoutsInARow.incrementAndGet()
-            throw NetworkException(e.message ?: "Network error", e)
+            throw NetworkException(e.message ?: "Network error", e, maybeSent = out && method != "GET" && method != "HEAD")
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** Most an answer may be read into memory: a far bigger one (a file by mistake) is refused, not the app closed. */
+    private const val MAX_ANSWER = 48 * 1024 * 1024
+
+    private fun readCapped(input: InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            if (out.size() > MAX_ANSWER) throw IOException("The answer was too big to read")
+        }
+        return out.toString("UTF-8")
     }
 
     /**
@@ -261,6 +285,19 @@ object Http {
      * didn't get through, e.g. a server waking up), waits and tries once more. Other errors
      * aren't retried, since the request may already have taken effect.
      */
+    /**
+     * As [retryGateway], for a request that may add something (a POST: a status, a journal entry,
+     * a highlight). It's sent again only after 503 (the site turned it away before handling it): a
+     * 502 or 504 can come after the site saved it, and a second send would show it twice.
+     */
+    fun retryGateway(adds: Boolean, send: () -> HttpResponse): HttpResponse {
+        if (!adds) return retryGateway(send)
+        val r = send()
+        if (r.code != 503) return r
+        Thread.sleep(2_000)
+        return send()
+    }
+
     fun retryGateway(send: () -> HttpResponse): HttpResponse {
         val r = send()
         if (r.code !in 502..504) return r

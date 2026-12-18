@@ -254,6 +254,29 @@ class BookEditor(private val store: Store) {
                 koHlDocs = s.koHlDocs.mapValues { (_, d) -> if (d == duplicate) into else d },
                 koSameAs = s.koSameAs.mapValues { (_, d) -> if (d == duplicate) into else d } + (duplicate to into),
                 progressAsks = s.progressAsks - duplicate, rereadAsks = s.rereadAsks - duplicate,
+                // The duplicate's reading days and places come along (Stats lost them before). One
+                // day per date: a measured one over an estimate, else the one with more read.
+                readingDays = s.readingDays[duplicate]?.let { dd ->
+                    val mine = s.readingDays[into] ?: emptyMap()
+                    val days = HashMap(mine)
+                    for ((day, d) in dd) {
+                        val have = days[day]
+                        days[day] = when {
+                            have == null -> d
+                            have.est && !d.est -> d
+                            !have.est && d.est -> have
+                            (d.pages ?: 0) + (d.minutes ?: 0) > (have.pages ?: 0) + (have.minutes ?: 0) -> d
+                            else -> have
+                        }
+                    }
+                    s.readingDays - duplicate + (into to days)
+                } ?: s.readingDays,
+                journal = s.journal[duplicate]?.let { jd ->
+                    s.journal - duplicate + (into to ((s.journal[into] ?: emptyList()) + jd).distinctBy { it.id })
+                } ?: s.journal,
+                positions = s.positions[duplicate]?.let { pd ->
+                    s.positions - duplicate + (into to ((s.positions[into] ?: emptyList()) + pd).distinctBy { it.timestamp }.sortedBy { it.timestamp })
+                } ?: s.positions,
                 // Its CrossPoint bookmarks too, under the one book.
                 cpBookmarks = s.cpBookmarks[duplicate]?.let { dupMarks ->
                     s.cpBookmarks - duplicate + (into to ((s.cpBookmarks[into] ?: emptyList()) + dupMarks).distinctBy { it.id }.sortedBy { it.percentage ?: 0.0 })

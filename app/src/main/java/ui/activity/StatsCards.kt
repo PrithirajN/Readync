@@ -327,7 +327,7 @@ internal fun DriftCard(d: StatsMore.Drift?) {
     fun ink(g: String) = d.genres.indexOf(g).let { if (it < 0) c.track else inks[it % inks.size] }
     CardHead("Your taste lately", "books finished, by month", ShareCards.Kind.MOODS)
     Card {
-        val max = d.months.maxOf { it.second.values.sum() }.coerceAtLeast(1)
+        val max = (d.months.maxOfOrNull { it.second.values.sum() } ?: 0).coerceAtLeast(1)
         Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
             for ((m, counts) in d.months) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {

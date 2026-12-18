@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Readync: read anywhere, and every book tracker keeps up. Progress, highlights, ratings and reviews sent to Hardcover, Goodreads, StoryGraph, Fable, Pagebound and Seekquel" width="100%">
+  <img src="assets/banner.png" alt="Readync: your tracker, updated while you read. Sync KOReader, Kobo, CrossPoint and audiobook progress, highlights, ratings and reviews to Goodreads, StoryGraph, Hardcover, Fable, Pagebound and Seekquel" width="100%">
 </p>
 
 <p align="center">
@@ -27,6 +27,7 @@ Read on your e-reader, a reading app, audiobooks or paper. Readync marks your pr
   <a href="#whats-new">What's new</a> ·
   <a href="#why-readync">Why</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#common-setups">Common setups</a> ·
   <a href="#features">Features</a> ·
   <a href="#supported-services">Services</a> ·
   <a href="#faq">FAQ</a> ·
@@ -130,13 +131,29 @@ flowchart LR
 
 Everything runs on your phone: Readync talks to each service directly with your sign-in, and nothing goes through a server of ours.
 
+## Common setups
+
+Step-by-step guides are on [readync.github.io/guides](https://readync.github.io/guides).
+
+### How do I sync KOReader with StoryGraph, Goodreads or Hardcover?
+Turn on **Progress sync** in KOReader (Tools › Progress sync), add the same KOSync server under **Sync › Sources › KOReader (KOSync)** in Readync, and link your tracker. No KOReader plugin needed. Guides: [StoryGraph](https://readync.github.io/koreader-storygraph) · [Goodreads](https://readync.github.io/koreader-goodreads) · [Hardcover](https://readync.github.io/koreader-hardcover)
+
+### How do I sync a Kobo with Goodreads or StoryGraph?
+Add your Kobo account under **Sync › Sources › Kobo** (a code at kobo.com/activate), then link your tracker. Your Kobo's place goes on by itself. Guides: [Goodreads](https://readync.github.io/kobo-goodreads) · [StoryGraph](https://readync.github.io/kobo-storygraph)
+
+### How do I sync an Xteink (CrossPoint) e-reader with Goodreads or StoryGraph?
+Sign in to Readync with your CrossPoint Sync account and link your tracker; highlights and bookmarks come too. Guides: [Goodreads](https://readync.github.io/crosspoint-goodreads) · [StoryGraph](https://readync.github.io/crosspoint-storygraph)
+
+### How do I sync Audiobookshelf with Goodreads or StoryGraph?
+Add your server under **Sync › Sources › Audiobookshelf** and turn on "Send my Audiobookshelf reading to other trackers". Guides: [Goodreads](https://readync.github.io/audiobookshelf-goodreads) · [StoryGraph](https://readync.github.io/audiobookshelf-storygraph)
+
 ## At a glance
 
 <p align="center">
   <img src="assets/features.png" alt="Six things Readync does: one sync to every tracker; highlights everywhere; your reading in numbers; an animated Wrapped; release alerts for your series; ebook and audiobook in step, to the sentence" width="100%">
 </p>
 
-It's printed like a risograph zine: bold spot inks on grained paper (dark plum by night, warm white by day), set in Bodoni Moda and Literata. Each tab has its own ink. One small colour comes from the cover of the book you're reading: its ribbon, progress bar and spine. Titles slide into register, highlights sweep across, buttons stamp under your finger, and every motion rests when the phone's animations are off.
+It's printed like a risograph zine: bold spot inks on grained paper (dark plum by night, warm white by day), set in Fraunces and Literata. Each tab has its own ink. One small colour comes from the cover of the book you're reading: its ribbon, progress bar and spine. Titles slide into register, highlights sweep across, buttons stamp under your finger, and every motion rests when the phone's animations are off.
 
 Five tabs: **Library** (your shelves, book pages and anything that needs you), **Highlights** (every passage, today's one, the daily review and what posts next), **Discover** (SFF news, releases in your series, price deals and your OPDS catalogs), **Stats** (your reading in numbers, and Wrapped) and **Sync** (trackers, reading apps, sharing and the sync log).
 
@@ -316,7 +333,8 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Your shelves, drawn**: build your real bookcases (tall, cube grid, floating ledges, low), each spine as thick as its page count in its cover's colour, arranged by series, author, genre or colour. A series wears matching spines (one colour, the same bands, its numbers at the foot). Tap a spine to lift the book out in 3D: turn it with a finger, and flip it to see your stars and review on the back.
 - **What it's worth**: your owned books as a wall of covers with their prices (what you paid, else the price tracker's latest), and the total as a shop receipt to save or share.
 - **A calendar** of reading days, starts and finishes, books added, releases and price drops, and **stamps** for milestones.
-- **A journal page** for any book: cover taped on, your dates, stars, review and highlights, in handwriting, to share.
+- **A reading journal** on every book (its Journal tab, and "Write in your journal" on the Library's front): a line or a tap on a preset (Couldn't put it down, Slow going…), kept with the page you were on. After a reading session a notification asks how it went; answer right in the notification.
+- **A journal page** for any book: cover taped on, your dates, stars, journal, review and highlights, in handwriting, to share.
 
 </details>
 
@@ -341,6 +359,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 ### 🪄 Everyday touches
 - **Backups on a schedule** to the phone, Google Drive or WebDAV, ready to carry on from on a new phone.
 - **Widgets, Live Updates**, a Quick Settings tile, and touches you can feel.
+- **New versions told to you**: a notification and a popup with what's new when an update is out (once per version; turn it off in Settings › App update). Update opens Obtainium, or the release page.
 
 <details>
 <summary>Show all</summary>
@@ -438,7 +457,7 @@ Either way, you stay signed in to all your trackers.
 | Emby | both ways | — | Same as Jellyfin (beta) |
 | BookFusion | both ways | — | Opens at your exact place |
 | BookOrbit | both ways | ✅ | Highlights at their exact spot; Paused and Stopped show as On hold and Abandoned; sign in with a Read and write API key (3.8+) |
-| Readest | both ways | both ways | Highlights at their exact spot; yours made in Readest come back. Books you read only in Readest come in from your Readest Cloud library (turn on "Send my Readest reading to other trackers") with their place, status and highlights, and go on to your other trackers |
+| Readest | both ways | both ways | Your exact place from CrossPoint and KOReader books, and where you stopped listening to the audiobook (Audiobookshelf, Jellyfin), into the copy in your Readest Cloud library; another edition there is placed by the words at your spot. Highlights at their exact spot; yours made in Readest come back. Books you read only in Readest come in from your Readest Cloud library (turn on "Send my Readest reading to other trackers") with their place, status and highlights, and go on to your other trackers |
 | Kavita | both ways | both ways (with your notes) | Bookmarks both ways, deletions too; matched by the file itself, no title guessing; sign in with an API key |
 | Komga | both ways (to the chapter) | — | Through Komga's KOReader sync (1.23+); needs the KOReader Sync role |
 | Grimmory / BookLore | both ways | — | Through Grimmory's (or BookLore's) KOReader sync; the KOReader username and password made there |

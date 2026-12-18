@@ -68,7 +68,7 @@ internal fun WebhookSetup(busy: Boolean, error: String?, start: (Map<String, Str
 @Composable
 internal fun WebhookOn(vm: AppViewModel, state: Snapshot) {
     val c = Cp.colors
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val o = MoreExports.of(state, Webhook.ID)
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }

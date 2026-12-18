@@ -595,6 +595,40 @@ object EpubText {
         return pool.minByOrNull { kotlin.math.abs(starts[it.spine] + it.start - want) }
     }
 
+    /**
+     * KOReader's [xpointer] in [from] (the very file it was taken in) as a KOReader position in
+     * another edition [to]: the words at that place, found in [to] nearest [percent] (0–1) of the
+     * way through. Tried with the words that follow the place, then (at a chapter's end) those
+     * before it. Null when the place or its words can't be found, so nothing is guessed.
+     */
+    fun samePlace(from: Book, xpointer: String, to: Book, percent: Double): String? {
+        val spine = Regex("""DocFragment\[(\d+)]""").find(KoXPath.normalize(xpointer))?.groupValues?.get(1)?.toIntOrNull()?.minus(1) ?: return null
+        val ch = from.chapter(spine) ?: return null
+        val off = ch.offsetOf(xpointer) ?: return null
+        fun words(a: Int, b: Int) = ch.textOf(a.coerceIn(0, ch.length), b.coerceIn(0, ch.length))
+        for (after in listOf(true, false)) {
+            val raw = if (after) words(off, off + 90) else words(off - 90, off)
+            val quote = raw.trim()
+            if (normalized(quote, ::strict).length < 25) continue
+            placeOf(to, quote, percent, atEnd = !after)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * A KOReader position in [book] for the words [quote] (at least 25 letters), found nearest
+     * [percent] (0–1) of the way through: at their start, or just after them with [atEnd]. Null when
+     * they aren't there.
+     */
+    fun placeOf(book: Book, quote: String, percent: Double, atEnd: Boolean = false): String? {
+        val q = quote.trim()
+        if (normalized(q, ::strict).length < 25) return null
+        val p = findNear(book, q, null, percent) ?: return null
+        val tc = book.chapter(p.spine) ?: return null
+        val at = (if (atEnd) p.end else p.start).coerceIn(0, maxOf(0, tc.length - 1))
+        return tc.koreaderRange(at, minOf(tc.length, at + 1))?.first
+    }
+
     fun find(book: Book, quote: String, spine: Int? = null): Place? {
         val exact = normalized(quote, ::strict)
         if (exact.isEmpty()) return null

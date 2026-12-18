@@ -219,7 +219,7 @@ fun WrappedSheet(state: Snapshot, start: Wrapped.Period = Wrapped.Period.THIS_YE
     // What's shared and saved is the scene itself, as it looks here (4 Dec: the old printed slides
     // went out instead): the coloured card is recorded into a layer and turned into a picture.
     var said by remember { mutableStateOf<String?>(null) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     var busy by remember { mutableStateOf(false) }
     // While recording a video, each scene plays by itself: guesses answered after a moment, the

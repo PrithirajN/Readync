@@ -33,7 +33,7 @@ import java.util.Date
 class SyncWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        render(context, manager, ids)
+        runCatching { render(context, manager, ids) }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -61,7 +61,7 @@ class SyncWidget : AppWidgetProvider() {
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, SyncWidget::class.java))
-            if (ids.isNotEmpty()) render(context, manager, ids)
+            if (ids.isNotEmpty()) runCatching { render(context, manager, ids) }
         }
 
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {

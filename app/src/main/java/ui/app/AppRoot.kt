@@ -26,6 +26,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -148,7 +151,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     // All the tabs stay built, side by side, so switching only slides them:
                     // nothing is rebuilt mid-animation.
                     val pager = rememberPagerState(initialPage = tab.ordinal) { Tab.entries.size }
-                    val scope = rememberCoroutineScope()
+                    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
                     LaunchedEffect(pager.settledPage) { tab = Tab.entries[pager.settledPage] }
                     // Shortcuts and notifications: go to the right tab (the Library handles its own).
                     val pendingAction by AppActions.pending.collectAsState()
@@ -318,6 +321,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         // At the top, under the status bar: at the bottom it sat over the last row, where the next tap goes.
         Toaster(vm, Modifier.align(Alignment.TopCenter), atTop = true)
         CrashReport()
+        UpdatePopup()
         DnfSceneOverlay()
         if (state.account != null) FinishCelebrationOverlay(vm, state)
     }
@@ -391,6 +395,63 @@ private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier,
             }
         }
     }
+}
+
+/**
+ * A new version is out (looked for at start when due, and by the twice-daily check): what's new and
+ * Update (Obtainium, else the release page). Later keeps it quiet until the next version.
+ */
+@Composable
+private fun UpdatePopup() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val un = io.github.prithirajn.readync.sync.UpdateNotice
+    var found by remember { mutableStateOf(un.toShow(context)) }
+    LaunchedEffect(Unit) {
+        if (un.due(context)) {
+            val ok = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { un.check(context) } }.getOrDefault(false)
+            if (ok) found = un.toShow(context)
+        }
+    }
+    val f = found ?: return
+    // Not over the crash report: that one first.
+    if (io.github.prithirajn.readync.CrashLog.pending(context) != null) return
+    val c = Cp.colors
+    val notes = remember(f) { un.plain(f.notes) }
+    val later = { un.dismiss(context, f.version); found = null }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = later,
+        containerColor = c.surface,
+        title = { Text("Readync ${f.version} is out", style = CpType.bodyStrong, color = c.text) },
+        text = {
+            Column {
+                Text("You have ${un.current()}.", style = CpType.small, color = c.textMid)
+                if (notes.isNotBlank()) {
+                    VSpace(8)
+                    Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                        Text(notes, style = CpType.small, color = c.quiet)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                val repo = io.github.prithirajn.readync.sync.AppUpdater.DEFAULT_REPO.let { d ->
+                    (context.applicationContext as? io.github.prithirajn.readync.ReadyncApp)?.store?.snapshot?.settings?.githubRepo ?: d
+                }
+                // Obtainium when it's there (it installs updates), else the release page.
+                val up = io.github.prithirajn.readync.sync.AppUpdater
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(up.obtainiumLink(repo))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    openLink(context, up.releasesPage(repo))
+                }
+                un.dismiss(context, f.version); found = null
+            }) { Text("Update", color = c.accentText) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(later) { Text("Later", color = c.textMid) }
+        },
+    )
 }
 
 /**

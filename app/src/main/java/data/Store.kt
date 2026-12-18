@@ -48,19 +48,22 @@ class Store(private val file: File, private val secrets: Secrets) {
     fun startDemo(sample: Snapshot) {
         demo = sample; Demo.on = true
         Regions.current = Regions.of(sample)
-        for (l in listeners) l(sample)
+        tell(sample)
     }
 
     @Synchronized
     fun endDemo() {
         demo = null; Demo.on = false
         Regions.current = Regions.of(real)
-        for (l in listeners) l(real)
+        tell(real)
     }
 
     private val listeners = CopyOnWriteArrayList<(Snapshot) -> Unit>()
 
     fun addListener(l: (Snapshot) -> Unit) { listeners.add(l) }
+
+    /** Tells each listener; one that fails can't undo the change or stop the others hearing of it. */
+    private fun tell(s: Snapshot) { for (l in listeners) runCatching { l(s) } }
     fun removeListener(l: (Snapshot) -> Unit) { listeners.remove(l) }
 
     @Synchronized
@@ -69,7 +72,7 @@ class Store(private val file: File, private val secrets: Secrets) {
             val next = transform(d)
             demo = next
             if (next.extras[Regions.KEY] != d.extras[Regions.KEY]) Regions.current = Regions.of(next)
-            for (l in listeners) l(next)
+            tell(next)
             return next
         }
         val before = real
@@ -78,7 +81,7 @@ class Store(private val file: File, private val secrets: Secrets) {
         real = next
         if (next.extras[Regions.KEY] != before.extras[Regions.KEY]) Regions.current = Regions.of(next)
         save(next)
-        for (l in listeners) l(next)
+        tell(next)
         return next
     }
 
@@ -116,16 +119,32 @@ class Store(private val file: File, private val secrets: Secrets) {
 
     fun putLink(link: Link) = update { s -> s.copy(links = s.links + (link.key to link)) }
 
+    private val BACKUP_EVERY_MS = 6 * 3600_000L
+
     private fun load(): Snapshot {
-        if (!file.exists()) return Snapshot()
-        return try {
+        fun read(f: File): Snapshot =
             // A sync can't be running in a process that's only starting: a sync the system stopped
             // part-way (or the app being closed) would otherwise leave "Syncing…" showing for good.
-            repaired(fromJson(JSONObject(file.readText())).copy(running = false, syncStep = null, sffLoading = false))
-        } catch (e: Exception) {
-            // A damaged file shouldn't stop the app: start fresh, keep the bad copy for inspection.
-            file.copyTo(File(file.parentFile, file.name + ".broken"), overwrite = true)
-            Snapshot()
+            repaired(fromJson(JSONObject(f.readText())).copy(running = false, syncStep = null, sffLoading = false))
+        // No file where one was written before (a save swapped in half-way, the phone off at that
+        // moment): the finished copy waiting to be swapped in, else the last good copy.
+        if (!file.exists()) {
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            val bak = File(file.parentFile, file.name + ".bak")
+            return runCatching { if (tmp.isFile) read(tmp) else null }.getOrNull()
+                ?: runCatching { if (bak.isFile) read(bak) else null }.getOrNull()
+                ?: Snapshot()
+        }
+        return try {
+            read(file)
+        } catch (e: Throwable) {
+            // A damaged file shouldn't stop the app, nor lose everything: the bad copy is kept for
+            // inspection, and the last good copy (kept every few hours) is used instead.
+            runCatching { file.copyTo(File(file.parentFile, file.name + ".broken"), overwrite = true) }
+            val bak = File(file.parentFile, file.name + ".bak")
+            runCatching { if (bak.isFile) read(bak) else null }.getOrNull()
+                ?.let { it.copy(log = (listOf(LogEntry(System.currentTimeMillis(), null, "Your saved data was damaged; the copy from ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(bak.lastModified()))} was used", true)) + it.log).take(MAX_LOG)) }
+                ?: Snapshot()
         }
     }
 
@@ -180,10 +199,22 @@ class Store(private val file: File, private val secrets: Secrets) {
     private fun write(s: Snapshot) {
         runCatching {
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(toJson(s).toString())
+            // Written and flushed to the storage before it's swapped in, so a power cut can't leave it empty.
+            java.io.FileOutputStream(tmp).use { out ->
+                out.write(toJson(s).toString().toByteArray(Charsets.UTF_8))
+                out.flush()
+                runCatching { out.fd.sync() }
+            }
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
+            }
+            // A last good copy every few hours, for a file damaged later.
+            val bak = File(file.parentFile, file.name + ".bak")
+            if (System.currentTimeMillis() - bak.lastModified() > BACKUP_EVERY_MS && file.length() > 2) {
+                val bt = File(file.parentFile, file.name + ".bak.tmp")
+                file.copyTo(bt, overwrite = true)
+                bt.renameTo(bak)
             }
         }
     }
@@ -332,6 +363,9 @@ class Store(private val file: File, private val secrets: Secrets) {
         o.put("historyClips", clips(s.historyClips))
         o.put("readingDays", JSONObject().also { r ->
             s.readingDays.forEach { (doc, days) -> r.put(doc, JSONObject().also { d -> days.forEach { (day, v) -> d.put(day, v.toJson()) } }) }
+        })
+        o.put("journal", JSONObject().also { r ->
+            s.journal.forEach { (doc, list) -> r.put(doc, org.json.JSONArray().also { a -> list.forEach { a.put(it.toJson()) } }) }
         })
         o.put("moonMods", JSONObject().also { j -> s.moonMods.forEach { (k, v) -> j.put(k, v) } })
         s.libby?.let { o.put("libby", it.toJson(secrets.seal(it.identity))) }
@@ -741,6 +775,11 @@ class Store(private val file: File, private val secrets: Secrets) {
                 r.keys().asSequence().mapNotNull { doc ->
                     r.optJSONObject(doc)?.let { d -> doc to d.keys().asSequence().mapNotNull { day -> d.optJSONObject(day)?.let { day to ReadDay.fromJson(it) } }.toMap() }
                 }.toMap()
+            } ?: emptyMap(),
+            journal = o.obj("journal")?.let { r ->
+                r.keys().asSequence().mapNotNull { doc ->
+                    r.optJSONArray(doc)?.let { a -> doc to (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { runCatching { JournalEntry.fromJson(it) }.getOrNull() } } }
+                }.filter { it.second.isNotEmpty() }.toMap()
             } ?: emptyMap(),
             moonMods = o.obj("moonMods")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
             running = false,

@@ -148,7 +148,7 @@ fun DailyReviewSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Unit) {
     val queue = picks.filter { it.clip.id !in done }
     var editing by remember { mutableStateOf<Highlights.Item?>(null) }
     var sharing by remember { mutableStateOf<Highlights.Item?>(null) }
-    val scope = rememberCoroutineScope()
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     val dx = remember { Animatable(0f) }
     fun decide(item: Highlights.Item, keep: Boolean?) {
         if (keep == true) Haptics.confirm(view) else Haptics.tick(view)

@@ -64,6 +64,8 @@ internal fun PriceChart(history: List<PricePoint>, target: Double?, modifier: Mo
     val c = Cp.colors
     val haptics = LocalHapticFeedback.current
     val all = remember(history) { bestPrices(history) }
+    // Nothing to draw yet (no price kept): nothing, rather than closing the app.
+    if (all.isEmpty()) return
     if (all.size < 2) return
     val now = System.currentTimeMillis() / 1000
     val spans = remember(all) {

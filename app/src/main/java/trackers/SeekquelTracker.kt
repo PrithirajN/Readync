@@ -89,7 +89,7 @@ object SeekquelTracker : Tracker {
 
     private fun send(session: Session, method: String, path: String, body: JSONObject? = null): HttpResponse {
         val key = session.data.str("key") ?: throw AuthException("Link Seekquel again")
-        val r = Http.retryGateway {
+        val r = Http.retryGateway(method == "POST") {
             Http.request(method, server(session) + path, json + ("Authorization" to "Bearer $key"), body?.toString())
         }
         if (r.code == 401) throw AuthException("Seekquel disconnected this app; link it again")
@@ -152,7 +152,7 @@ object SeekquelTracker : Tracker {
         val token = session.data.str("accountToken") ?: throw ServiceException("Not signed in to your Seekquel account")
         val headers = mapOf("Accept" to "application/json", "Authorization" to "Bearer $token") +
             (contentType?.let { mapOf("Content-Type" to it) } ?: emptyMap())
-        val r = Http.retryGateway { Http.request(method, ACCOUNT_API + path, headers, null, raw = body, timeoutMs = 60_000) }
+        val r = Http.retryGateway(method == "POST") { Http.request(method, ACCOUNT_API + path, headers, null, raw = body, timeoutMs = 60_000) }
         if (r.code == 401) {
             // Expired or signed out elsewhere: forget it, so the switch shows it needs signing in again.
             session.put("accountToken", null)
@@ -314,6 +314,20 @@ object SeekquelTracker : Tracker {
     /** Descriptions that came with search results (work id -> text), when the search sends them. */
     private val searchDescriptions = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /**
+     * Your Seekquel library, read at most every 5 minutes for looking up books' details and tags:
+     * each book looked up read the whole library again (up to 30 pages each), many times a sync.
+     */
+    @Volatile private var libraryKept: Triple<String, Long, List<LibraryBook>>? = null
+
+    private fun recentLibrary(session: Session): List<LibraryBook> {
+        val who = session.data.str("key").orEmpty()
+        libraryKept?.let { (k, at, list) -> if (k == who && System.currentTimeMillis() - at < 5 * 60_000L) return list }
+        val list = runCatching { library(session) }.getOrNull() ?: return emptyList()
+        libraryKept = Triple(who, System.currentTimeMillis(), list)
+        return list
+    }
+
     private fun descriptionOf(o: JSONObject): String? =
         (o.str("description") ?: o.str("synopsis") ?: o.str("summary") ?: o.str("blurb"))
             ?.let { io.github.prithirajn.readync.util.Html.text(it.replace(RX_1, "\n\n")) }
@@ -340,7 +354,7 @@ object SeekquelTracker : Tracker {
         val plain = io.github.prithirajn.readync.sync.Matcher.plainTitle(title)
         fun same(t: String, a: String?) = io.github.prithirajn.readync.sync.Matcher.sameBook(title, author, t, a) ||
             io.github.prithirajn.readync.sync.Matcher.score(plain, author, RemoteBook("", t, a)) >= 0.8
-        val lib = runCatching { library(session) }.getOrNull().orEmpty()
+        val lib = recentLibrary(session)
         val mine = lib.firstOrNull { b -> link != null && link.libraryKeys.any { it in b.keys } }
             ?: lib.firstOrNull { same(it.title, it.author) }
         if (mine != null) {
@@ -393,7 +407,7 @@ object SeekquelTracker : Tracker {
         val plain = io.github.prithirajn.readync.sync.Matcher.plainTitle(title)
         fun same(t: String, a: String?) = io.github.prithirajn.readync.sync.Matcher.sameBook(title, author, t, a) ||
             io.github.prithirajn.readync.sync.Matcher.score(plain, author, RemoteBook("", t, a)) >= 0.8
-        val lib = runCatching { library(session) }.getOrNull().orEmpty()
+        val lib = recentLibrary(session)
         val mine = lib.firstOrNull { b -> link != null && link.libraryKeys.any { it in b.keys } } ?: lib.firstOrNull { same(it.title, it.author) }
         val work = mine?.keys?.firstOrNull { it.startsWith("work:") }?.removePrefix("work:")
             ?: runCatching { search(session, plain, author) }.getOrNull()?.firstOrNull { same(it.title, it.author) }?.id

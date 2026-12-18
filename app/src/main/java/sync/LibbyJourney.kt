@@ -34,7 +34,7 @@ object LibbyJourney {
 
     /** Reads one export. Throws [ServiceException] when the file isn't a Libby Journey export. */
     fun parse(text: String): Entry {
-        val o = runCatching { JSONObject(text.trim().removePrefix("﻿")) }.getOrNull()
+        val o = runCatching { JSONObject(text.trim().removePrefix("\uFEFF")) }.getOrNull()
             ?: throw ServiceException("That file isn't a Libby Reading Journey export")
         val j = o.optJSONObject("readingJourney")
             ?: throw ServiceException("That file isn't a Libby Reading Journey export")

@@ -1,5 +1,7 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.foundation.border
+import io.github.prithirajn.readync.ui.theme.keyEdge
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -254,14 +256,14 @@ fun Key(
     // Riso stamps: flat ink, printed a little off register over a second ink (or a shadow for plain
     // keys). Pressing sinks the face onto it, and a splash of light spreads from your finger.
     val (face, ledgeColor) = when (kind) {
-        KeyKind.SIGNAL -> c.accent to c.signalLedge
+        KeyKind.SIGNAL -> c.accent to c.keyEdge
         KeyKind.INK -> c.ink to (if (c.isDark) c.accent else Color.Black)
         else -> c.keyTop to c.keyLedge
     }
     val splash = remember { Animatable(1f) }
     var at by remember { mutableStateOf(Offset.Unspecified) }
     val animate = LocalAnimationsOn.current
-    val splashScope = androidx.compose.runtime.rememberCoroutineScope()
+    val splashScope = io.github.prithirajn.readync.ui.rememberSafeScope()
     LaunchedEffect(source, enabled) {
         source.interactions.collect { i ->
             if (i is PressInteraction.Press && enabled && animate) {
@@ -275,7 +277,7 @@ fun Key(
             }
         }
     }
-    val misX = if (kind == KeyKind.SIGNAL) 2.dp else 0.dp
+    val misX = if (kind == KeyKind.SIGNAL) 1.dp else 0.dp
     Box(
         modifier
             .then(
@@ -290,9 +292,9 @@ fun Key(
             .offset(y = travel)
             .clip(shape)
             .background(face)
-            .then(if (kind == KeyKind.PLAIN || kind == KeyKind.DANGER) Modifier.drawBehind {
-                drawRect(c.hairline, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx() * 2))
-            } else Modifier)
+            // The outline follows the key's own shape: a square box trimmed by the round ends thinned
+            // out and vanished at them.
+            .then(if (kind == KeyKind.PLAIN || kind == KeyKind.DANGER) Modifier.border(1.dp, c.hairline, shape) else Modifier)
             .drawBehind {
                 val t = splash.value
                 if (t < 1f && at.isSpecified) {
@@ -796,7 +798,7 @@ fun <T> Segmented(
                 .fillMaxWidth(1f / options.size)
                 .fillMaxHeight()
                 .graphicsLayer { translationX = at * size.width }
-                .drawBehind { drawShape(segShape, c.signalLedge, Offset(1.5.dp.toPx(), 2.dp.toPx())) }
+                .drawBehind { drawShape(segShape, c.keyEdge, Offset(1.dp.toPx(), 2.dp.toPx())) }
                 .clip(segShape)
                 .background(c.accent),
         )

@@ -795,8 +795,11 @@ object NovelShelf {
 
     fun readState(host: String, path: String): ReaderState {
         val clip = clippingsFile(path)
+        // The place is read from the folder the reader uses now (renamed by firmware from Dec 2026)
+        // and put back under the old name ([progressFile]), which newer firmware moves into its own.
+        val place = CrossPointDevice.findCacheDir(host, path, CrossPointDevice.sizeOf(host, path)) + "/progress.bin"
         return ReaderState(
-            CrossPointDevice.download(host, progressFile(path))?.takeIf { it.size in setOf(4, 6, 10) },
+            CrossPointDevice.download(host, place)?.takeIf { it.size in setOf(4, 6, 10) },
             CrossPointDevice.download(host, clip) ?: CrossPointDevice.download(host, "$clip.bak"),
             CrossPointDevice.download(host, "$clip.deleted"),
         )
