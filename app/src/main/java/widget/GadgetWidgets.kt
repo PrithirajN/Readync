@@ -92,7 +92,7 @@ class DeviceWidget : AppWidgetProvider() {
             val tw = inner.right - textLeft
             Ink.line(cv, if (book == null) "NOTHING IN PROGRESS" else "NOW READING", textLeft, inner.top + 11f * d, f.mono, 9f * d, Ink.DIM, tw, spacing = 0.08f)
             Ink.line(cv, book?.displayTitle?.let { QuoteCard.shortTitle(it) } ?: io.github.prithirajn.readync.Edition.name, textLeft, inner.top + 28f * d, f.interBold, 14f * d, Ink.TEXT, tw)
-            val pct = book?.percent ?: 0
+            val pct = book?.shownPercent ?: 0
             // The big number, sized to the room under the title.
             val numSize = (inner.height() - 52f * d).coerceIn(16f * d, 46f * d)
             val np = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.pixel; textSize = numSize; color = Ink.SIGNAL }

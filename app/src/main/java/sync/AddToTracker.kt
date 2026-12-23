@@ -59,7 +59,9 @@ object AddToTracker {
         val svc = store.snapshot.service(tracker.id)
         val session = Session(svc.credential).also { it.visibility = svc.visibility }
         refusal(tracker, details0)?.let { return Outcome(tracker, added = false, found = false, error = it) }
-        val details = withGoodreadsUrl(store, tracker, details0)
+        // The format you said you're reading it in, when the catalogue gave none (20 Dec).
+        val said = store.snapshot.books[document]?.format?.let { f -> when (f) { "audiobook" -> "Audiobook"; "ebook" -> "Ebook"; "physical" -> "Paperback"; else -> null } }
+        val details = withGoodreadsUrl(store, tracker, if (details0.format.isNullOrBlank() && said != null) details0.copy(format = said) else details0)
         return try {
             val existing = findExisting(tracker, session, details)
             if (existing == null && onSiteOnly(tracker, details)) {

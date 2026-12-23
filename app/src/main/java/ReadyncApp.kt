@@ -66,6 +66,8 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         val appStart = android.os.SystemClock.elapsedRealtime()
         Startup.note("before app", Startup.sinceStart())
         super.onCreate()
+        io.github.prithirajn.readync.ui.theme.Look.load(this)
+        io.github.prithirajn.readync.trackers.BookFormat.of = { doc -> runCatching { store.snapshot.books[doc]?.format }.getOrNull() }
         // Where the phone is (SIM, else mobile network), for the country Deals starts in. Read here, kept here.
         io.github.prithirajn.readync.data.Regions.phoneCountry = runCatching {
             val tm = getSystemService(android.telephony.TelephonyManager::class.java)
@@ -149,7 +151,9 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         // Mihon's automatic backups, from the folder you chose.
         io.github.prithirajn.readync.ui.MihonFolder.install(this)
         io.github.prithirajn.readync.ui.LibreraFolder.install(this)
+        io.github.prithirajn.readync.ui.KoboFileReader.install(this)
         io.github.prithirajn.readync.ui.KoSidecarFolder.install(this)
+        io.github.prithirajn.readync.sync.KoCalibreReceive.dir = java.io.File(filesDir, "ko-calibre")
         io.github.prithirajn.readync.source.BookFiles.dir = filesDir
         // A book's copy kept for quotes counts as its book file too (bookmarks' pages, exact places).
         run {

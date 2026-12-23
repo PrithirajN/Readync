@@ -416,3 +416,15 @@ internal fun AppViewModel.takeOverSending() {
     store.update { io.github.prithirajn.readync.sync.PostingDevice.takeOver(app, it) }
     viewModelScope.launch { io { io.github.prithirajn.readync.sync.PhoneLink.claim(app, store) } }
 }
+
+
+/** Readwise's own highlights brought onto your books here, or not (23 Dec); on, they're fetched now. */
+internal fun AppViewModel.setReadwiseIn(on: Boolean) {
+    viewModelScope.launch {
+        val n = io {
+            store.update { s -> s.copy(extras = if (on) s.extras + (io.github.prithirajn.readync.sync.Exports.RW_IN to "1") else s.extras - io.github.prithirajn.readync.sync.Exports.RW_IN) }
+            if (on) runCatching { io.github.prithirajn.readync.sync.Exports.pullReadwise(store, force = true) }.getOrNull() else null
+        }
+        if (on) notify(if (n == null) "Couldn't reach Readwise; it tries again after the next sync" else if (n == 0) "Nothing new from Readwise for books here" else "$n highlight${if (n == 1) "" else "s"} from Readwise")
+    }
+}

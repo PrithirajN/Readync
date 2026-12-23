@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
@@ -228,24 +229,26 @@ internal fun ThreadsCard(vm: AppViewModel, state: Snapshot) {
 /** The way into the Add sheet: one dashed row, instead of every unlinked service listed. */
 @Composable
 internal fun AddServiceRow(text: String, onClick: () -> Unit) {
+    if (LocalHiGrid.current) { HiAddCell(text, Modifier.fillMaxWidth().fillMaxHeight(), onClick); return }
     val c = Cp.colors
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val turn by androidx.compose.animation.core.animateFloatAsState(if (pressed) 90f else 0f, Motion.bouncy(), label = "plusTurn")
     val edge by animateColorAsState(if (pressed) c.accent else c.track, Motion.fast(), label = "addEdge")
+    val hiLook = io.github.prithirajn.readync.ui.theme.Look.hi
     Row(
         Modifier.fillMaxWidth()
             .clip(CpShapes.card)
-            // An empty slot waiting for a service: a dashed outline.
-            .drawBehind {
+            // An empty slot waiting for a service: a dashed outline (Highlighter: a faint card).
+            .then(if (hiLook) Modifier.background(c.surface.copy(alpha = 0.5f)) else Modifier.drawBehind {
                 drawShape(CpShapes.card, edge, stroke = 1.5.dp.toPx(), dash = floatArrayOf(7.dp.toPx(), 5.dp.toPx()))
-            }
+            })
             .pressRow(source, text, onClick)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(30.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-            LucideIcon(R.drawable.lucide_plus, Modifier.size(16.dp).graphicsLayer { rotationZ = turn }, c.onAccent)
+        Box(Modifier.size(30.dp).clip(CircleShape).background(if (hiLook) c.accent.copy(alpha = 0.22f) else c.accent), contentAlignment = Alignment.Center) {
+            LucideIcon(R.drawable.lucide_plus, Modifier.size(16.dp).graphicsLayer { rotationZ = turn }, if (hiLook) c.accent else c.onAccent)
         }
         HSpace(12)
         Text(text, style = CpType.bodyStrong, color = c.text)

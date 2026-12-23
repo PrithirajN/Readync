@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.ui.text.withStyle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -283,6 +284,11 @@ fun LazyListScope.highlightShelf(
                 val b = state.books[h.clip.document]
                 val ink = rememberBookInk(b?.coverUrl)
                 val count = books.firstOrNull { it.first == h.clip.document }?.second
+                // Highlighter: the book in the margin of one running stream, not a band.
+                if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+                    HiBookMargin(b?.coverUrl, b?.displayTitle ?: "", listOfNotNull(b?.author, count?.let { "$it passage${if (it == 1) "" else "s"}" }).joinToString(" · "), ink) { onOpenBook(h.clip.document) }
+                    return@item
+                }
                 // The book as a band of its own ink: cover, title, how many passages.
                 Row(
                     Modifier
@@ -294,7 +300,7 @@ fun LazyListScope.highlightShelf(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.drawBehind { drawRoundRect(ink, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = size, cornerRadius = CornerRadius(4.dp.toPx())) }) {
+                    Box(Modifier.drawBehind { if (!io.github.prithirajn.readync.ui.theme.Look.flat) drawRoundRect(ink, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = size, cornerRadius = CornerRadius(4.dp.toPx())) }) {
                         BookCover(b?.coverUrl, b?.displayTitle ?: "", 34.dp, 51.dp)
                     }
                     HSpace(14)
@@ -447,17 +453,21 @@ private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () ->
             .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            "\u201C", fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 40.sp,
-            color = if (item.edited) ink else ink.copy(alpha = 0.75f), modifier = Modifier.padding(top = 0.dp).size(width = 22.dp, height = 34.dp),
-        )
-        HSpace(8)
-        Column(Modifier.weight(1f)) {
+        val hi = io.github.prithirajn.readync.ui.theme.Look.hi
+        if (!hi) {
             Text(
-                item.clip.text.trim().removePrefix("\u2018").removePrefix("\u201C").removeSuffix("\u2019").removeSuffix("\u201D"),
-                style = CpType.body.copy(fontFamily = CpType.section.fontFamily, fontSize = CpType.body.fontSize * 1.08f, lineHeight = CpType.body.lineHeight * 1.12f),
-                color = c.text, maxLines = 7, overflow = TextOverflow.Ellipsis,
+                "\u201C", fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 40.sp,
+                color = if (item.edited) ink else ink.copy(alpha = 0.75f), modifier = Modifier.padding(top = 0.dp).size(width = 22.dp, height = 34.dp),
             )
+            HSpace(8)
+        }
+        Column(Modifier.weight(1f)) {
+            val said = item.clip.text.trim().removePrefix("\u2018").removePrefix("\u201C").removeSuffix("\u2019").removeSuffix("\u201D")
+            val passageStyle = CpType.body.copy(fontFamily = CpType.section.fontFamily, fontSize = CpType.body.fontSize * 1.08f, lineHeight = CpType.body.lineHeight * (if (hi) 1.3f else 1.12f))
+            // Highlighter: the passage marked line by line as you marked it, in the book's colour.
+            if (hi) HiMarkedPassage(
+                said, ink.copy(alpha = if (c.isDark) 0.32f else 0.3f), seed = item.clip.id.hashCode(), style = passageStyle, color = c.text, maxLines = 7,
+            ) else Text(said, style = passageStyle, color = c.text, maxLines = 7, overflow = TextOverflow.Ellipsis)
             item.clip.note?.let {
                 VSpace(6)
                 Row(verticalAlignment = Alignment.Top) {

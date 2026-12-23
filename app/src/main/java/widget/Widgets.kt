@@ -78,7 +78,7 @@ class RingWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.ring_root, Widgets.openApp(context))
             val accent = Widgets.accent(context, s)
             val book = Widgets.reading(s).firstOrNull() ?: s.books.values.maxByOrNull { it.timestamp }
-            val pct = book?.percent ?: 0
+            val pct = book?.shownPercent ?: 0
             v.setImageViewBitmap(
                 R.id.ring_image,
                 ring(
@@ -155,7 +155,7 @@ class ShelfWidget : AppWidgetProvider() {
                 // Only covers already on the phone: a widget update can't wait for a download.
                 val cover = b.coverUrl?.let { runCatching { CoverCache.loadCached(context, it, 240) }.getOrNull() }
                 if (cover != null) v.setImageViewBitmap(covers[i], cover) else v.setImageViewResource(covers[i], R.drawable.lucide_book_open)
-                v.setTextViewText(pcts[i], "${b.percent}%")
+                v.setTextViewText(pcts[i], "${b.shownPercent}%")
                 accent?.let { v.setTextColor(pcts[i], it.text) }
             }
             return v

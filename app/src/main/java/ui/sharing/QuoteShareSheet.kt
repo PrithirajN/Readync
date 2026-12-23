@@ -432,36 +432,27 @@ fun QuoteShareSheet(
             // Everything else, small and together: copy, save, and straight into a post.
             var burst by remember { mutableStateOf(0) }
             Box {
+            Column {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Copy", {
-                    bmp?.let { runCatching { QuoteCard.copy(context, it) }.onSuccess { tick(); said = "Copied. Paste it into any app that takes pictures." }.onFailure { said = "Couldn't copy it; use Share instead." } }
-                }, Modifier.weight(1f))
-                PillButton("Download", {
+                PillButton("Save", {
                     bmp?.let {
                         val ok = runCatching { QuoteCard.save(context, it) }.getOrDefault(false)
                         said = if (ok) "Saved to Pictures › ${io.github.prithirajn.readync.Edition.name}." else "Couldn't save here; use Share and pick your gallery."
                         if (ok) tick()
                     }
                 }, Modifier.weight(1f))
-                PillButton("Threads", {
-                    bmp?.let { b ->
-                        // The picture shows the passage: the words are your note, the book and its tag, not the passage again.
-                        val how = runCatching { QuoteCard.postToThreads(context, b, SocialCaption.forPicture(book, facts, if (standalone) null else content.note, x = false).take(500)) }.getOrNull()
-                        if (how == "app" || how == "web") burst++
-                        said = when (how) {
-                            "app" -> "Opened in Threads with the picture. The words are copied too, if you need to paste them."
-                            "web" -> "Threads isn't installed, so it opened in the browser with the words (a picture can't go that way; save it and add it there)."
-                            else -> "Couldn't open Threads."
-                        }
-                    }
+                PillButton("Copy picture", {
+                    bmp?.let { runCatching { QuoteCard.copy(context, it) }.onSuccess { tick(); said = "Copied. Paste it into any app that takes pictures." }.onFailure { said = "Couldn't copy it; use Share instead." } }
                 }, Modifier.weight(1f))
-                PillButton("X", {
-                    bmp?.let { b ->
-                        val how = runCatching { XPost.pictures(context, listOf(b), SocialCaption.forPicture(book, facts, if (standalone) null else content.note, x = true)) }.getOrNull()
-                        if (how == "app" || how == "web") burst++
-                        said = XPost.said(how)
-                    }
-                }, Modifier.weight(0.7f))
+            }
+            VSpace(8)
+            // Every social we post to, folded into one button (22 Dec).
+            SocialRow(
+                context, bmp,
+                // The picture shows the passage: the words are your note, the book and its tag, not the passage again.
+                SocialCaption.forPicture(book, facts, if (standalone) null else content.note, x = false),
+                xText = SocialCaption.forPicture(book, facts, if (standalone) null else content.note, x = true),
+            ) { said = it; if (it.startsWith("Opened")) burst++ }
             }
             Confetti(burst, Modifier.matchParentSize())
             }
@@ -472,14 +463,16 @@ fun QuoteShareSheet(
             LaunchedEffect(book?.coverUrl) {
                 filmCover = withContext(Dispatchers.IO) { book?.coverUrl?.let { u -> runCatching { CoverCache.load(context, u, 1200) }.getOrNull() } }
             }
+            // The passage as a video: a button of its own (never cut short); as words: two quiet links.
+            BigButton("Make it a video", { filming = true }, filled = false)
+            VSpace(8)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("\u25B6 Make it a video", { filming = true }, Modifier.weight(1f))
-                PillButton("Copy text", {
+                PillButton("Copy the words", {
                     val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText(if (standalone) "Note" else "Quote", plain)) }
                         .onSuccess { tick(); said = "The words are copied." }
                 }, Modifier.weight(1f))
-                PillButton("Share as text", {
+                PillButton("Share as words", {
                     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(android.content.Intent.EXTRA_TEXT, plain)
@@ -631,7 +624,7 @@ private fun BookPhotoTile(content: BookShot.Content, modifier: Modifier, onOpen:
         onFromPhoto?.let { go ->
             VSpace(8)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                PillButton("\uD83D\uDCF7 Or start from a photo of the page", go)
+                PillButton("Or start from a photo of the page", go)
             }
         }
     }

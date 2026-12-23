@@ -78,6 +78,9 @@ enum class SignInKind {
 
     /** Google's own sheet on the phone (Play services' authorization for a scope): Google Books. */
     GOOGLE,
+
+    /** No password: your email, then the code the service emails you ([Tracker.requestSignInCode], [Tracker.signInWithCode]). */
+    EMAIL_CODE,
 }
 
 /** What a [SignInKind.SERVER] sign-in asks for. */
@@ -96,6 +99,8 @@ data class ServerLogin(
     val defaultServer: String? = null,
     /** The username may be left empty (an API key instead of a password). */
     val userOptional: Boolean = false,
+    /** What the first field is called (a Bluesky account's host, not a server you run). */
+    val serverLabel: String = "Server address",
 )
 
 /** A sign-in page opened for [SignInKind.OAUTH], and what finishing it needs. */
@@ -273,6 +278,14 @@ data class LibraryBook(
     val quotes: List<io.github.prithirajn.readync.data.ImportedQuote> = emptyList(),
 )
 
+/**
+ * How you're reading a book ("physical", "ebook", "audiobook"), when you said (a book added by
+ * hand, 20 Dec), by its document; for trackers that keep the format on your entry. Set by the app.
+ */
+object BookFormat {
+    @Volatile var of: (document: String) -> String? = { null }
+}
+
 interface Tracker {
     /**
      * The smallest rating step this tracker takes (stars). Ratings here can be finer (Seekquel
@@ -364,6 +377,12 @@ interface Tracker {
         throw UnsupportedOperationException()
 
     fun signInWithToken(token: String): SignInResult = throw UnsupportedOperationException()
+
+    /** For EMAIL_CODE sign-in: asks the service to email a login code to [email]. */
+    fun requestSignInCode(email: String): Unit = throw UnsupportedOperationException()
+
+    /** For EMAIL_CODE sign-in: the emailed [code] exchanged for a session. */
+    fun signInWithCode(email: String, code: String): SignInResult = throw UnsupportedOperationException()
 
     /** For TOKEN sign-in: where to get the token, shown on the sign-in sheet. */
     val tokenHelp: String get() = ""
@@ -564,6 +583,9 @@ interface Tracker {
      */
     fun bookPageUrl(session: Session, link: Link): String? = null
 
+    /** For diagnostics: what the service holds for this book, as a short line of its own fields (never keys). */
+    fun diagnose(session: Session, link: Link): String? = null
+
     // ---- Your shelves, favourites and owned books ----
 
     /** Your shelves go here as its own shelves, tags, lists or collections. */
@@ -641,9 +663,9 @@ object Trackers {
     val all: List<Tracker> =
         listOf(
             HardcoverTracker, FableTracker, PageboundTracker, StoryGraphTracker, GoodreadsTracker, SeekquelTracker, LibraryThingTracker,
-            LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker, KitsuTracker,
+            LiteralTracker, BookWyrmTracker, OpenLibraryTracker, GoogleBooksTracker, KitsuTracker, NeoDBTracker, PopfeedTracker, UnderstoryTracker, OkuTracker,
             // Reading apps and servers, as crosspoint-sync connects them.
-            ReadwiseReaderTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker, EmbyTracker,
+            ReadwiseReaderTracker, ReadwiseBooksTracker, StorytellerTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker, EmbyTracker,
             BookOrbitTracker, SpotifyTracker, ReadestTracker, EmbertaleTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
             BookLoreTracker, CalibreWebTracker, StumpTracker, KoboTracker, PocketBookTracker, PlexTracker, StorytelTracker,
         )

@@ -88,7 +88,86 @@ object Exports {
         return o
     }
 
+    // ---- Readwise's highlights brought back (23 Dec) ----
+
+    /** Extras: "1" when highlights come back from Readwise; the export cursor (an ISO time) and when it last ran (ms). */
+    const val RW_IN = "readwise.in"
+    private const val RW_CURSOR = "readwise.inCursor"
+    private const val RW_AT = "readwise.inAt"
+
+    fun readwiseInOn(s: Snapshot) = s.extras[RW_IN] == "1" && s.readwiseToken != null
+
+    /**
+     * Highlights in your Readwise account (Kindle, Apple Books, Kobo, paper books…) onto the matching
+     * books here, through its export (/api/v2/export, after crosspoint-sync's readwise.ts fan-in):
+     * only what changed since the last run, every 6 hours. Books not in the library aren't added;
+     * Readync's and CrossPoint's own highlights there aren't brought back, nor a passage the book
+     * already has. They come in as already on Readwise, so never sent there again. Returns how many came.
+     */
+    internal fun pullReadwise(store: Store, force: Boolean = false): Int {
+        val s0 = store.snapshot
+        val token = s0.readwiseToken ?: return 0
+        if (!readwiseInOn(s0)) return 0
+        val now = System.currentTimeMillis()
+        if (!force && now - (s0.extras[RW_AT]?.toLongOrNull() ?: 0L) < 6 * 3600_000L) return 0
+        val started = java.time.Instant.now().toString()
+        val found = ArrayList<io.github.prithirajn.readync.source.Clipping>()
+        var cursor: String? = null
+        val after = s0.extras[RW_CURSOR]
+        val books = s0.books.values.filter { it.title != null }
+        // Passages each book already has, to bring none twice (the Kindle source, Readwise's own copy).
+        val have = HashMap<String, HashSet<String>>()
+        fun norm(t: String) = t.lowercase().replace(RX_3, " ").trim().take(200)
+        (s0.cpClips + s0.paperClips + s0.kindleClips + s0.libbyClips + s0.hooplaClips + s0.everandClips + s0.moonClips + s0.historyClips + s0.koClips)
+            .forEach { have.getOrPut(it.document) { HashSet() } += norm(it.text) }
+        for (page in 0 until 50) {
+            val q = listOfNotNull(after?.let { "updatedAfter=" + Http.enc(it) }, cursor?.let { "pageCursor=" + Http.enc(it) }).joinToString("&")
+            val r = Http.request("GET", "$readwise/export/" + (if (q.isEmpty()) "" else "?$q"), mapOf("Authorization" to "Token $token"), timeoutMs = 60_000)
+            if (r.code == 401 || r.code == 403) throw ExportException("Readwise didn't accept the token; paste a new one.")
+            if (r.code == 429) break // the rest next time
+            if (!r.ok) throw ExportException("Readwise answered HTTP ${r.code}")
+            val o = runCatching { JSONObject(r.body) }.getOrNull() ?: break
+            val results = o.optJSONArray("results") ?: JSONArray()
+            for (i in 0 until results.length()) {
+                val rb = results.optJSONObject(i) ?: continue
+                if (rb.optString("category") != "books") continue
+                // Sent there by Readync or by the CrossPoint server: already here.
+                val source = rb.optString("source").lowercase()
+                if (source == "readync" || source.contains("crosspoint")) continue
+                val title = rb.optString("readable_title").ifBlank { rb.optString("title") }.takeIf { it.isNotBlank() } ?: continue
+                val author = rb.optString("author").takeIf { it.isNotBlank() && it != "null" }
+                val book = books.firstOrNull { Matcher.sameBook(title, author, it.title!!, it.author) } ?: continue
+                val hs = rb.optJSONArray("highlights") ?: continue
+                for (j in 0 until hs.length()) {
+                    val h = hs.optJSONObject(j) ?: continue
+                    if (h.optBoolean("is_deleted")) continue
+                    val text = h.optString("text").trim().takeIf { it.isNotEmpty() } ?: continue
+                    val id = "rw:" + h.opt("id")
+                    if (!have.getOrPut(book.document) { HashSet() }.add(norm(text))) continue
+                    val at = runCatching { java.time.Instant.parse(h.optString("highlighted_at").ifBlank { h.optString("created_at") }).epochSecond }.getOrDefault(now / 1000)
+                    found += io.github.prithirajn.readync.source.Clipping(
+                        id = id, document = book.document, text = text,
+                        note = h.optString("note").trim().takeIf { it.isNotEmpty() && it != "null" },
+                        chapter = null, createdAt = at,
+                    )
+                }
+            }
+            cursor = o.optString("nextPageCursor").takeIf { it.isNotBlank() && it != "null" } ?: break
+        }
+        store.update { s ->
+            val ids = s.historyClips.map { it.id }.toSet()
+            val add = found.filter { it.id !in ids }
+            s.copy(
+                historyClips = s.historyClips + add,
+                readwiseDone = s.readwiseDone + add.map { it.id },
+                extras = s.extras + (RW_CURSOR to started) + (RW_AT to now.toString()),
+            )
+        }
+        return found.size
+    }
+
     private fun pushReadwise(store: Store) {
+        runCatching { pullReadwise(store) }.onFailure { if (it is ExportException) throw it }
         val s = store.snapshot
         val token = s.readwiseToken ?: return
         // Readwise linked on the crosspoint-sync server too: it sends CrossPoint's own highlights there.

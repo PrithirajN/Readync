@@ -27,7 +27,7 @@ object MoreExports {
     /** A place: its id, name, a line on what it does, how to set it up, its settings, and whether old highlights go too. */
     data class Place(val id: String, val name: String, val what: String, val setup: String, val fields: List<Field>, val pastToo: Boolean, val kind: Kind = Kind.FIELDS)
 
-    enum class Kind { FIELDS, FOLDER, GOOGLE, ANKI, WEBHOOK }
+    enum class Kind { FIELDS, FOLDER, GOOGLE, ANKI, WEBHOOK, PAIR }
 
     val places = listOf(
         Place("anki", "AnkiDroid", "Each highlight becomes a flashcard (the passage, then the book and your note), in a deck called Readync, for spaced repetition.",
@@ -43,6 +43,9 @@ object MoreExports {
         Place("discord", "Discord", "Each new highlight posted in a channel of yours.",
             "In the channel: Edit channel › Integrations › Webhooks › New webhook › Copy webhook URL.",
             listOf(Field("url", "Webhook URL", "https://discord.com/api/webhooks/…", secret = true)), pastToo = false),
+        Place(Screvi.ID, "Screvi", "Every highlight into your Screvi library, with your note, for searching and its daily review. CrossPoint books land on the same file there when it came from Screvi's catalog; others by title and author.",
+            "Approve a code in Screvi: Readync gets a key that can only add highlights (it shows as \"Readync\" in Screvi's Settings › API; revoking it there ends the link).",
+            emptyList(), pastToo = true, kind = Kind.PAIR),
         Place("tana", "Tana", "Highlights into your Tana Inbox: a node per book with its passages under it.",
             "In Tana: Settings › API tokens › Create token for your workspace.",
             listOf(Field("token", "API token", secret = true)), pastToo = true),
@@ -164,6 +167,30 @@ object MoreExports {
             ok(Http.request("POST", url, mapOf("Content-Type" to "application/json"), JSONObject().put("username", "Readync").put("embeds", JSONArray().put(embed)).toString()), "Discord")
             Thread.sleep(600)
         }
+    }
+
+    /** Each book's new highlights to Screvi; a book in Screvi's trash is skipped (and said), the others still go. */
+    private fun screvi(store: Store) {
+        val o = of(store.snapshot, Screvi.ID) ?: return
+        val key = o.optString("key").ifBlank { null } ?: throw Fail("Link Screvi again")
+        val sent = o.sent()
+        var budget = PER_SYNC
+        val trashed = ArrayList<String>()
+        for ((b, items) in Exports.books(store.snapshot)) {
+            if (budget <= 0) break
+            val todo = items.filter { it.clip.id !in sent }.take(budget)
+            if (todo.isEmpty()) continue
+            try {
+                Screvi.send(key, b, todo)
+            } catch (e: Fail) {
+                if (e.message?.contains("trash") == true) { trashed += e.message ?: ""; continue }
+                throw e
+            }
+            budget -= todo.size
+            sent += todo.map { it.clip.id }
+            update(store, Screvi.ID) { it.put("sent", JSONArray(sent.toList())) }
+        }
+        if (trashed.isNotEmpty()) throw Fail(trashed.first() + if (trashed.size > 1) " (and ${trashed.size - 1} more)" else "")
     }
 
     private fun tana(store: Store) = each(store, "tana") { o, b, items ->
@@ -350,7 +377,7 @@ object MoreExports {
 
     private val jobs: Map<String, (Store) -> Unit> = mapOf(
         "anki" to ::anki, "logseq" to ::logseq, "webhook" to ::webhook, "telegram" to ::telegram, "discord" to ::discord,
-        "tana" to ::tana, "zotero" to ::zotero, "reflect" to ::reflect, "mem" to ::mem, "roam" to ::roam, "gdocs" to ::gdocs,
+        Screvi.ID to ::screvi, "tana" to ::tana, "zotero" to ::zotero, "reflect" to ::reflect, "mem" to ::mem, "roam" to ::roam, "gdocs" to ::gdocs,
     )
 
     /** Each place that's on brought up to date; each one's problem kept on it (and the others carry on). */

@@ -89,7 +89,11 @@ fun CpCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
 
 /** divide-y divide-stone-100 between card rows */
 @Composable
-fun RowDivider() = HorizontalDivider(thickness = 1.dp, color = Cp.colors.divider)
+fun RowDivider() {
+    // In a Highlighter grid of cards there's nothing to divide.
+    if (LocalHiGrid.current) return
+    HorizontalDivider(thickness = 1.dp, color = Cp.colors.divider)
+}
 
 /** A small-caps label above a block, printed in the section's ink. */
 @Composable
@@ -109,6 +113,8 @@ fun PageTitle(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun RegisteredText(text: String, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier, color: Color = Cp.colors.text, replay: Any? = Unit) {
     val c = Cp.colors
+    // Highlighter and Shelves: a plain title, no second and third ink.
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) { Text(text, style = style, color = color, modifier = modifier); return }
     val on = LocalAnimationsOn.current
     // Prints itself in again whenever [replay] changes (each time its tab comes back on screen), but
     // not when its row was only scrolled away and back (what it last printed for is saved).
@@ -143,6 +149,7 @@ fun RegisteredText(text: String, style: androidx.compose.ui.text.TextStyle, modi
  */
 @Composable
 fun FigureText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) { Text(text, style = style, color = color, maxLines = maxLines, modifier = modifier); return }
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { (if (style.fontSize.isSp) style.fontSize else 40.sp).toPx() }
     Box(modifier) {
         Text(text, style = style, color = color, maxLines = maxLines)
@@ -162,6 +169,7 @@ fun FigureText(text: String, style: androidx.compose.ui.text.TextStyle, color: C
 @Composable
 fun TabHeader(eyebrow: String?, title: String, modifier: Modifier = Modifier, actions: (@Composable RowScope.() -> Unit)? = null) {
     val c = Cp.colors
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) { HiTabHeader(eyebrow, title, modifier, actions); return }
     val visible = LocalTabVisible.current
     val on = LocalAnimationsOn.current
     val slide = remember { androidx.compose.animation.core.Animatable(if (on) 0f else 1f) }
@@ -238,9 +246,31 @@ fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Colo
     }
 }
 
+/**
+ * The Highlighter look's tab top: a quiet line (a count, a date) with the tab's buttons beside it,
+ * and the tab's name handwritten over a stroke of its marker colour.
+ */
+@Composable
+private fun HiTabHeader(eyebrow: String?, title: String, modifier: Modifier, actions: (@Composable RowScope.() -> Unit)?) {
+    val c = Cp.colors
+    Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 22.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                eyebrow?.replaceFirstChar { it.uppercaseChar() } ?: "", style = CpType.small.copy(fontSize = 13.sp), color = c.quiet,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+        // The title is there from the start; the marker is drawn across it as the tab comes into view.
+        HiMarkedTitle(title, c.accent, Modifier.padding(start = 4.dp, top = 2.dp))
+    }
+}
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = CpType.section, color = Cp.colors.text, modifier = modifier.padding(top = 32.dp))
+    // Highlighter: marked as you arrive.
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) Text(text, style = CpType.section, color = Cp.colors.text, modifier = modifier.padding(top = 32.dp).hiMarker(Cp.colors.accent.copy(alpha = 0.35f)))
+    else Text(text, style = CpType.section, color = Cp.colors.text, modifier = modifier.padding(top = 32.dp))
 }
 
 @Composable
@@ -332,7 +362,9 @@ fun BigButton(
         else -> KeyKind.PLAIN
     }
     val fg = keyText(kind)
-    Key(onClick, modifier.fillMaxWidth().height(52.dp), kind = kind, enabled = enabled && !busy, label = text) {
+    // Highlighter: every text button is a pill, big ones 48 high (small ones 40), the same type.
+    val hi = io.github.prithirajn.readync.ui.theme.Look.hi
+    Key(onClick, modifier.fillMaxWidth().height(if (hi) 48.dp else 52.dp), kind = kind, shape = if (hi) CpShapes.pill else CpShapes.control, enabled = enabled && !busy, label = text) {
         Crossfade(busy, animationSpec = Motion.fast(), label = "busy") { working ->
             if (working) {
                 CircularProgressIndicator(Modifier.size(18.dp), color = fg, strokeWidth = 2.dp)
@@ -351,7 +383,7 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         !outlined -> KeyKind.SIGNAL
         else -> KeyKind.PLAIN
     }
-    Key(onClick, modifier.height(38.dp), kind = kind, shape = CpShapes.pill, ledge = 2.dp, label = text) {
+    Key(onClick, modifier.height(if (io.github.prithirajn.readync.ui.theme.Look.hi) 40.dp else 38.dp), kind = kind, shape = CpShapes.pill, ledge = 2.dp, label = text) {
         Text(
             text,
             style = CpType.bodyStrong,
@@ -371,7 +403,7 @@ fun IconCircleButton(res: Int, label: String, onClick: () -> Unit, busy: Boolean
     val toasts = LocalToasts.current
     Key(
         onClick,
-        Modifier.size(width = 38.dp, height = 40.dp).semantics { contentDescription = label },
+        Modifier.size(width = if (io.github.prithirajn.readync.ui.theme.Look.hi) 40.dp else 38.dp, height = 40.dp).semantics { contentDescription = label },
         shape = CircleShape, ledge = 2.dp, enabled = !busy, label = label,
         onLongClick = toasts?.let { vm -> { vm.notify(label) } },
     ) {
@@ -458,6 +490,8 @@ fun CpTextField(
     keyboard: KeyboardType = KeyboardType.Text,
     mono: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    readOnly: Boolean = false,
+    fieldModifier: Modifier = Modifier,
 ) {
     val c = Cp.colors
     val focus = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -504,7 +538,8 @@ fun CpTextField(
                     autoCorrectEnabled = false,
                 ),
                 interactionSource = focus,
-                modifier = Modifier.fillMaxWidth().padding(end = if (trailing != null) 40.dp else 0.dp),
+                readOnly = readOnly,
+                modifier = fieldModifier.fillMaxWidth().padding(end = if (trailing != null) 40.dp else 0.dp),
             )
             trailing?.let { Box(Modifier.align(Alignment.CenterEnd)) { it() } }
         }
@@ -540,6 +575,7 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
     "calibre-web", "calibreweb" -> Color(0xFF8A5A2B)
     "kitsu" -> Color(0xFFF75239)
     "stump" -> Color(0xFFC0563B)
+    "storyteller" -> Color(0xFFE0663A)
     "kobo" -> Color(0xFF0E5FA8)
     "pocketbook" -> Color(0xFFE2001A)
     "plex" -> Color(0xFFE5A00D)
@@ -607,12 +643,25 @@ fun ServiceTile(name: String, size: Dp = 36.dp, muted: Boolean = false) {
  * its rows (the rows' own dividers) and a light rule to close it.
  */
 @Composable
-fun RisoList(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun RisoList(modifier: Modifier = Modifier, gridInHi: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = Cp.colors
+    // Highlighter, where asked: the rows as a grid of cards (Sources, matching Trackers).
+    if (gridInHi && io.github.prithirajn.readync.ui.theme.Look.hi) {
+        Column(modifier.fillMaxWidth()) { HiGridList(this, content) }
+        return
+    }
+    val hi = io.github.prithirajn.readync.ui.theme.Look.flat
+    // Highlighter: the list sits in a soft card (its rows' own fine dividers inside), like the
+    // rest of its pages, instead of rules printed across the page.
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Cp.colors.surface).animateContentSize(Motion.medium())) { content() }
+        return
+    }
     Column(modifier.fillMaxWidth().animateContentSize(Motion.medium())) {
-        Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.text.copy(alpha = 0.55f)))
+        // Highlighter: only fine rules, no firm printed rule.
+        Box(Modifier.fillMaxWidth().height(if (hi) 1.dp else 1.5.dp).background(if (hi) c.divider else c.text.copy(alpha = 0.55f)))
         content()
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.text.copy(alpha = 0.18f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(if (hi) c.divider else c.text.copy(alpha = 0.18f)))
     }
 }
 
@@ -642,6 +691,7 @@ fun serviceLogo(name: String): Int? {
             "kosync" in n || "koreader" in n -> "koreader"
             "moon" in n -> "moonreader"
             "readwise reader" in n -> "readwisereader"
+            "readwise books" in n -> "readwisebooks"
             "readwise" in n -> "readwise"
             "crosspoint" in n -> "crosspoint"
             "manga & comics" in n -> "mihon"
@@ -666,8 +716,11 @@ private val LOGOS = mapOf(
     "logseq" to io.github.prithirajn.readync.R.drawable.svc_logseq,
     "mem" to io.github.prithirajn.readync.R.drawable.svc_mem,
     "readwisereader" to io.github.prithirajn.readync.R.drawable.svc_readwisereader,
+    "readwisebooks" to io.github.prithirajn.readync.R.drawable.svc_readwisebooks,
+    "storyteller" to io.github.prithirajn.readync.R.drawable.svc_storyteller,
     "reflect" to io.github.prithirajn.readync.R.drawable.svc_reflect,
     "roam" to io.github.prithirajn.readync.R.drawable.svc_roam,
+    "screvi" to io.github.prithirajn.readync.R.drawable.svc_screvi,
     "tana" to io.github.prithirajn.readync.R.drawable.svc_tana,
     "telegram" to io.github.prithirajn.readync.R.drawable.svc_telegram,
     "webhook" to io.github.prithirajn.readync.R.drawable.svc_webhook,
@@ -701,6 +754,10 @@ private val LOGOS = mapOf(
     "mangadex" to io.github.prithirajn.readync.R.drawable.svc_mangadex,
     "mangaupdates" to io.github.prithirajn.readync.R.drawable.svc_mangaupdates,
     "microblog" to io.github.prithirajn.readync.R.drawable.svc_microblog,
+    "neodb" to io.github.prithirajn.readync.R.drawable.svc_neodb,
+    "popfeed" to io.github.prithirajn.readync.R.drawable.svc_popfeed,
+    "understory" to io.github.prithirajn.readync.R.drawable.svc_understory,
+    "oku" to io.github.prithirajn.readync.R.drawable.svc_oku,
     "mastodon" to io.github.prithirajn.readync.R.drawable.svc_mastodon,
     "mihon" to io.github.prithirajn.readync.R.drawable.svc_mihon,
     "moonreader" to io.github.prithirajn.readync.R.drawable.svc_moonreader,

@@ -142,6 +142,27 @@ internal fun SyncSettingsCard(vm: AppViewModel, state: Snapshot) {
             CpToggle(s.autoEnableNewBooks, { on -> vm.updateSettings { it.copy(autoEnableNewBooks = on) } }, "Auto-sync new books")
         }
         RowDivider()
+        // The app's look: Riso (printed, the default) or Highlighter (ink navy or white, marker colours).
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text("Look", style = CpType.label, color = c.text)
+            Text("Riso is printed paper and bright inks. Highlighter is calm ink navy, or white when your phone is in light mode, with marker colours.",
+                style = CpType.small, color = c.quiet, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+            // In a sheet the context is a wrapper: find the activity under it.
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val activity = remember(ctx) {
+                var x: android.content.Context? = ctx
+                while (x is android.content.ContextWrapper && x !is android.app.Activity) x = x.baseContext
+                x as? android.app.Activity
+            }
+            io.github.prithirajn.readync.ui.Segmented(
+                io.github.prithirajn.readync.ui.theme.Look.Kind.entries,
+                io.github.prithirajn.readync.ui.theme.Look.current,
+                { it.label },
+                { k -> activity?.let { io.github.prithirajn.readync.ui.theme.Look.set(it, k) } },
+                Modifier.fillMaxWidth(),
+            )
+        }
+        RowDivider()
         SettingLine(
             "Icon colour follows your book",
             "The app's icon takes the colour of the cover you're reading, changing after you leave the app. " +

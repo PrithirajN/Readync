@@ -298,6 +298,68 @@ internal fun SyncEngine.pullKindle(force: Boolean = false) {
     }
 }
 
+/** An audiobook's exact place: how far (0–1), the chapter and how far into it, and a label ("Chapter 14 · 6 min in"). */
+internal data class AudibleSpot(val fraction: Double, val chapter: String?, val chapterIndex: Int?, val intoChapter: Double, val label: String?)
+
+/** Chapter lists, by title: they don't change, so asked once per run of the app. */
+private val audibleChapters = java.util.concurrent.ConcurrentHashMap<String, io.github.prithirajn.readync.source.AudibleClient.Chapters>()
+private val RX_LABEL_CH = Regex("""^\s*(chapter|ch\.?)\s+""", RegexOption.IGNORE_CASE)
+
+private fun b0Place(b: Book) = b.place
+
+/**
+ * The titles you're part-way through, placed exactly (23 Dec): Audible's saved place for each
+ * (/1.0/annotations/lastpositions) over the title's length, and its chapter from the chapter list
+ * (/1.0/content/…/metadata, chapter_info; a few new titles per sync, then kept). Best effort: without
+ * them, the library's own percent stands.
+ */
+internal fun SyncEngine.audibleExact(lib: io.github.prithirajn.readync.source.AudibleClient.Library): Map<String, AudibleSpot> {
+    val client = io.github.prithirajn.readync.source.AudibleClient(lib.account)
+    val going = lib.titles.filter { it.status != ReadStatus.FINISHED && it.percent > 0.0 }
+    if (going.isEmpty()) return emptyMap()
+    val positions = runCatching { client.lastPositions(going.map { it.asin }) }.getOrDefault(emptyMap())
+    var asked = 0
+    val out = HashMap<String, AudibleSpot>()
+    for (t in going) {
+        val (ms, _) = positions[t.asin] ?: continue
+        val chapters = audibleChapters[t.asin] ?: if (asked < 8) {
+            asked++
+            runCatching { client.chapters(t.asin) }.getOrNull()?.also { audibleChapters[t.asin] = it }
+        } else null
+        val runtime = chapters?.runtimeMs?.takeIf { it > 0 } ?: t.minutes?.let { it * 60_000L } ?: continue
+        val fraction = (ms.toDouble() / runtime).coerceIn(0.0, 1.0)
+        val at = chapters?.at(ms)
+        val mins = at?.let { c -> chapters?.list?.getOrNull(c.first)?.let { ((ms - it.startMs) / 60_000L).toInt() } }
+        val label = at?.let { c ->
+            val name = c.second.let { n -> if (n.length > 40) n.take(39) + "\u2026" else n }
+            if (mins != null && mins > 0) "$name \u00B7 $mins min in" else name
+        }
+        out[t.asin] = AudibleSpot(fraction, at?.second, at?.first, at?.third ?: 0.0, label)
+    }
+    return out
+}
+
+/**
+ * The audiobook's place on the same book in another form (the ebook on CrossPoint): its chapter's
+ * number found in the ebook's chapters (from its copy on this phone), and as far into it. Null when
+ * either doesn't number its chapters, or there's no copy: then the audiobook's own share stands.
+ */
+internal fun audibleOnBook(document: String, spot: AudibleSpot): Double? {
+    val name = spot.chapter ?: return null
+    val a = io.github.prithirajn.readync.trackers.Anchors
+    val n = a.key(name).first ?: a.key(name.replace(RX_LABEL_CH, "Chapter ")).first ?: return null
+    val bytes = a.phoneCopy(document) ?: return null
+    val starts = ReadingTime.chapterStarts(io.github.prithirajn.readync.source.EpubText.outline(bytes))
+    val i = starts.indexOfFirst { it.second == n }.takeIf { it >= 0 } ?: return null
+    val from = starts[i].first
+    val to = starts.getOrNull(i + 1)?.first ?: 1.0
+    val chars = (from + spot.intoChapter * (to - from)).coerceIn(0.0, 1.0)
+    return a.charsToReader(document, chars).coerceIn(0.0, 1.0)
+}
+
+/** Extras: "1" when finished Audible titles come in too, as past reading. */
+internal const val AUDIBLE_HISTORY = "audible.history"
+
 /**
  * What you're listening to on Audible: each title you've started and not finished (and any
  * already brought in, so finishing it is seen). A title that's already in the library (the
@@ -310,17 +372,23 @@ internal fun SyncEngine.pullAudible() {
     if (!account.enabled) return
     val known = store.snapshot.books.values.flatMap { b -> (listOf(b.document) + b.aliases).filter { it.startsWith("audible:") } }
         .map { it.removePrefix("audible:") }.toSet()
+    val history = store.snapshot.extras[AUDIBLE_HISTORY] == "1"
     try {
-        val lib = io.github.prithirajn.readync.source.AudibleClient(account).library(known)
+        val lib = io.github.prithirajn.readync.source.AudibleClient(account).library(known, history)
         val sec = System.currentTimeMillis() / 1000
+        val exact = audibleExact(lib)
         val docsToQueue = LinkedHashSet<String>()
         var added = 0
+        var pastAdded = 0
         var moved = 0
         store.update { s ->
             val books = s.books.toMutableMap()
             val links = s.links.toMutableMap()
             val removed = HashMap(s.removedBooks)
-            for (t in lib.titles) {
+            for (t0 in lib.titles) {
+                // Where Audible's player last saved your place, when it has it (23 Dec): to the second, not the library's rounded percent.
+                val ex = exact[t0.asin]
+                val t = if (ex != null && t0.status != ReadStatus.FINISHED) t0.copy(percent = ex.fraction) else t0
                 val aDoc = "audible:${t.asin}"
                 val existing = books[aDoc]
                     ?: books.values.firstOrNull { aDoc in it.aliases }
@@ -335,12 +403,17 @@ internal fun SyncEngine.pullAudible() {
                         removed.remove(aDoc)
                     }
                     added++
+                    // A finished one from your history (23 Dec): kept here as past reading, sent to no tracker until you say.
+                    val past = t.status == ReadStatus.FINISHED
+                    if (past) pastAdded++
                     books[aDoc] = Book(
                         document = aDoc, title = t.title, author = t.author, percentage = t.percent, status = t.status,
-                        timestamp = sec, coverUrl = t.coverUrl, origin = "audible", isbn = t.isbn,
-                        finishedAt = if (t.status == ReadStatus.FINISHED) (t.finishedAt ?: sec) else null,
+                        timestamp = if (past) (t.finishedAt ?: sec) else sec, coverUrl = t.coverUrl, origin = "audible", isbn = t.isbn,
+                        finishedAt = if (past) (t.finishedAt ?: sec) else null,
                         description = t.description, descriptionSource = t.description?.let { "Audible" },
+                        held = past, place = if (past) null else ex?.label,
                     )
+                    if (past) continue
                     // New books start paused unless "Auto-sync new books" is on, like the reader's.
                     if (s.settings.autoEnableNewBooks) docsToQueue += aDoc
                     else for (tr in Trackers.all) {
@@ -350,14 +423,24 @@ internal fun SyncEngine.pullAudible() {
                     continue
                 }
                 val doc = existing.document
+                // History only names a book you have: a finished title from before doesn't finish one you're reading now.
+                if (t.status == ReadStatus.FINISHED && aDoc.removePrefix("audible:") !in known && existing.status != ReadStatus.FINISHED &&
+                    (t.finishedAt ?: 0L) < (existing.startedAt ?: existing.timestamp)) {
+                    if (aDoc !in existing.aliases && doc != aDoc) books[doc] = existing.copy(aliases = existing.aliases + aDoc)
+                    continue
+                }
                 val finished = existing.status == ReadStatus.FINISHED || t.status == ReadStatus.FINISHED
-                val ahead = t.percent > existing.percentage + 0.005
+                // An ebook (or other book) the audiobook is: its place found by chapter, when both number them.
+                val mapped = if (doc != aDoc && ex != null) audibleOnBook(doc, ex) else null
+                val tp = mapped ?: t.percent
+                if (doc == aDoc && ex != null && b0Place(existing) != ex.label) books[doc] = existing.copy(place = ex.label)
+                val ahead = tp > existing.percentage + 0.005
                 val becameFinished = t.status == ReadStatus.FINISHED && existing.status != ReadStatus.FINISHED
-                var b = existing
+                var b = books[doc] ?: existing
                 if (doc != aDoc && aDoc !in b.aliases) b = b.copy(aliases = b.aliases + aDoc)
                 if (ahead || becameFinished) {
                     moved++
-                    val pct = maxOf(existing.percentage, t.percent)
+                    val pct = maxOf(existing.percentage, if (becameFinished) t.percent else tp)
                     val pages = b.pageCount
                     b = b.copy(
                         percentage = pct,
@@ -378,13 +461,17 @@ internal fun SyncEngine.pullAudible() {
             for (tr in Trackers.all) if (snap.service(tr.id).let { it.linked && it.enabled }) queue(store, tr.id, docsToQueue)
         }
         val parts = listOfNotNull(
-            added.takeIf { it > 0 }?.let { "Brought in $it audiobook${if (it == 1) "" else "s"}" },
+            (added - pastAdded).takeIf { it > 0 }?.let { "Brought in $it audiobook${if (it == 1) "" else "s"}" },
+            pastAdded.takeIf { it > 0 }?.let { "$it finished audiobook${if (it == 1) "" else "s"} from your history (kept here, not sent)" },
             moved.takeIf { it > 0 }?.let { "$it book${if (it == 1) "" else "s"} moved ahead on Audible" },
         )
         if (parts.isNotEmpty()) store.log("audible", parts.joinToString(" \u00B7 "))
     } catch (e: AuthException) {
         store.update { it.copy(audibleError = Health.describeAudible(e)) }
         store.log("audible", "Audible: sign in again", error = true)
+    } catch (e: io.github.prithirajn.readync.net.BusyException) {
+        // Asked to slow down: no error shown, it's simply read next sync.
+        store.log("audible", "Audible: ${e.message}")
     } catch (e: Exception) {
         store.update { it.copy(audibleError = Health.describeAudible(e)) }
         store.log("audible", "Audible: ${e.message}", error = true)

@@ -117,8 +117,8 @@ class SyncWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.widget_book_row, View.VISIBLE)
                 v.setTextViewText(R.id.widget_book, book.displayTitle)
                 v.setTextViewText(R.id.widget_author, book.author ?: "")
-                v.setProgressBar(R.id.widget_progress, 100, book.percent, false)
-                v.setTextViewText(R.id.widget_percent, "${book.percent}% · ${book.status?.label ?: "Reading"}")
+                v.setProgressBar(R.id.widget_progress, 100, book.shownPercent, false)
+                v.setTextViewText(R.id.widget_percent, "${book.shownPercent}% · ${book.status?.label ?: "Reading"}")
                 accent?.let { v.setTextColor(R.id.widget_percent, it.text) }
                 // Only a cover already saved on the phone: a widget update can't wait for a download.
                 val cover = book.coverUrl?.let { runCatching { CoverCache.loadCached(context, it, 180) }.getOrNull() }

@@ -19,6 +19,8 @@
     <!-- An on-device AI model's download keeps going while you use the rest of the phone. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Hearing KOReader's broadcast when it looks for "Calibre" on the Wi-Fi (receiving from KOReader). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Android 16's Live Updates (a reading session, a download, a sync you started). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
@@ -124,6 +126,22 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <!-- The Highlighter look's icon (22 Dec): the R on two marker strokes over a ruled page; on while that look is. -->
+        <activity-alias
+            android:name="io.github.prithirajn.trackersync.LauncherHi"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_hi"
+            android:roundIcon="@mipmap/ic_launcher_hi">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -28,4 +28,17 @@ class DayChapterTest {
         val sent = ReadingTime.encode(mapOf(d.date to d))
         assertEquals(1, ReadingTime.changed(mapOf(d.date to d.copy(chapter = 7)), sent).size)
     }
+
+    @Test fun romanChaptersAfterFrontMatter() {
+        val h = listOf("Cover", "Title Page", "Copyright", "Dedication", "Contents", "I. Hunter", "II. Apprentice", "III. Captor", "IV. Untethered", "Acknowledgments")
+            .mapIndexed { i, t -> EpubText.Heading(t, i, i / 10.0) }
+        val starts = ReadingTime.chapterStarts(h)
+        assertEquals(listOf(1, 2, 3, 4), starts.map { it.second })
+        assertEquals(3, starts.last { it.first <= 0.75 }.second)
+    }
+
+    @Test fun unnumberedSkipsFrontMatter() {
+        val h = listOf("Cover", "Copyright", "Strand", "Red's Letter").mapIndexed { i, t -> EpubText.Heading(t, i, i / 4.0) }
+        assertEquals(listOf(1, 2), ReadingTime.chapterStarts(h).map { it.second })
+    }
 }

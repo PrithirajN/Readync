@@ -32,7 +32,7 @@ import io.github.prithirajn.readync.ui.theme.CpType
 // Getting started, "Did you know?" and "Things you can do" (4 Dec): the first steps ticked off as
 // they're done, then one of the less obvious things Readync does each day, and all of them in a sheet.
 
-private val TRACKERS = setOf("hardcover", "goodreads", "storygraph", "fable", "pagebound", "seekquel", "literal", "bookwyrm", "librarything")
+private val TRACKERS = setOf("hardcover", "goodreads", "storygraph", "fable", "pagebound", "seekquel", "literal", "bookwyrm", "librarything", "neodb", "popfeed", "understory", "oku")
 
 private class Step(val title: String, val line: String, val done: Boolean, val go: () -> Unit)
 

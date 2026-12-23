@@ -90,13 +90,14 @@ import io.github.prithirajn.readync.ui.theme.CpType
 /** Something that can be added under Sources: a place you read in, with what it does. */
 internal class SourceChoice(val name: String, val note: String, val tags: List<String>, val group: Int, val pick: () -> Unit)
 
-internal val GROUPS = listOf("Reading apps", "Your own servers", "Stores and libraries", "Manga and comics")
+internal val GROUPS = listOf("Reading apps", "Your own servers", "Stores and libraries", "Manga and comics", "Review copies and web novels")
 
 /** Which group a source goes in: 0 reading apps, 1 your own servers, 2 stores and libraries, 3 manga and comics. */
 internal fun groupOf(id: String) = when (id) {
-    "audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex" -> 1
+    "audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex", "storyteller" -> 1
     "kindle", "libby", "audible", "hoopla", "everand", "spotify", "storytel" -> 2
     "mihon" -> 3
+    "arcs", "webfollows" -> 4
     else -> 0
 }
 
@@ -106,7 +107,8 @@ internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: Li
     val fixed = mapOf(
         "kindle" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
         "hoopla" to listOf(brings, "Highlights"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
-        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings),
+        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings), "kobofile" to listOf(brings, "Highlights"),
+        "arcs" to listOf(brings, "Beta"), "webfollows" to listOf(both),
     )
     val out = unset.map { (id, name, note) -> SourceChoice(name, note, fixed[id].orEmpty(), groupOf(id)) { onPage(id) } } +
         apps.map { t ->

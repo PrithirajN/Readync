@@ -147,7 +147,7 @@ object EpubCfi {
 
     // ---- Chapters ----
 
-    private class Chapter(val opf: Element, val spine: Element, val items: List<Element>, val index: Int, val html: Element, val body: Element)
+    private class Chapter(val opf: Element, val spine: Element, val items: List<Element>, val index: Int, val html: Element, val body: Element, val path: String = "")
 
     private fun join(dir: String, href: String): String {
         val parts = ArrayList<String>()
@@ -181,7 +181,7 @@ object EpubCfi {
         val path = join(opfPath.substringBeforeLast('/', ""), java.net.URLDecoder.decode(href.substringBefore('#').replace("+", "%2B"), "UTF-8"))
         val html = parse(read(path))
         val body = child(html, "body")
-        return resolve(Chapter(opf, spine, items, index, html, body))
+        return resolve(Chapter(opf, spine, items, index, html, body, path))
     }
 
     private fun chapterCount(book: Book): Int = withChapter(book, { _, _, items -> if (items.isEmpty()) invalid("no chapters") else 0 }) { it.items.size }
@@ -254,6 +254,127 @@ object EpubCfi {
                 ch.index,
                 (ch.index + if (total > 0) before.toDouble() / total else 0.0) / ch.items.size,
                 "epubcfi(/$packageStep/$itemStep!/${steps.joinToString("/")}$suffix)",
+            )
+        }
+    }
+
+    // ---- KOReader XPath -> a Kobo place ----
+
+    /**
+     * Where a place is as a Kobo e-reader keeps it: the chapter file (its path in the EPUB, which
+     * Kobo calls Source), the Kobo span there ("kobo.<paragraph>.<sentence>"), the share of the
+     * chapter before it, and of the whole book.
+     */
+    data class KoboPlace(val source: String, val span: String, val inChapter: Double, val inBook: Double)
+
+    private val KOBO_ID = Regex("^kobo\\.\\d+\\.\\d+$")
+    // kepubify's sentence end: punctuation, maybe one quote or ellipsis, then ASCII whitespace.
+    private val SENTENCE = Regex("(?s).*?[.!?]['\"\u201d\u2019\u201c\u2026]?[ \t\n\u000c\r]+")
+    private val NO_SPANS = setOf("script", "style", "pre", "audio", "video", "svg", "math", "textarea", "title")
+    private val NEW_PARA = setOf("p", "ol", "ul", "table", "h1", "h2", "h3", "h4", "h5", "h6")
+
+    /**
+     * A KOReader XPath as a Kobo place. A book that already has Kobo's spans (a KEPUB, as Kobo's
+     * store sends) is read as it is; any other is numbered the way Kobo does when it adds them,
+     * following kepubify (github.com/pgaskin/kepubify, kepub/kobo.go): a new paragraph at each p,
+     * list, table, heading or image, a span per sentence, text right inside a p always spanned.
+     */
+    fun koboPlace(book: Book, rawXpath: String): KoboPlace {
+        val xpath = io.github.prithirajn.readync.source.KoXPath.normalize(rawXpath)
+        val m = Regex("^/body/DocFragment(?:\\[(\\d+)])?/body(?:/(.*))?$").find(xpath)
+        if (m == null || xpath.length > 4096) invalid("expected a KOReader XPath")
+        val rest = m.groupValues[2].takeIf { it.isNotEmpty() }
+        return withChapter(book, { _, _, _ -> (m.groupValues[1].takeIf { it.isNotEmpty() }?.toInt() ?: 1) - 1 }) { ch ->
+            var target: Node = ch.body
+            var offset = 0
+            val parts = rest?.split('/') ?: emptyList()
+            for ((i, part) in parts.withIndex()) {
+                val t = Regex("^text\\(\\)(?:\\[(\\d+)])?(?:\\.(\\d+))?$").find(part)
+                if (t != null) {
+                    if (i != parts.size - 1) invalid("text must end the XPath")
+                    val selected = children(target).filter { isText(it) }.getOrNull((t.groupValues[1].takeIf { it.isNotEmpty() }?.toInt() ?: 1) - 1) ?: invalid("text node missing")
+                    val v = selected.nodeValue ?: ""
+                    val cps = t.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: 0
+                    var at = 0
+                    var count = 0
+                    while (count < cps && at < v.length) { at += Character.charCount(v.codePointAt(at)); count++ }
+                    offset = at
+                    target = selected
+                } else {
+                    val e = Regex("^([\\w:.-]+)(?:\\[(\\d+)])?$").find(part) ?: invalid("unsupported XPath step")
+                    val name = e.groupValues[1].substringAfterLast(':')
+                    target = elements(target).filter { local(it) == name }.getOrNull((e.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: 1) - 1) ?: invalid("XPath element missing")
+                }
+            }
+            // Kobo's own spans already in the file?
+            var kepub = false
+            fun scan(n: Node) {
+                if (kepub) return
+                if (n is Element && KOBO_ID.matches(n.getAttribute("id"))) { kepub = true; return }
+                for (c in children(n)) scan(c)
+            }
+            scan(ch.body)
+
+            var para = 0
+            var seg = 0
+            var newPara = false
+            var last: String? = null
+            var found: String? = null
+            var wantNext = false
+            var total = 0
+            var before = -1
+            fun span(): String {
+                if (newPara) { newPara = false; para++; seg = 0 }
+                seg++
+                val id = "kobo.$para.$seg"
+                last = id
+                if (wantNext && found == null) { found = id; wantNext = false }
+                return id
+            }
+            fun walk(n: Node, noSpans: Boolean, inP: Boolean) {
+                if (n === target) { before = total + offset; if (!isText(n)) wantNext = true }
+                if (n is Element) {
+                    val name = local(n)
+                    if (kepub) {
+                        val id = n.getAttribute("id")
+                        if (KOBO_ID.matches(id)) { last = id; if (wantNext && found == null) { found = id; wantNext = false } }
+                        for (c in children(n)) walk(c, noSpans, inP)
+                        return
+                    }
+                    val ns = noSpans || name in NO_SPANS
+                    if (!ns) {
+                        if (name == "img") { newPara = true; span() }
+                        else if (name in NEW_PARA) newPara = true
+                    }
+                    for (c in children(n)) walk(c, ns, name == "p")
+                    return
+                }
+                if (!isText(n)) return
+                val v = n.nodeValue ?: ""
+                if (kepub) {
+                    if (n === target && found == null) found = last
+                } else if (!noSpans && v.isNotEmpty()) {
+                    var from = 0
+                    val pieces = ArrayList<Pair<Int, Int>>()
+                    for (mm in SENTENCE.findAll(v)) { pieces += mm.range.first to mm.range.last + 1; from = mm.range.last + 1 }
+                    if (from < v.length) pieces += from to v.length
+                    for ((a, b) in pieces) {
+                        val piece = v.substring(a, b)
+                        val spanned = inP || piece.any { !Character.isWhitespace(it) && !Character.isSpaceChar(it) }
+                        if (spanned) span()
+                        if (n === target && found == null && offset < b) found = last
+                    }
+                    if (n === target && found == null) found = last
+                }
+                total += v.length
+            }
+            walk(ch.body, false, false)
+            if (before < 0 || before > total) invalid("XPath text position out of range")
+            KoboPlace(
+                source = ch.path,
+                span = found ?: last ?: "kobo.1.1",
+                inChapter = if (total > 0) before.toDouble() / total else 0.0,
+                inBook = (ch.index + if (total > 0) before.toDouble() / total else 0.0) / ch.items.size,
             )
         }
     }

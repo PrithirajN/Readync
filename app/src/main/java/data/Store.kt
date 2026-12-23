@@ -466,7 +466,8 @@ class Store(private val file: File, private val secrets: Secrets) {
         o.put("rereadDenied", JSONObject().also { r -> s.rereadDenied.forEach { (k, v) -> r.put(k, v) } })
         o.put("backAt", JSONObject().also { r -> s.backAt.forEach { (k, v) -> r.put(k, v) } })
         o.put("keptApart", JSONArray(s.keptApart.toList()))
-        o.put("extras", JSONObject().also { r -> s.extras.forEach { (k, v) -> r.put(k, v) } })
+        // Secrets kept in extras (their keys end ".secret") are sealed like the rest.
+        o.put("extras", JSONObject().also { r -> s.extras.forEach { (k, v) -> r.put(k, if (k.endsWith(".secret")) secrets.seal(v) else v) } })
         o.put("waitingSeen", s.waitingSeen)
         o.put("primaries", JSONObject().also { r -> s.primaries.forEach { (k, v) -> r.put(k, v) } })
         o.put("sourceRanks", JSONObject().also { r -> s.sourceRanks.forEach { (k, v) -> r.put(k, JSONArray(v)) } })
@@ -883,7 +884,7 @@ class Store(private val file: File, private val secrets: Secrets) {
             rereadDenied = o.obj("rereadDenied")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             backAt = o.obj("backAt")?.let { r -> r.keys().asSequence().associateWith { r.optLong(it) } } ?: emptyMap(),
             keptApart = o.optJSONArray("keptApart")?.strings()?.toSet() ?: emptySet(),
-            extras = o.obj("extras")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
+            extras = o.obj("extras")?.let { r -> r.keys().asSequence().mapNotNull { k -> r.optString(k).let { v -> if (k.endsWith(".secret")) secrets.open(v)?.let { k to it } else k to v } }.toMap() } ?: emptyMap(),
             waitingSeen = o.optInt("waitingSeen", 0),
             primaries = o.obj("primaries")?.let { r -> r.keys().asSequence().associateWith { r.optString(it) } } ?: emptyMap(),
             sourceRanks = o.obj("sourceRanks")?.let { r -> r.keys().asSequence().associateWith { k -> r.optJSONArray(k)?.strings() ?: emptyList() } } ?: emptyMap(),

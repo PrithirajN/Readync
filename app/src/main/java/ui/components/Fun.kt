@@ -172,6 +172,7 @@ fun trackerMarks(names: List<String>): List<String> {
 /** An icon, a title with a one-line summary, and a chevron: tap to open that setting's own sheet. */
 @Composable
 fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = false, trailing: (@Composable () -> Unit)? = null, tile: String? = null, tags: List<String> = emptyList(), onClick: () -> Unit) {
+    if (LocalHiGrid.current) { HiNavCard(icon, title, summary, summaryWarn, trailing, tile, tags, onClick); return }
     val c = Cp.colors
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -205,7 +206,9 @@ fun NavRow(icon: Int, title: String, summary: String?, summaryWarn: Boolean = fa
         HSpace(14)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                Text(title, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Highlighter: the title marked with the tab's marker (red when it wants you).
+                val hiMark = if (io.github.prithirajn.readync.ui.theme.Look.hi) Modifier.padding(start = 3.dp).hiMarker((if (summaryWarn) c.error else c.accent).copy(alpha = 0.32f)) else Modifier
+                Text(title, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(hiMark))
                 tags.forEach { Chip(it, color = if (it.startsWith("\u21C4")) c.accentText else c.textMid) }
             }
             summary?.let { Text(it, style = CpType.small.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = if (summaryWarn) c.errorText else c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis) }

@@ -247,8 +247,13 @@ internal fun ReviewCard(state: Snapshot, item: Highlights.Item, modifier: Modifi
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("“", style = CpType.reading.copy(fontSize = 60.sp, lineHeight = 40.sp), color = c.accent.copy(alpha = 0.3f))
-            Text(item.clip.text.trim(), style = CpType.reading.copy(fontSize = 20.sp, lineHeight = 31.sp), color = c.text)
+            if (io.github.prithirajn.readync.ui.theme.Look.hi) HiMarkedPassage(
+                item.clip.text.trim(), c.accent.copy(alpha = if (c.isDark) 0.34f else 0.3f), seed = item.clip.id.hashCode(),
+                style = CpType.reading.copy(fontSize = 20.sp, lineHeight = 34.sp), color = c.text,
+            ) else {
+                Text("“", style = CpType.reading.copy(fontSize = 60.sp, lineHeight = 40.sp), color = c.accent.copy(alpha = 0.3f))
+                Text(item.clip.text.trim(), style = CpType.reading.copy(fontSize = 20.sp, lineHeight = 31.sp), color = c.text)
+            }
             item.clip.note?.takeIf { it.isNotBlank() }?.let { n ->
                 Spacer(Modifier.height(14.dp))
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.accentTint).padding(horizontal = 12.dp, vertical = 8.dp)) {

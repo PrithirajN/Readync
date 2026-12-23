@@ -266,13 +266,15 @@ class SyncEngine(internal val store: Store) {
             // When you read, from the sessions your device measures (every six hours).
             extra("Reading sessions") { pullReadingSessions() }
             // The time you read on your CrossPoint, day by day, to Seekquel (hourly, changed days only).
-            extra("Reading time") { sendReadingTime() }
+            extra("Reading time") { sendReadingTime(); sendReadwiseBooksSessions() }
             extra("Embertale reading time") { sendEmbertaleTime() }
             // Your shelves, favourites and owned books: BookOrbit's in (daily), then out to the trackers that take them.
             extra("Shelves and favourites") { pullBookOrbitShelves(); sendMarks() }
             // Highlights out to Readwise, Notion and Obsidian, where set up.
             extra("Exports") { Exports.run(store) }
             extra("Stories from books", everyS = 6 * 3600L) { storiesFromEpubs() }
+            // Your ARC shelves (NetGalley, Edelweiss+, BookSirens, Booksprout), each every 12 hours.
+            extra("ARCs") { arcShelves(); arcAuthorWatch() }
             extra("Serials", everyS = 3 * 3600L) { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
@@ -372,7 +374,10 @@ class SyncEngine(internal val store: Store) {
                     ("KOSync" to { Primary.within("kosync") { pullKosync() } }).takeIf { store.snapshot.kosync != null },
                     ("Moon+ Reader" to { Primary.within("moonreader") { runCatching { pullMoon() } }; Unit }).takeIf { store.snapshot.moon != null },
                     ("Librera" to { Primary.within("librera") { runCatching { pullLibrera() } }; Unit }).takeIf { io.github.prithirajn.readync.source.Librera.folder(store.snapshot) != null },
-                    ("KOReader highlights" to { Primary.within("koreader") { runCatching { pullKoHighlights() } }; Unit }).takeIf { store.snapshot.koHl != null || store.snapshot.koLocal != null || store.snapshot.koSsh?.enabled == true },
+                    ("Kobo library file" to { Primary.within("kobofile") { runCatching { pullKoboFile() } }; Unit }).takeIf {
+                        io.github.prithirajn.readync.source.KoboFile.on(store.snapshot)
+                    },
+                    ("KOReader highlights" to { Primary.within("koreader") { runCatching { pullKoHighlights() } }; Unit }).takeIf { store.snapshot.koHl != null || store.snapshot.koLocal != null || store.snapshot.koSsh?.enabled == true || store.snapshot.extras.containsKey(KoCalibreReceive.OK_AT) },
                 )) { (name, pull) -> timed(name) { pull() } }
                 step("Tracker shelves")
                 // Books from trackers (Seekquel's…): each from the tracker it came from.

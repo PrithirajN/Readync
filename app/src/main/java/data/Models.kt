@@ -111,6 +111,8 @@ data class KoSshAccount(
     val noPassword: Boolean = false,
     val enabled: Boolean = true,
     val koDir: String? = null,
+    /** A password to sign in with (a Kobo's root has an empty one); not kept with the account. */
+    val password: String? = null,
 ) {
     fun toJson(sealedKey: String? = null): JSONObject = JSONObject()
         .put("host", host).put("port", port).put("user", user)
@@ -995,6 +997,8 @@ data class Book(
     val favorite: Boolean = false,
     /** A copy you own. */
     val owned: Boolean = false,
+    /** How you're reading it, when you said (a book added by hand): "physical", "ebook" or "audiobook". */
+    val format: String? = null,
 ) {
     val percent: Int get() = Math.round(percentage * 100).toInt().coerceIn(0, 100)
     /**
@@ -1044,6 +1048,7 @@ data class Book(
             if (shelves.isNotEmpty()) put("shelves", jsonArrayOf(shelves))
             if (favorite) put("favorite", true)
             if (owned) put("owned", true)
+            format?.let { put("format", it) }
         }
 
     companion object {
@@ -1075,6 +1080,7 @@ data class Book(
             shelves = o.arr("shelves")?.strings() ?: emptyList(),
             favorite = o.bool("favorite"),
             owned = o.bool("owned"),
+            format = o.str("format"),
         )
     }
 }

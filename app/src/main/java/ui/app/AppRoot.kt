@@ -146,6 +146,8 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             } else if (signedOut) {
                 SignInScreen(vm)
             } else {
+                // Once: the Highlighter look, offered to whoever is on Riso (not over the sample library).
+                if (!sample) LookIntro()
                 // The thumb cuts run down to the bottom edge, under the gesture bar; the rest keeps clear of the bars.
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(if (sample) androidx.compose.foundation.layout.WindowInsetsSides.Horizontal else androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
                     // All the tabs stay built, side by side, so switching only slides them:
@@ -334,10 +336,11 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
  * a book's pages. The chosen one rises with a spring and gets a dot; a press pushes a cut down.
  */
 @Composable
-private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
+private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier, now: io.github.prithirajn.readync.data.Book? = null, onSelect: (Tab) -> Unit) {
     val c = Cp.colors
     val view = androidx.compose.ui.platform.LocalView.current
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) { HiTabBar(current, tabs, nav, modifier, now, onSelect); return }
     Row(
         modifier
             .fillMaxWidth()
@@ -392,6 +395,58 @@ private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier,
                         .clip(CpShapes.pill)
                         .background(c.onAccent),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The Highlighter tab bar: a plain bar, each tab an icon over its name; the chosen one's icon sits
+ * in a stroke of its own marker colour and its name is set darker.
+ */
+@Composable
+private fun HiTabBar(current: Tab, tabs: List<Tab>, nav: androidx.compose.ui.unit.Dp, modifier: Modifier, now: io.github.prithirajn.readync.data.Book?, onSelect: (Tab) -> Unit) {
+    val c = Cp.colors
+    val view = androidx.compose.ui.platform.LocalView.current
+    Column(modifier.fillMaxWidth()) {
+        // What scrolls under the bar fades out just above it.
+        Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.page.copy(alpha = 0f), 1f to c.page)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+        Row(
+            Modifier.fillMaxWidth().background(c.page).padding(start = 6.dp, end = 6.dp, bottom = nav).height(68.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (t in tabs) {
+                val on = t == current
+                val ink = c.inks[t.ink]
+                val pill by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "hiTabPill")
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = t.label) {
+                            if (!on) Haptics.tick(view)
+                            onSelect(t)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(Modifier.size(width = 56.dp, height = 30.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .graphicsLayer { scaleX = 0.6f + 0.4f * pill; alpha = pill }
+                                .clip(CpShapes.pill)
+                                .background(ink.ink),
+                        )
+                        LucideIcon(t.icon, Modifier.size(18.dp), if (on) c.onAccent else c.quiet)
+                    }
+                    FitText(
+                        t.label, style = CpType.small.copy(fontSize = 12.sp, fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
+                        color = if (on) c.text else c.quiet,
+                        modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 4.dp), minSize = 7f,
+                    )
+                }
             }
         }
     }
@@ -556,7 +611,7 @@ internal fun Toaster(vm: AppViewModel, modifier: Modifier, bottom: androidx.comp
 
 /** Room the thumb cuts take over the bottom of every page, added under each page's last item. */
 val TabBarSpace: androidx.compose.ui.unit.Dp
-    @Composable get() = 66.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    @Composable get() = (if (io.github.prithirajn.readync.ui.theme.Look.flat) 72.dp else 66.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** Whether this tab is the one on the screen: endless little motions (a swaying ribbon) rest while it isn't. */
 val LocalTabVisible = androidx.compose.runtime.compositionLocalOf { true }

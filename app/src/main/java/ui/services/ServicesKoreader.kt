@@ -275,7 +275,15 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
     Column {
         CpCard {
             Column(Modifier.padding(16.dp)) {
-                Quiet("KOReader sends only your reading position to CrossPoint Sync or a KOSync server; its highlights, notes and bookmarks stay in KOReader. Bring them in here, from wherever KOReader runs.")
+                Quiet("KOReader sends only your reading position to CrossPoint Sync or a KOSync server; its highlights, notes, bookmarks, rating and review stay in KOReader. Bring them in here.")
+                VSpace(12)
+                Text("Where do you read in KOReader?", style = CpType.label, color = c.text)
+                VSpace(8)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((id, label) in listOf("here" to "This phone or tablet", "reader" to "A Kindle, Kobo or PocketBook", "plugin" to "I use a sync plugin")) {
+                        PillButton(label, { vm.setKoWhere(if (state.extras[KO_WHERE] == id) null else id) }, outlined = state.extras[KO_WHERE] != id)
+                    }
+                }
                 VSpace(10)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Which do I need?", { guide = true }, outlined = false)
@@ -286,96 +294,141 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
                 }
             }
         }
-        VSpace(12)
-        // ---- 1. KOReader on this device: its sidecar files ----
-        CpCard {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("KOReader on this device", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
-                    Health.koLocal(state)?.let { h -> HealthLight(h) { vm.checkKoHighlights() } }
-                }
-                VSpace(4)
-                if (state.koLocal == null) {
-                    Quiet("For KOReader on this phone or tablet (a Boox too, with ${io.github.prithirajn.readync.Edition.name} installed on it). Pick the folder your books are in: KOReader keeps each book's highlights in a “.sdr” folder next to it. No plugin needed.")
-                    VSpace(10)
-                    PillButton("Pick the books folder", { runCatching { pickFolder.launch(null) } }, outlined = false)
-                    VSpace(6)
-                    Quiet("If KOReader keeps book settings in its own folder instead (Settings › Document › Book metadata location), pick koreader/docsettings (or hashdocsettings).", color = c.faint)
-                } else {
-                    val folder = remember(state.koLocal) { android.net.Uri.parse(state.koLocal).lastPathSegment?.substringAfter(':')?.ifEmpty { "Main storage" } ?: "your folder" }
-                    Quiet("Reading $folder" + (state.koLocalOkAt.takeIf { it > 0 }?.let { " · checked ${ago(it)}" } ?: "") + ".", color = c.faint)
-                    state.koLocalError?.let { VSpace(6); Quiet(it, color = c.faint) }
-                    VSpace(6)
-                    Quiet(
-                        state.koBooks.keys.count { it.startsWith("local:") }.let { n -> if (n > 0) "$n EPUB${if (n == 1) "" else "s"} found here too, so highlights can go on their exact words on a CrossPoint device." else null }
-                            ?: "No EPUBs in this folder. To put highlights on their exact words on a CrossPoint device, pick the folder the books themselves are in.",
-                        color = c.faint,
-                    )
-                    VSpace(10)
-                    // Wraps on narrow phones instead of cutting the last button off.
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("Read now", { vm.checkKoHighlights() })
-                        PillButton("Change folder", { runCatching { pickFolder.launch(null) } })
-                        PillButton("Remove", { vm.removeKoLocal() }, danger = true)
+        // Which ways are set up, and which suit where you read (20 Dec): the ones in use first, then
+        // what's recommended for your device, the rest folded away under "Other ways".
+        val localCard: @Composable () -> Unit = {
+            CpCard {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("KOReader on this device", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+                        Health.koLocal(state)?.let { h -> HealthLight(h) { vm.checkKoHighlights() } }
+                    }
+                    VSpace(4)
+                    if (state.koLocal == null) {
+                        Quiet("For KOReader on this phone or tablet (a Boox too, with ${io.github.prithirajn.readync.Edition.name} installed on it). Pick the folder your books are in: KOReader keeps each book's highlights in a “.sdr” folder next to it. No plugin needed.")
+                        VSpace(10)
+                        PillButton("Pick the books folder", { runCatching { pickFolder.launch(null) } }, outlined = false)
+                        VSpace(6)
+                        Quiet("If KOReader keeps book settings in its own folder instead (Settings › Document › Book metadata location), pick koreader/docsettings (or hashdocsettings).", color = c.faint)
+                    } else {
+                        val folder = remember(state.koLocal) { android.net.Uri.parse(state.koLocal).lastPathSegment?.substringAfter(':')?.ifEmpty { "Main storage" } ?: "your folder" }
+                        Quiet("Reading $folder" + (state.koLocalOkAt.takeIf { it > 0 }?.let { " · checked ${ago(it)}" } ?: "") + ".", color = c.faint)
+                        state.koLocalError?.let { VSpace(6); Quiet(it, color = c.faint) }
+                        VSpace(6)
+                        Quiet(
+                            state.koBooks.keys.count { it.startsWith("local:") }.let { n -> if (n > 0) "$n EPUB${if (n == 1) "" else "s"} found here too, so highlights can go on their exact words on a CrossPoint device." else null }
+                                ?: "No EPUBs in this folder. To put highlights on their exact words on a CrossPoint device, pick the folder the books themselves are in.",
+                            color = c.faint,
+                        )
+                        VSpace(10)
+                        // Wraps on narrow phones instead of cutting the last button off.
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton("Read now", { vm.checkKoHighlights() })
+                            PillButton("Change folder", { runCatching { pickFolder.launch(null) } })
+                            PillButton("Remove", { vm.removeKoLocal() }, danger = true)
+                        }
                     }
                 }
             }
         }
-        VSpace(12)
-        // ---- 2. KOReader elsewhere: a sync plugin's files on Koofr / WebDAV ----
-        CpCard {
-            Column(Modifier.padding(16.dp)) {
-                val k = state.koHl
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("From Koofr / WebDAV", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
-                    Health.koHl(state)?.let { h -> HealthLight(h) { vm.checkKoHighlights() } }
-                }
-                VSpace(4)
-                if (k == null) {
-                    Quiet("For KOReader on another device (Kindle, Kobo, another phone) with the HighlightSync or AnnotationSync plugin uploading to Koofr or any WebDAV.")
-                    VSpace(10)
-                    PillButton("Connect", onAdd, outlined = false)
-                } else {
-                    Text(k.username, style = CpType.body, color = c.text)
-                    Quiet(k.server.removePrefix("https://").removePrefix("http://") + (state.koHlOkAt.takeIf { it > 0 }?.let { " · checked ${ago(it)}" } ?: ""), maxLines = 1)
-                    VSpace(6)
-                    Quiet(if (state.koHlFolders.isEmpty()) "No highlight files found yet." else "Files in " + state.koHlFolders.joinToString(", ") + ".", color = c.faint)
-                    state.koHlError?.let { VSpace(6); Quiet(it, color = c.faint) }
-                    VSpace(10)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("Check now", { vm.checkKoHighlights() })
-                        PillButton("Remove", onRemove, danger = true)
+        val cloudCard: @Composable () -> Unit = {
+            CpCard {
+                Column(Modifier.padding(16.dp)) {
+                    val k = state.koHl
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("From Koofr / WebDAV", style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+                        Health.koHl(state)?.let { h -> HealthLight(h) { vm.checkKoHighlights() } }
                     }
-                    // Your EPUBs on the same storage: for KOReader on another device, where this phone has no copy of the books.
-                    VSpace(14)
-                    RowDivider()
-                    VSpace(12)
-                    Text("Your books here (optional)", style = CpType.label, color = c.text)
                     VSpace(4)
-                    val davBooks = state.koBooks.keys.count { it.startsWith("dav:") }
-                    Quiet(
-                        state.koDavBooks?.let { f -> "Reading EPUBs in $f" + (if (davBooks > 0) " · $davBooks found." else " · none read yet.") }
-                            ?: "If your EPUBs are on this storage too (a Calibre library, say), pick that folder: books named only by KOReader's ID get their titles, and highlights can go on their exact words on a CrossPoint device.",
-                        color = c.faint,
-                    )
-                    VSpace(8)
-                    var editing by remember { mutableStateOf(false) }
-                    var path by remember(state.koDavBooks) { mutableStateOf(state.koDavBooks ?: "") }
-                    var finding by remember { mutableStateOf(false) }
-                    if (editing) {
-                        CpTextField(path, { path = it }, "Folder", placeholder = "/Calibre Library")
+                    if (k == null) {
+                        Quiet("For KOReader on another device (Kindle, Kobo, another phone) with the HighlightSync or AnnotationSync plugin uploading to Koofr or any WebDAV.")
+                        VSpace(10)
+                        PillButton("Connect", onAdd, outlined = false)
+                    } else {
+                        Text(k.username, style = CpType.body, color = c.text)
+                        Quiet(k.server.removePrefix("https://").removePrefix("http://") + (state.koHlOkAt.takeIf { it > 0 }?.let { " · checked ${ago(it)}" } ?: ""), maxLines = 1)
+                        VSpace(6)
+                        Quiet(if (state.koHlFolders.isEmpty()) "No highlight files found yet." else "Files in " + state.koHlFolders.joinToString(", ") + ".", color = c.faint)
+                        state.koHlError?.let { VSpace(6); Quiet(it, color = c.faint) }
+                        VSpace(10)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton("Check now", { vm.checkKoHighlights() })
+                            PillButton("Remove", onRemove, danger = true)
+                        }
+                        // Your EPUBs on the same storage: for KOReader on another device, where this phone has no copy of the books.
+                        VSpace(14)
+                        RowDivider()
+                        VSpace(12)
+                        Text("Your books here (optional)", style = CpType.label, color = c.text)
+                        VSpace(4)
+                        val davBooks = state.koBooks.keys.count { it.startsWith("dav:") }
+                        Quiet(
+                            state.koDavBooks?.let { f -> "Reading EPUBs in $f" + (if (davBooks > 0) " · $davBooks found." else " · none read yet.") }
+                                ?: "If your EPUBs are on this storage too (a Calibre library, say), pick that folder: books named only by KOReader's ID get their titles, and highlights can go on their exact words on a CrossPoint device.",
+                            color = c.faint,
+                        )
                         VSpace(8)
-                    }
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        var editing by remember { mutableStateOf(false) }
+                        var path by remember(state.koDavBooks) { mutableStateOf(state.koDavBooks ?: "") }
+                        var finding by remember { mutableStateOf(false) }
                         if (editing) {
-                            PillButton("Save", { editing = false; vm.setKoDavBooks(path) }, outlined = false)
-                            PillButton("Cancel", { editing = false; path = state.koDavBooks ?: "" })
-                        } else {
-                            PillButton(if (finding) "Looking…" else "Find it", { if (!finding) { finding = true; vm.findKoDavBooks { finding = false } } }, outlined = state.koDavBooks != null)
-                            PillButton("Type it", { editing = true })
-                            if (state.koDavBooks != null) PillButton("Stop", { vm.setKoDavBooks(null) }, danger = true)
+                            CpTextField(path, { path = it }, "Folder", placeholder = "/Calibre Library")
+                            VSpace(8)
+                        }
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (editing) {
+                                PillButton("Save", { editing = false; vm.setKoDavBooks(path) }, outlined = false)
+                                PillButton("Cancel", { editing = false; path = state.koDavBooks ?: "" })
+                            } else {
+                                PillButton(if (finding) "Looking…" else "Find it", { if (!finding) { finding = true; vm.findKoDavBooks { finding = false } } }, outlined = state.koDavBooks != null)
+                                PillButton("Type it", { editing = true })
+                                if (state.koDavBooks != null) PillButton("Stop", { vm.setKoDavBooks(null) }, danger = true)
+                            }
                         }
                     }
+                }
+            }
+        }
+        val calibreOn = state.extras.containsKey(io.github.prithirajn.readync.sync.KoCalibreReceive.OK_AT)
+        val methods = listOf(
+            KoWay("local", "KOReader on this phone or tablet", "Its own files, no plugin. Everything: where you are, highlights, notes, bookmarks, rating and review, every sync.", state.koLocal != null, localCard),
+            KoWay("calibre", "KOReader's Calibre connection", "Kindle, Kobo, PocketBook or another Android. Nothing to install: everything comes in each time you tap Connect in KOReader, on your Wi-Fi or this phone's hotspot.", calibreOn) { KoCalibreCard(vm, state) },
+            KoWay("ssh", "Over Wi-Fi with KOReader's SSH server", "Kindle, Kobo or PocketBook at home. Nothing to install: everything, every sync while the reader is awake on your Wi-Fi, and your CrossPoint highlights go back to KOReader.", state.koSsh != null) { KoSshCard(vm, state) },
+            KoWay("cloud", "A sync plugin on Koofr or WebDAV", "HighlightSync or AnnotationSync in KOReader, uploading to your storage. Highlights and notes from anywhere (with AnnotationSync, where you are too).", state.koHl != null, cloudCard),
+        )
+        val where = state.extras[KO_WHERE]
+        val recommended = when (where) { "here" -> listOf("local"); "reader" -> listOf("calibre", "ssh"); "plugin" -> listOf("cloud"); else -> emptyList() }
+        val inUse = methods.filter { it.on }
+        val suggested = recommended.mapNotNull { id -> methods.firstOrNull { it.id == id && !it.on } }
+        val others = methods.filter { !it.on && it !in suggested }
+        if (inUse.isNotEmpty()) {
+            KoSection("In use")
+            for (m in inUse) { m.card(); VSpace(12) }
+        }
+        if (suggested.isNotEmpty()) {
+            KoSection(if (suggested.size == 1) "Recommended for you" else "Recommended for you, easiest first")
+            for (m in suggested) { m.card(); VSpace(12) }
+        }
+        if (others.isNotEmpty()) {
+            var open by remember { mutableStateOf<String?>(null) }
+            var showAll by remember { mutableStateOf(where == null && inUse.isEmpty()) }
+            KoSection(if (where == null && inUse.isEmpty()) "Ways to bring KOReader in" else "Other ways")
+            if (!showAll) {
+                PillButton("Show ${others.size} other way${if (others.size == 1) "" else "s"}", { showAll = true })
+                VSpace(12)
+            } else for (m in others) {
+                if (open == m.id) { m.card(); VSpace(8); PillButton("Close", { open = null }); VSpace(12) }
+                else {
+                    CpCard {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(m.title, style = CpType.label, color = c.text)
+                            VSpace(4)
+                            Quiet(m.summary)
+                            VSpace(10)
+                            PillButton("Set up", { open = m.id }, outlined = false)
+                        }
+                    }
+                    VSpace(12)
                 }
             }
         }
@@ -414,9 +467,6 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
                 }
             }
         }
-        // ---- 3. KOReader on another device, over its own SSH server (no plugin) ----
-        VSpace(12)
-        KoSshCard(vm, state)
         // ---- KOReader's highlights on to a CrossPoint reader ----
         if (state.account != null && (state.koHl != null || state.koLocal != null || state.koSsh != null)) {
             VSpace(12)
@@ -673,13 +723,13 @@ internal fun KoHlGuideSheet(onClose: () -> Unit) {
             VSpace(10)
             GuidePart("2", "KOReader on this phone or tablet", listOf(
                 "Using CrossPoint Sync or a KOSync server in KOReader only syncs your position, not highlights.",
-                "Turn on KOReader on this device and pick your books folder. That's all.",
+                "Set up KOReader on this phone or tablet and pick your books folder. That's all.",
             ))
             VSpace(10)
-            GuidePart("3", "KOReader on another device (Kindle, Kobo, a Boox without ${io.github.prithirajn.readync.Edition.name})", listOf(
-                "Install the HighlightSync or AnnotationSync plugin in KOReader and point it at Koofr (or any WebDAV).",
-                "Then connect the same storage under From Koofr / WebDAV.",
-                "Or, with no plugin: switch on KOReader's own SSH server and set up Over Wi-Fi, no plugin. Highlights, notes and bookmarks go both ways while the device is on your Wi-Fi.",
+            GuidePart("3", "KOReader on another device (Kindle, Kobo, PocketBook, a Boox without ${io.github.prithirajn.readync.Edition.name})", listOf(
+                "Easiest, nothing to install: KOReader's Calibre connection. Set KOReader's Calibre inbox to the reader's whole storage once; then tap Receive from KOReader here and Calibre \u203A Connect in KOReader, on your Wi-Fi or this phone's hotspot. Everything comes in.",
+                "Every sync by itself, at home: switch on KOReader's own SSH server and set up Over Wi-Fi with KOReader's SSH server. Highlights, notes and bookmarks go both ways while the device is on your Wi-Fi.",
+                "From anywhere, with a plugin: install HighlightSync or AnnotationSync in KOReader, point it at Koofr (or any WebDAV), and connect the same storage under A sync plugin on Koofr or WebDAV.",
             ))
             VSpace(10)
             GuidePart("4", "A CrossPoint device and KOReader together", listOf(
@@ -927,6 +977,141 @@ internal fun LibreraCard(vm: AppViewModel, state: Snapshot, onRemoved: () -> Uni
                     PillButton("Check now", { vm.checkLibrera() })
                     PillButton("Change folder", { pick.launch(null) })
                     PillButton("Remove", { vm.removeLibrera(); onRemoved() }, danger = true)
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * KOReader's own "Calibre wireless connect", with Readync as Calibre (20 Dec): nothing installed on
+ * the reader, two KOReader settings once, then Connect (or a gesture) when Readync is listening.
+ */
+@Composable
+internal fun KoCalibreCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val x = state.extras
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val until = x[io.github.prithirajn.readync.sync.KoCalibreReceive.UNTIL]?.toLongOrNull() ?: 0L
+    val listening = until > now
+    // The minutes left kept current while listening.
+    androidx.compose.runtime.LaunchedEffect(until) { while (until > System.currentTimeMillis()) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(20_000) }; now = System.currentTimeMillis() }
+    var pw by remember { mutableStateOf(x[io.github.prithirajn.readync.sync.KoCalibreReceive.PASSWORD] ?: "") }
+    var how by remember { mutableStateOf(false) }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            Text("Through KOReader's Calibre connection", style = CpType.label, color = c.text)
+            VSpace(4)
+            Quiet("Nothing to install on the reader: KOReader connects to Readync as if it were Calibre, on the same Wi-Fi or this phone's hotspot. Where you are, highlights, notes, bookmarks, rating and review come in from every book KOReader has opened.")
+            val okAt = x[io.github.prithirajn.readync.sync.KoCalibreReceive.OK_AT]?.toLongOrNull()
+            x[io.github.prithirajn.readync.sync.KoCalibreReceive.INFO]?.let { info ->
+                VSpace(8)
+                Quiet(info + (okAt?.let { " \u00B7 ${ago(it)}" } ?: ""), color = c.faint)
+            }
+            x[io.github.prithirajn.readync.sync.KoCalibreReceive.ERROR]?.let { VSpace(6); Quiet(it, color = c.errorText) }
+            VSpace(10)
+            if (listening) {
+                val left = ((until - now) / 60_000L).coerceAtLeast(0) + 1
+                Quiet("Listening for KOReader, about $left min left. In KOReader: Calibre \u203A Connect.", color = c.textMid)
+                VSpace(8)
+                PillButton("Stop listening", { vm.koCalibreStop() })
+            } else {
+                PillButton("Receive from KOReader", { vm.koCalibreStart() }, outlined = false)
+            }
+            VSpace(8)
+            PillButton(if (how) "Hide the steps" else "How to set up KOReader", { how = !how })
+            if (how) {
+                VSpace(8)
+                Quiet("Once, in KOReader (top menu \u203A Tools or the search menu \u203A Calibre):")
+                Quiet("1. Wireless settings \u203A Inbox folder: pick the reader's main storage (Kindle: /mnt/us, Kobo: /mnt/onboard, PocketBook: /mnt/ext1, Android: its main storage). That lets Readync reach KOReader's own folder and every book's settings.")
+                Quiet("2. Leave the server address unset: KOReader finds Readync by itself.")
+                Quiet("Each time: tap Receive from KOReader here, then Calibre \u203A Connect in KOReader. A gesture can be set to \u201CCalibre wireless connect\u201D for one swipe.")
+                Quiet("If the reader only does 2.4 GHz Wi-Fi and doesn't see this phone's hotspot, set the hotspot's band to 2.4 GHz, or use your home Wi-Fi.", color = c.faint)
+                VSpace(10)
+                CpTextField(pw, { pw = it; vm.setKoCalibrePassword(it) }, "Password (optional)", placeholder = "The one set in KOReader's Calibre settings")
+                Quiet("With a password, only a KOReader that knows it can connect.", Modifier.padding(top = 6.dp), color = c.faint)
+            }
+        }
+    }
+}
+
+
+/** Where you read in KOReader, as picked on the KOReader page ("here", "reader", "plugin"), in [Snapshot.extras]. */
+internal const val KO_WHERE = "ko.where"
+
+/** One way of bringing KOReader in, for the KOReader page's sections. */
+internal class KoWay(val id: String, val title: String, val summary: String, val on: Boolean, val card: @Composable () -> Unit)
+
+@Composable
+private fun KoSection(text: String) {
+    Text(text, style = CpType.label, color = Cp.colors.textMid, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
+}
+
+
+/** A Kobo's own library file (23 Dec): by cable, a sync app's folder, or over Wi-Fi from an SSH server on the Kobo. */
+@Composable
+internal fun KoboFileCard(vm: AppViewModel, state: Snapshot, onRemoved: () -> Unit) {
+    val c = Cp.colors
+    val kf = io.github.prithirajn.readync.source.KoboFile
+    val folder = kf.folder(state)
+    val ssh = kf.ssh(state)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { vm.setKoboFileFolder(it) } }
+    var host by remember(ssh?.host) { mutableStateOf(ssh?.host ?: "") }
+    var port by remember(ssh?.port) { mutableStateOf((ssh?.port ?: 22).toString()) }
+    var blank by remember(ssh?.password) { mutableStateOf(ssh?.password == "") }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            if (kf.on(state)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ServiceTile("Kobo", 40.dp)
+                    HSpace(12)
+                    Column(Modifier.weight(1f)) {
+                        Text("Kobo library file", style = CpType.bodyStrong, color = c.text)
+                        val err = kf.error(state)
+                        if (err != null) AnimatedQuiet(err, color = c.errorText, maxLines = 3)
+                        else kf.okAt(state).takeIf { it > 0 }?.let { AnimatedQuiet("Read ${ago(it)}", color = c.faint, maxLines = 1) }
+                    }
+                }
+                VSpace(12)
+            } else {
+                Quiet("Books you copied onto your Kobo yourself never reach Kobo's account, so neither Kobo's StoryGraph sync nor the Kobo source sees them. The Kobo keeps them in its own library file, with how far you are, which you've finished, and your highlights and notes. Readync reads that file (never changes it), so those books reach your trackers too.")
+                VSpace(12)
+            }
+            Text("By cable", style = CpType.label, color = c.text)
+            Quiet(if (folder != null) "Read whenever the Kobo is plugged in (or the chosen folder has the file)." else "Plug the Kobo into this phone with a USB-C cable (an OTG adapter for an older Kobo), tap Connect on the Kobo, then choose its drive. Or choose a folder a sync app (Syncthing on the Kobo) keeps its .kobo folder in.")
+            VSpace(8)
+            PillButton(if (folder != null) "Change drive or folder" else "Choose the Kobo's drive or folder", { pick.launch(null) }, outlined = folder != null)
+            VSpace(16)
+            Text("Over Wi-Fi", style = CpType.label, color = c.text)
+            Quiet("Kobo has no wireless file sharing of its own, so this needs an SSH server on the Kobo: NiLuJe's tools for Kobo (with NickelMenu to switch it on) run one beside Kobo's own reader, no KOReader needed. Then Readync reads the file whenever the Kobo is awake on this Wi-Fi.")
+            VSpace(8)
+            CpTextField(host, { host = it }, label = "The Kobo's address (Settings › Device information › IP)")
+            VSpace(6)
+            CpTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = "Port")
+            VSpace(6)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sign in with its empty root password", style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
+                CpToggle(blank, { blank = it }, "Sign in with its empty root password")
+            }
+            if (!blank) Quiet("Otherwise Readync makes a key: copy it and add it as one line of /usr/local/niluje/usbnet/etc/authorized_keys on the Kobo (NiLuJe's tools; another SSH package has its own place). Its SSH server lets anyone in without a password unless that's been turned off, so the empty password usually works as it is.", color = c.faint)
+            VSpace(8)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Save", { if (host.isNotBlank()) vm.setKoboSsh(host, port.toIntOrNull() ?: 22, "root", blank) }, outlined = false)
+                ssh?.publicKey?.takeIf { !blank }?.let { pub ->
+                    PillButton("Copy Readync's key", {
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText("Readync key", pub)) }
+                        vm.notify("Key copied", "Add it to the Kobo's authorized_keys.")
+                    })
+                }
+            }
+            if (kf.on(state)) {
+                VSpace(16)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Check now", { vm.checkKoboFile() })
+                    PillButton("Remove", { vm.removeKoboFile(); onRemoved() }, danger = true)
                 }
             }
         }

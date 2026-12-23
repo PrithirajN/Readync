@@ -31,6 +31,8 @@ data class MoonPosition(
     val title: String? = null,
     /** Its highlights, when its highlights file changed since last time (null: not read this time). */
     val highlights: List<MoonHighlight>? = null,
+    /** The book's author, when the source knows it (a Kobo's library file). */
+    val author: String? = null,
 )
 
 /** One Moon+ Reader highlight, from a book's ".an" file. [createdAt] is millis. */

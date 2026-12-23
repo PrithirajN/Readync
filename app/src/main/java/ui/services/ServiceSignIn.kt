@@ -65,7 +65,7 @@ fun ServerSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
             Text("Link ${t.name}", style = CpType.section, color = c.text)
             Quiet(login.help)
             VSpace(16)
-            CpTextField(server, { server = it.trim(); error = null }, "Server address", login.serverPlaceholder, keyboard = KeyboardType.Uri)
+            CpTextField(server, { server = it.trim(); error = null }, login.serverLabel, login.serverPlaceholder, keyboard = KeyboardType.Uri)
             login.userLabel?.let { label ->
                 VSpace(12)
                 CpTextField(user, { user = it; error = null }, label)

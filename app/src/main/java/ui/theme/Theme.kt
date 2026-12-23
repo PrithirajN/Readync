@@ -186,6 +186,61 @@ private val Dark = CpColors(
     inks = DarkInks,
 )
 
+
+/** Highlighter by night: ink navy, marker yellow and pink. The five markers, one per tab. */
+val HiDarkInks = listOf(
+    RisoInk(Color(0xFFFFE066), Color(0xFFFFE066)),
+    RisoInk(Color(0xFF8EC5FF), Color(0xFF8EC5FF)),
+    RisoInk(Color(0xFF7EE0B5), Color(0xFF7EE0B5)),
+    RisoInk(Color(0xFFFF8FA3), Color(0xFFFF8FA3)),
+    RisoInk(Color(0xFFC3A6FF), Color(0xFFC3A6FF)),
+)
+
+/** Highlighter by day: the same markers, a little deeper, with darker shades for text. */
+val HiLightInks = listOf(
+    RisoInk(Color(0xFFFFD43B), Color(0xFF7A5D00)),
+    RisoInk(Color(0xFF6CB2FF), Color(0xFF1D5FB8)),
+    RisoInk(Color(0xFF4FD49A), Color(0xFF0E7A53)),
+    RisoInk(Color(0xFFFF7A93), Color(0xFFB4234A)),
+    RisoInk(Color(0xFFB496FF), Color(0xFF6D4BD8)),
+)
+
+private val HiDark = CpColors(
+    page = Color(0xFF15172B), surface = Color(0xFF1A1D34), raised = Color(0xFF20233D),
+    text = Color(0xFFECEEFB), textMid = Color(0xFFD3D6EE), quiet = Color(0xFFA5A9CC), faint = Color(0xFF8186AE),
+    divider = Color(0xFF2A2E4D), track = Color(0xFF2C3052), toggleOff = Color(0xFF3A3E66),
+    hairline = Color(0x1FFFFFFF), field = Color(0xFF20233D),
+    accent = HiDarkInks[0].ink, accentText = HiDarkInks[0].text, accentTint = androidx.compose.ui.graphics.lerp(Color(0xFF15172B), HiDarkInks[0].ink, 0.2f),
+    accentRing = androidx.compose.ui.graphics.lerp(Color(0xFF15172B), HiDarkInks[0].ink, 0.5f),
+    error = Color(0xFFFF7B7B), errorText = Color(0xFFFFA3A3), good = Color(0xFF7EE0B5), warn = Color(0xFFFFE066),
+    cover = Color(0xFF262A48), isDark = true, wall = Color(0xFFFFE066),
+    screen = Color(0xFF20233D), screenText = Color(0xFFECEEFB), screenDim = Color(0xFFA5A9CC), screenOff = Color(0xFF2C3052),
+    keyTop = Color(0xFF262A48), keyBottom = Color(0xFF262A48), keyLedge = Color.Transparent, signalLedge = Color.Transparent,
+    ink = Color(0xFFECEEFB), onInk = Color(0xFF15172B), shade = Color(0x66000000), onAccent = Color(0xFF15172B), inks = HiDarkInks,
+)
+
+private val HiLight = CpColors(
+    page = Color(0xFFF8F4EA), surface = Color(0xFFFFFDF8), raised = Color(0xFFFFFDF8),
+    text = Color(0xFF15172B), textMid = Color(0xFF2E3150), quiet = Color(0xFF5D6180), faint = Color(0xFF7D8199),
+    divider = Color(0xFFE9E3D4), track = Color(0xFFEAE4D6), toggleOff = Color(0xFFCDCFDD),
+    hairline = Color(0x17000000), field = Color(0xFFF1ECDF),
+    accent = HiLightInks[0].ink, accentText = HiLightInks[0].text,
+    accentTint = androidx.compose.ui.graphics.lerp(Color(0xFFF8F4EA), HiLightInks[0].ink, 0.22f),
+    accentRing = androidx.compose.ui.graphics.lerp(Color(0xFFF8F4EA), HiLightInks[0].ink, 0.55f),
+    error = Color(0xFFD93B3B), errorText = Color(0xFFB42323), good = Color(0xFF1E9E6A), warn = Color(0xFFC98A00),
+    cover = Color(0xFFE9E3D4), isDark = false, wall = Color(0xFFFFD43B),
+    screen = Color(0xFF20233D), screenText = Color(0xFFECEEFB), screenDim = Color(0xFFA5A9CC), screenOff = Color(0xFF2C3052),
+    keyTop = Color(0xFFFFFDF8), keyBottom = Color(0xFFFFFDF8), keyLedge = Color.Transparent, signalLedge = Color.Transparent,
+    ink = Color(0xFF15172B), onInk = Color(0xFFFFFFFF), shade = Color(0x1F000000), onAccent = Color(0xFF15172B), inks = HiLightInks,
+)
+
+
+/** The day and night colours of the look that's on. */
+private fun paper(dark: Boolean) = when {
+    Look.hi -> if (dark) HiDark else HiLight
+    else -> if (dark) Dark else Light
+}
+
 /**
  * Prints [content] in one of the five spot inks: its keys, chosen chips, lights and links. Each
  * tab is printed in its own, so the colour says where you are. The second ink a stamp is
@@ -201,7 +256,8 @@ fun SectionInk(index: Int, content: @Composable () -> Unit) {
             accentText = i.text,
             accentTint = androidx.compose.ui.graphics.lerp(base.page, i.ink, if (base.isDark) 0.2f else 0.16f),
             accentRing = androidx.compose.ui.graphics.lerp(base.page, i.ink, 0.5f),
-            signalLedge = base.inks[(index + 2).mod(base.inks.size)].ink,
+            // Highlighter keys are flat: no second ink under them.
+            signalLedge = if (Look.flat) Color.Transparent else base.inks[(index + 2).mod(base.inks.size)].ink,
         )
     }
     CompositionLocalProvider(LocalCp provides c) {
@@ -219,7 +275,7 @@ private fun axes(res: Int, weight: Int, opsz: Float, italic: Boolean = false) =
         variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.Setting("opsz", opsz)))
 
 /** Literata: everything you read, set for text sizes. */
-val Body = FontFamily(
+private val RisoBody = FontFamily(
     axes(R.font.riso_literata, 400, 12f), axes(R.font.riso_literata, 500, 12f), axes(R.font.riso_literata, 600, 12f),
     axes(R.font.riso_literata, 700, 12f), axes(R.font.riso_literata, 800, 12f),
     axes(R.font.riso_literata_italic, 400, 12f, true), axes(R.font.riso_literata_italic, 600, 12f, true),
@@ -240,22 +296,41 @@ private fun fraunces(weight: Int, opsz: Float, italic: Boolean = false) =
  * vanished on the dotted paper ("H ow", "W ar", "11 4"); Fraunces keeps the old-style display
  * character with strokes that hold.
  */
-val Display = FontFamily(
+private val RisoDisplay = FontFamily(
     fraunces(500, 72f), fraunces(700, 72f), fraunces(900, 72f),
     fraunces(500, 72f, true), fraunces(700, 72f, true),
 )
 
 /** Fraunces cut for smaller headings. */
-val DisplaySmall = FontFamily(
+private val RisoDisplaySmall = FontFamily(
     fraunces(600, 18f), fraunces(700, 18f), fraunces(800, 18f),
     fraunces(600, 18f, true),
 )
 
 /** Literata cut for display, its heaviest: the big figures (its 1 keeps its flag). */
-val Figures = FontFamily(axes(R.font.riso_literata, 800, 72f), axes(R.font.riso_literata, 900, 72f))
+private val RisoFigures = FontFamily(axes(R.font.riso_literata, 800, 72f), axes(R.font.riso_literata, 900, 72f))
+
+/** IBM Plex Sans: the Highlighter look's one face, for reading and for titles. */
+private val HiSans = FontFamily(
+    variable(R.font.hi_plex, 400), variable(R.font.hi_plex, 500), variable(R.font.hi_plex, 600), variable(R.font.hi_plex, 700),
+    hiItalic(400), hiItalic(500), hiItalic(600), hiItalic(700),
+)
+
+@OptIn(ExperimentalTextApi::class)
+private fun hiItalic(weight: Int) =
+    Font(R.font.hi_plex_italic, FontWeight(weight), androidx.compose.ui.text.font.FontStyle.Italic, variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+/** Kalam: the Highlighter look's marker hand, for a word or two (the library's title). */
+val Marker = FontFamily(Font(R.font.hi_kalam, FontWeight.Bold))
+
+private fun pick(riso: FontFamily) = when { Look.hi -> HiSans; else -> riso }
+val Body: FontFamily get() = pick(RisoBody)
+val Display: FontFamily get() = pick(RisoDisplay)
+val DisplaySmall: FontFamily get() = pick(RisoDisplaySmall)
+val Figures: FontFamily get() = pick(RisoFigures)
 
 /** The UI face (Literata now; the name is kept so older screens keep compiling). */
-val Inter = Body
+val Inter: FontFamily get() = Body
 
 /** Lora: kept for share cards and posters, which have their own look. */
 val Lora = FontFamily(variable(R.font.lora, 500), variable(R.font.lora, 600), variable(R.font.lora, 700))
@@ -271,31 +346,64 @@ val Mono = FontFamily(Font(R.font.book_jura, FontWeight.Medium))
 /** Small capitals: capitals and lowercase both drawn as small caps, spaced a little. */
 private const val SmallCaps = "'smcp', 'c2sc', 'lnum'"
 
-object CpType {
-    val pageTitle = TextStyle(fontFamily = Display, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.4).sp)
-    val section = TextStyle(fontFamily = DisplaySmall, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.1).sp)
-    /** A small-caps label above a block, in the section's ink. */
+private object RisoType {
+    val pageTitle = TextStyle(fontFamily = RisoDisplay, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.4).sp)
+    val section = TextStyle(fontFamily = RisoDisplaySmall, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.1).sp)
     // Sentence case, not small capitals: a capitals label over every block read as a template (UI review, 4 Dec).
-    val eyebrow = TextStyle(fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.1.sp, fontFeatureSettings = "'lnum'")
-    val body = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 21.sp)
-    val bodyStrong = body.copy(fontWeight = FontWeight.SemiBold)
-    val small = TextStyle(fontFamily = Body, fontSize = 12.sp, lineHeight = 17.sp)
-    val label = TextStyle(fontFamily = Body, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
-    val chip = TextStyle(fontFamily = Body, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
-    /** Printed labels: small capitals, spaced. */
-    val mono = TextStyle(fontFamily = Body, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 0.7.sp, fontFeatureSettings = SmallCaps)
-    /** The big numbers: Bodoni at its blackest. */
-    val screenNumber = TextStyle(fontFamily = Figures, fontWeight = FontWeight.Black, fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-1).sp, fontFeatureSettings = "'lnum'")
-    val screenSmall = TextStyle(fontFamily = Figures, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 24.sp, fontFeatureSettings = "'lnum'")
-    /** Long reading text (descriptions): Literata, comfortable. */
-    val reading = TextStyle(fontFamily = Body, fontSize = 15.sp, lineHeight = 24.sp)
+    val eyebrow = TextStyle(fontFamily = RisoBody, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.1.sp, fontFeatureSettings = "'lnum'")
+    val body = TextStyle(fontFamily = RisoBody, fontSize = 14.sp, lineHeight = 21.sp)
+    val small = TextStyle(fontFamily = RisoBody, fontSize = 12.sp, lineHeight = 17.sp)
+    val label = TextStyle(fontFamily = RisoBody, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+    val chip = TextStyle(fontFamily = RisoBody, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+    val mono = TextStyle(fontFamily = RisoBody, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 0.7.sp, fontFeatureSettings = SmallCaps)
+    val screenNumber = TextStyle(fontFamily = RisoFigures, fontWeight = FontWeight.Black, fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-1).sp, fontFeatureSettings = "'lnum'")
+    val screenSmall = TextStyle(fontFamily = RisoFigures, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, lineHeight = 24.sp, fontFeatureSettings = "'lnum'")
+    val reading = TextStyle(fontFamily = RisoBody, fontSize = 15.sp, lineHeight = 24.sp)
+}
+
+/** Highlighter type: one sans face, plain sentence-case labels, no small capitals. */
+private object HiType {
+    val pageTitle = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp, letterSpacing = (-0.5).sp)
+    val section = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = (-0.2).sp)
+    val eyebrow = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
+    val body = TextStyle(fontFamily = HiSans, fontSize = 14.sp, lineHeight = 21.sp)
+    val small = TextStyle(fontFamily = HiSans, fontSize = 12.sp, lineHeight = 17.sp)
+    val label = TextStyle(fontFamily = HiSans, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+    val chip = TextStyle(fontFamily = HiSans, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+    val mono = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.2.sp)
+    val screenNumber = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.SemiBold, fontSize = 48.sp, lineHeight = 50.sp, letterSpacing = (-1).sp, fontFeatureSettings = "'tnum'")
+    val screenSmall = TextStyle(fontFamily = HiSans, fontWeight = FontWeight.SemiBold, fontSize = 21.sp, lineHeight = 24.sp, fontFeatureSettings = "'tnum'")
+    val reading = TextStyle(fontFamily = HiSans, fontSize = 15.sp, lineHeight = 24.sp)
+}
+
+object CpType {
+    val pageTitle: TextStyle get() = if (Look.hi) HiType.pageTitle else RisoType.pageTitle
+    val section: TextStyle get() = if (Look.hi) HiType.section else RisoType.section
+    /** A label above a block, in the section's ink. */
+    val eyebrow: TextStyle get() = if (Look.hi) HiType.eyebrow else RisoType.eyebrow
+    val body: TextStyle get() = if (Look.hi) HiType.body else RisoType.body
+    val bodyStrong: TextStyle get() = body.copy(fontWeight = FontWeight.SemiBold)
+    val small: TextStyle get() = if (Look.hi) HiType.small else RisoType.small
+    val label: TextStyle get() = if (Look.hi) HiType.label else RisoType.label
+    val chip: TextStyle get() = if (Look.hi) HiType.chip else RisoType.chip
+    /** Printed labels: small capitals, spaced (plain in Highlighter). */
+    val mono: TextStyle get() = if (Look.hi) HiType.mono else RisoType.mono
+    /** The big numbers. */
+    val screenNumber: TextStyle get() = if (Look.hi) HiType.screenNumber else RisoType.screenNumber
+    val screenSmall: TextStyle get() = if (Look.hi) HiType.screenSmall else RisoType.screenSmall
+    /** Long reading text (descriptions), comfortable. */
+    val reading: TextStyle get() = if (Look.hi) HiType.reading else RisoType.reading
 }
 
 object CpShapes {
-    // Lopsided corners, like blocks cut by hand for printing.
-    val card = RoundedCornerShape(topStart = 10.dp, topEnd = 24.dp, bottomEnd = 10.dp, bottomStart = 24.dp)
-    val control = RoundedCornerShape(topStart = 16.dp, topEnd = 7.dp, bottomEnd = 16.dp, bottomStart = 7.dp)
-    val screen = RoundedCornerShape(topStart = 10.dp, topEnd = 24.dp, bottomEnd = 10.dp, bottomStart = 24.dp)
+    // Riso: lopsided corners, like blocks cut by hand for printing. Highlighter: even, soft corners.
+    private val risoCard = RoundedCornerShape(topStart = 10.dp, topEnd = 24.dp, bottomEnd = 10.dp, bottomStart = 24.dp)
+    private val risoControl = RoundedCornerShape(topStart = 16.dp, topEnd = 7.dp, bottomEnd = 16.dp, bottomStart = 7.dp)
+    private val hiCard = RoundedCornerShape(16.dp)
+    private val hiControl = RoundedCornerShape(12.dp)
+    val card: RoundedCornerShape get() = if (Look.hi) hiCard else risoCard
+    val control: RoundedCornerShape get() = if (Look.hi) hiControl else risoControl
+    val screen: RoundedCornerShape get() = if (Look.hi) hiCard else risoCard
     val field = RoundedCornerShape(8.dp)       // rounded-lg
     val pill = RoundedCornerShape(50)          // rounded-full
     val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -333,8 +441,8 @@ private fun AccentThemeInner(seed: Int?, content: @Composable () -> Unit) {
 
 @Composable
 fun TrackerSyncTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val c = if (dark) Dark else Light
-    val scheme = if (dark) {
+    val c = paper(dark)
+    val scheme = if (c.isDark) {
         darkColorScheme(primary = c.accent, background = c.page, surface = c.surface, onSurface = c.text, onBackground = c.text, error = c.error)
     } else {
         lightColorScheme(primary = c.accent, background = c.page, surface = c.surface, onSurface = c.text, onBackground = c.text, error = c.error)
@@ -371,13 +479,14 @@ fun DarkGadget(content: @Composable () -> Unit) {
     val signal = LocalAccentSeed.current?.let { Palette.signalFrom(it, true) }
     // Keeps the section's ink (in its dark-paper form) and the book's colour.
     val i = outer.inks.indexOfFirst { it.ink == outer.accent }.coerceAtLeast(0)
-    val ink = DarkInks[i]
-    val c = Dark.copy(
-        wall = signal?.let { Color(it.accent) } ?: Dark.wall,
+    val night = paper(true)
+    val ink = night.inks[i]
+    val c = night.copy(
+        wall = signal?.let { Color(it.accent) } ?: night.wall,
         accent = ink.ink, accentText = ink.text,
-        accentTint = androidx.compose.ui.graphics.lerp(Dark.page, ink.ink, 0.2f),
-        accentRing = androidx.compose.ui.graphics.lerp(Dark.page, ink.ink, 0.5f),
-        signalLedge = DarkInks[(i + 2) % 5].ink,
+        accentTint = androidx.compose.ui.graphics.lerp(night.page, ink.ink, 0.2f),
+        accentRing = androidx.compose.ui.graphics.lerp(night.page, ink.ink, 0.5f),
+        signalLedge = if (Look.flat) Color.Transparent else night.inks[(i + 2) % 5].ink,
     )
     CompositionLocalProvider(LocalCp provides c) {
         MaterialTheme(colorScheme = darkColorScheme(primary = c.accent, background = c.page, surface = c.surface, onSurface = c.text, onBackground = c.text, error = c.error), content = content)

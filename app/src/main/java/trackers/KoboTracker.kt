@@ -28,7 +28,7 @@ object KoboTracker : Tracker {
     override val readsProgress = true
     override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
     override val bringsPositions = true
-    override val hint = "Your Kobo books and where you are in them"
+    override val hint = "Your Kobo books and where you are in them; your exact place back when it\u2019s the same edition"
     override val pairingHelp = "Open kobo.com/activate on any device, sign in to Kobo if it asks, and enter the code. Readync signs in as a Kobo e-reader would; your password never comes here."
 
     private const val STORE = "https://storeapi.kobo.com"
@@ -71,7 +71,8 @@ object KoboTracker : Tracker {
         val cred = JSONObject().put("device", st.getString("device")).put("serial", st.getString("serial"))
             .put("access", auth.str("AccessToken")).put("refresh", auth.str("RefreshToken")).put("userKey", auth.str("UserKey") ?: userKey)
             .put("userId", query.getQueryParameter("userId"))
-        return DevicePoll.Linked(SignInResult(cred.toString(), email ?: "Kobo account"))
+        // Kobo often sends a blank email now (kobo-book-downloader notes it too).
+        return DevicePoll.Linked(SignInResult(cred.toString(), email?.takeIf { it.isNotBlank() } ?: "Kobo account"))
     }
 
     private fun deviceAuth(device: String, serial: String, userKey: String): JSONObject {
@@ -115,7 +116,7 @@ object KoboTracker : Tracker {
     // ---- your books ----
 
     /** A Kobo book: its entitlement id (what reading states go by), title, authors, cover, place and status. */
-    private class KBook(val id: String, val title: String, val author: String?, val cover: String?, val percent: Int?, val status: String?, val modified: Long, val isbn: String?, val audio: Boolean, val revision: String? = null)
+    private class KBook(val id: String, val title: String, val author: String?, val cover: String?, val percent: Int?, val status: String?, val modified: Long, val isbn: String?, val audio: Boolean, val revision: String? = null, val source: String? = null)
 
     private val library = LibraryCache<List<KBook>>()
 
@@ -162,6 +163,7 @@ object KoboTracker : Tracker {
                 pct, rs?.optJSONObject("StatusInfo")?.str("Status"), isoSeconds(rs?.opt("LastModified")),
                 m.str("Isbn"), v.optJSONObject("BookEntitlement")?.str("Accessibility") == "Audio" || m.str("AudiobookDuration") != null,
                 m.str("RevisionId") ?: v.optJSONObject("BookEntitlement")?.str("RevisionId") ?: m.str("EntitlementId"),
+                rs?.optJSONObject("CurrentBookmark")?.optJSONObject("Location")?.str("Source"),
             )
         }
     }
@@ -194,29 +196,61 @@ object KoboTracker : Tracker {
         return RemotePosition(f, f >= 0.99, b.modified.takeIf { it > 0 } ?: (System.currentTimeMillis() / 1000))
     }
 
-    private fun putState(session: Session, link: Link, percent: Int, status: String) {
+    /**
+     * One reading state to Kobo. A place goes only as Kobo itself keeps one, with its Location (the
+     * chapter file and Kobo span): a bare percentage makes a Kobo open the book at its start
+     * (19 Dec, seen by Calibre-Web, BookOrbit and others that write Kobo states). With no
+     * [bookmark], only the status changes and Kobo's own place is left as it is.
+     */
+    private fun putState(session: Session, link: Link, status: String, bookmark: JSONObject?) {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val now = java.time.Instant.now().toString()
-        val st = JSONObject().put("EntitlementId", id).put("LastModified", now)
+        val st = JSONObject().put("EntitlementId", id).put("LastModified", now).put("PriorityTimestamp", now)
             .put("StatusInfo", JSONObject().put("Status", status).put("LastModified", now))
-            .put("CurrentBookmark", JSONObject().put("ProgressPercent", percent).put("ContentSourceProgressPercent", percent).put("LastModified", now))
+        bookmark?.let { st.put("CurrentBookmark", it.put("LastModified", now)) }
         val template = resources(session).str("reading_state") ?: "$STORE/v1/library/{Ids}/state"
         call(session, "PUT", template.replace("{Ids}", id), JSONObject().put("ReadingStates", JSONArray().put(st)).toString())
         library.clear()
     }
 
+    /**
+     * Your exact place as a Kobo bookmark, worked out from the book's EPUB here (the one KOReader
+     * or CrossPoint reads) and KOReader's exact place. Only when the chapter Kobo last had open is a
+     * file of this EPUB too, so it's the same edition with the same files; null otherwise.
+     */
+    private fun exactBookmark(b: KBook, link: Link, percent: Int): JSONObject? {
+        val kobosFile = b.source ?: return null
+        val exact = ExactPositions.of(link.document) ?: return null
+        val bytes = io.github.prithirajn.readync.source.BookFiles.read(io.github.prithirajn.readync.source.BookFiles.key(link.document)) ?: return null
+        return runCatching {
+            val book = EpubCfi.cached("kobo-place:${link.document}") { bytes }
+            // Kobo names the file as a path in the EPUB; keep to its form (full, or under a folder).
+            val entry = book.entries.keys.firstOrNull { it == kobosFile } ?: book.entries.keys.firstOrNull { it.endsWith("/$kobosFile") } ?: return null
+            val folder = entry.removeSuffix(kobosFile)
+            val place = EpubCfi.koboPlace(book, exact.first)
+            if (kotlin.math.abs(place.inBook - percent / 100.0) > 0.05) return null
+            if (!place.source.startsWith(folder)) return null
+            JSONObject().put("ProgressPercent", percent).put("ContentSourceProgressPercent", Math.round(place.inChapter * 100).toInt())
+                .put("Location", JSONObject().put("Value", place.span).put("Type", "KoboSpan").put("Source", place.source.removePrefix(folder)))
+        }.getOrNull()
+    }
+
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
-        val b = book(session, link)
-        if (b != null && b.percent == percent) return
-        putState(session, link, percent.coerceIn(0, 100), if (percent >= 100) "Finished" else "Reading")
+        val b = book(session, link) ?: return
+        if (b.percent == percent) return
+        val p = percent.coerceIn(0, 100)
+        if (p >= 100) { if (statusOf(b.status) != ReadStatus.FINISHED) putState(session, link, "Finished", null); return }
+        // Without an exact place nothing goes: Kobo keeps its own.
+        val bookmark = exactBookmark(b, link, p) ?: return
+        putState(session, link, "Reading", bookmark)
     }
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {
         val b = book(session, link)
         if (statusOf(b?.status) == status) return
         when (status) {
-            ReadStatus.FINISHED -> putState(session, link, 100, "Finished")
-            ReadStatus.READING -> putState(session, link, b?.percent ?: 0, "Reading")
+            ReadStatus.FINISHED -> putState(session, link, "Finished", null)
+            ReadStatus.READING -> putState(session, link, "Reading", null)
             else -> {}
         }
     }

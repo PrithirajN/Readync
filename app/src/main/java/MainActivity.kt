@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
             TrackerSyncTheme {
                 io.github.prithirajn.readync.ui.ProvideAppInsets {
                     AppRoot()
+                    io.github.prithirajn.readync.ui.SiteCheck()
                 }
             }
         }
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        io.github.prithirajn.readync.ui.InBrowserPage.restore(this)
         io.github.prithirajn.readync.ai.LocalModel.onScreen = true
         // The recent-apps card wears the same icon colour as the app (not the one it was opened from).
         io.github.prithirajn.readync.ui.IconSwitcher.applyToTask(this)

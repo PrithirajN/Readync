@@ -81,7 +81,7 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
             DebugTimed("header") { TabHeader(null, "Stats", headerTap) }
         }
         // Play: today's little apps (vibe check, yesterday's scratch card, the seven doors…) and all of them.
-        item(key = "play", contentType = "play") { PlayStrip(state) }
+        if (!io.github.prithirajn.readync.ui.theme.Look.hi) item(key = "play", contentType = "play") { PlayStrip(state) }
         activityInsights(vm, state, data, recapOpen, { recapOpen = false }, views) { reviewRefresh++ }
         // How your reading matches a friend's.
         // Shelf match moved to Discover › Deals, beside gift ideas (one place for a friend's shelves).

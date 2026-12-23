@@ -98,6 +98,9 @@ object KoSidecar {
         return KoHighlightsClient.parse(path, json.toString())?.copy(
             path = path, documentId = docId, bookName = name, title = title, author = authors,
             pages = (root["doc_pages"] as? Double)?.toInt()?.takeIf { it > 0 },
+            // KOReader's book status page: its stars and review ("summary" = { rating = 4, note = "…" }).
+            rating = ((root["summary"] as? Map<*, *>)?.get("rating") as? Double)?.takeIf { it in 1.0..5.0 },
+            review = ((root["summary"] as? Map<*, *>)?.get("note") as? String)?.trim()?.takeIf { it.isNotEmpty() },
             // The book file: the ".sdr" folder's name plus the extension in "metadata.<ext>.lua".
             fileName = fromFolder?.let { stem ->
                 path.substringAfterLast('/').removePrefix("metadata.").removeSuffix(".lua").takeIf { it.isNotEmpty() && !it.contains('/') }?.let { "$stem.$it" }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Highlighter icon paper: dark, a notebook page (ruled lines, margin). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#15172B" android:pathData="M0,0 H108 V108 H0 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,24 H94 V24.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,33 H94 V33.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,42 H94 V42.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,51 H94 V51.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,60 H94 V60.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,69 H94 V69.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,78 H94 V78.7 H14 Z" />
+    <path android:fillColor="#299CC8FF" android:pathData="M14,87 H94 V87.7 H14 Z" />
+    <path android:fillColor="#52FF8FA3" android:pathData="M30,10 H30.7 V98 H30 Z" />
+</vector>

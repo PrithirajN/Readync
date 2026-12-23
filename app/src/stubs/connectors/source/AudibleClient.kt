@@ -18,7 +18,13 @@ class AudibleClient(@Suppress("unused") private val account: AudibleAccount) {
     }
     data class Library(val account: AudibleAccount, val titles: List<Title>)
 
-    fun library(@Suppress("UNUSED_PARAMETER") known: Set<String> = emptySet()): Library = throw ServiceException(NOT_HERE)
+    data class Chapter(val title: String, val startMs: Long, val lengthMs: Long)
+    data class Chapters(val list: List<Chapter>, val runtimeMs: Long) {
+        fun at(@Suppress("UNUSED_PARAMETER") ms: Long): Triple<Int, String, Double>? = null
+    }
+    fun lastPositions(@Suppress("UNUSED_PARAMETER") asins: Collection<String>): Map<String, Pair<Long, Long>> = emptyMap()
+    fun chapters(@Suppress("UNUSED_PARAMETER") asin: String): Chapters? = null
+    fun library(@Suppress("UNUSED_PARAMETER") known: Set<String> = emptySet(), @Suppress("UNUSED_PARAMETER") history: Boolean = false): Library = throw ServiceException(NOT_HERE)
     fun deregister() {}
 
     companion object {

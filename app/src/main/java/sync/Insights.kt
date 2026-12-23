@@ -119,6 +119,8 @@ object Insights {
         data class Rate(val documents: List<String>) : Need
         /** A reading source (Kindle, Libby, KOSync, CrossPoint) that isn't answering. */
         data class Source(val name: String, val detail: String, val page: String? = null) : Need
+        /** ARCs whose review is due (or that archive) within a week, or are overdue. */
+        data class Arcs(val documents: List<String>) : Need
     }
 
     fun needs(s: Snapshot, nowSec: Long = System.currentTimeMillis() / 1000): List<Need> {
@@ -144,6 +146,8 @@ object Insights {
         if (asks.isNotEmpty()) out += Need.Positions(asks)
         val rate = FinishFlow.toRate(s.books.values, nowSec).map { it.document }
         if (rate.isNotEmpty()) out += Need.Rate(rate)
+        val arcs = io.github.prithirajn.readync.source.Arcs.dueSoon(s, days = 7).map { it.first }
+        if (arcs.isNotEmpty()) out += Need.Arcs(arcs)
         return out
     }
 }

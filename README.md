@@ -42,26 +42,26 @@ Read on your e-reader, a reading app, audiobooks or paper. Readync marks your pr
 <tr>
 <td width="25%" valign="top">
 
-**🎧 Audiobook and book, at one place**<br>
-<sub>Your phone's own voice reads the stretch of the book and finds it in the narrator's audio, so the place is exact to the sentence; chapters numbered differently are matched too.</sub>
+**📚 Every book on your Kobo**<br>
+<sub>Books you copied on yourself too: Readync reads the Kobo's own library file (by cable, Syncthing or Wi-Fi) for your place, finished books and highlights.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**📖 Your copy, from anywhere**<br>
-<sub>Give a book its EPUB from your catalogs, a file on your phone, or straight off your CrossPoint over Wi-Fi.</sub>
+**🔗 Eight new places**<br>
+<sub>Readwise Books, Storyteller, NeoDB, Popfeed, Understory, Oku and Screvi, and Readwise's highlights coming back onto your books.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**🏆 Series and awards**<br>
-<sub>From ISFDB: a book's series and the awards it won or was up for, on its page.</sub>
+**📬 Review copies and alerts**<br>
+<sub>NetGalley, Edelweiss+, BookSirens and Booksprout shelves in your library with their deadlines; a note when authors or genres you follow have something new.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**📈 Seekquel and Audiobookshelf**<br>
-<sub>Seekquel gets your pages and the chapter you reached each day; Audiobookshelf signs in with your username and password.</sub>
+**🖍️ The Highlighter look**<br>
+<sub>Headings marked with a highlighter as you arrive on a page, with its own app icon. New installs start in it.</sub>
 
 </td>
 </tr>
@@ -139,7 +139,7 @@ Step-by-step guides are on [readync.github.io/guides](https://readync.github.io/
 Turn on **Progress sync** in KOReader (Tools › Progress sync), add the same KOSync server under **Sync › Sources › KOReader (KOSync)** in Readync, and link your tracker. No KOReader plugin needed. Guides: [StoryGraph](https://readync.github.io/koreader-storygraph) · [Goodreads](https://readync.github.io/koreader-goodreads) · [Hardcover](https://readync.github.io/koreader-hardcover)
 
 ### How do I sync a Kobo with Goodreads or StoryGraph?
-Add your Kobo account under **Sync › Sources › Kobo** (a code at kobo.com/activate), then link your tracker. Your Kobo's place goes on by itself. Guides: [Goodreads](https://readync.github.io/kobo-goodreads) · [StoryGraph](https://readync.github.io/kobo-storygraph)
+Add your Kobo account under **Sync › Sources › Kobo** (a code at kobo.com/activate), then link your tracker. Your Kobo's place goes on by itself. For books you copied onto the Kobo yourself, add **Kobo e-reader** too: it reads the Kobo's own library file (plug it into your phone, or over Wi-Fi). Guides: [Goodreads](https://readync.github.io/kobo-goodreads) · [StoryGraph](https://readync.github.io/kobo-storygraph)
 
 ### How do I sync an Xteink (CrossPoint) e-reader with Goodreads or StoryGraph?
 Sign in to Readync with your CrossPoint Sync account and link your tracker; highlights and bookmarks come too. Guides: [Goodreads](https://readync.github.io/crosspoint-goodreads) · [StoryGraph](https://readync.github.io/crosspoint-storygraph)
@@ -204,7 +204,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Rate once, everywhere**: stars in tenths and a Markdown review, spoiler tags included.
 - **Check before sending** (optional): mark each new highlight fine, a spoiler or private. No AI.
 - **One highlight, one tracker**: send a single passage to just the tracker you pick, even one with Send highlights off, or from a book you haven't sent anywhere. Highlights made before you turned Send highlights on can be sent too, in a tap. Where a tracker can be read back (Hardcover, StoryGraph), it's checked first so nothing doubles.
-- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or your own webhook (with a token, and your progress and finishes too) after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
+- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Screvi, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or your own webhook (with a token, and your progress and finishes too) after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
 - **Snap a page** from a paper book or a screenshot and the highlighted passage is saved.
 
 <details>
@@ -214,6 +214,8 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - Hardcover, StoryGraph and Seekquel get highlights by default; Goodreads, Pagebound and Fable when you turn them on.
 - A spoiler goes behind Fable's, Pagebound's and Threads' spoiler tap, to private journals as it is, and to Goodreads and Micro.blog held back or with a warning, as you choose. Waiting highlights show on the Highlight of the day card and each book's Highlights tab.
 - Readwise gets them for its daily review; Notion gets a page per book with its cover; Obsidian gets a Markdown note per book, keeping anything you write around it.
+- Screvi gets them too once you approve a code in Screvi (beta): CrossPoint books land on the same file there when it came from Screvi's catalog.
+- Readwise's own highlights (Kindle, Apple Books, Kobo, paper) can come back onto the same books here, with a switch on its export page; books that aren't in your library aren't added.
 </details>
 
 </details>
@@ -229,11 +231,15 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **E-readers**: CrossPoint Sync, or KOReader through a KOSync server (your own included: a certificate you made is trusted once it's installed on the phone). No CrossPoint? Pick "I don't use CrossPoint" at sign-in and start from any other source.
 - **One "Add a source" list** under Sync, with each service's own icon, grouped and tagged (e-reader, reading app, audiobooks, server…) and searchable.
 - **KOReader highlights, notes and bookmarks** from its own files on the same phone, over your Wi-Fi from KOReader on a Kindle, Kobo or PocketBook (its built-in SSH server, no plugin), or from HighlightSync / AnnotationSync on WebDAV.
+- **KOReader ratings and reviews**: the stars and review on KOReader's book status page are read from its own files (on the same phone, or over Wi-Fi with its SSH server) and go to your trackers, when the book has none in Readync yet.
+- **KOReader with nothing installed, through its own Calibre connection**: tap *Receive from KOReader* in Readync, then *Calibre › Connect* in KOReader (on home Wi-Fi or your phone's hotspot). KOReader finds Readync by itself; with its Calibre inbox set to the reader's whole storage, every book it has opened comes in: where you are, highlights, notes, bookmarks, rating and review, wherever KOReader keeps its book settings. Readync only reads; an optional password keeps other devices out.
 - **Moon+ Reader** through its WebDAV sync, and **Librera** through its sync folder.
 - **Paper books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours.
-- **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Share a story's page from your browser (an AO3 work, say) to Readync and it's added as a book, with its title, author and cover. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Backup).
+- **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Share a story's page from your browser (an AO3 work, say) to Readync and it's added as a book, with its title, author and cover. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Sources › Web novels you follow).
+- **ARC reviews** (beta): your shelf on NetGalley, Edelweiss+, BookSirens or Booksprout comes in as books, each with when its review is due or it archives. Reminders three days before, "Needs you" when one is close, the deadline on the book and in your library, and your feedback ratio in Stats. Give feedback copies your review and opens the site's form; Readync never sends anything to these sites (Sync › Sources › ARC reviews). Past ARCs (NetGalley's Feedback Sent) come in too, from your trackers when they have them, so nothing is added or sent twice.
+- **Your alerts** (Discover › Releases › Settings): follow any author, read or not, and genres; you hear of their newly announced books once, and, with NetGalley linked, when it lists a new book by an author you follow.
 - **Send to CrossPoint** over your Wi-Fi (Sync › Devices): a book's copy, an EPUB from any app or catalog, or a web novel. **Find a web novel** on Royal Road, Scribble Hub or AO3 (search, a link, or Royal Road's lists by genre), download it as one EPUB with a cover, and **Update** / **Check all** / **Update all** add only new chapters, with your reading place and highlights kept.
-- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Spotify, Storytel and Micro.blog.
+- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Readwise Books, Storyteller, Spotify, Storytel, hoopla, Everand and Micro.blog.
 - **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue; trades, graphic novels and one-shots as books of their own, by your page in them), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved in Mihon's folder: within seconds) or automatically, sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
 - **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources: your place both ways, its highlights brought in, and your Google Books shelves kept too.
 
@@ -357,6 +363,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 </details>
 
 ### 🪄 Everyday touches
+- **Two looks**: Riso (printed paper and bright inks) or Highlighter (calm ink navy at night, clean white by day, with marker yellow and pink: your last highlight marked on the Library, progress drawn as marker strokes). Pick one in Sync › Settings › Sync settings › Look.
 - **Backups on a schedule** to the phone, Google Drive or WebDAV, ready to carry on from on a new phone.
 - **Widgets, Live Updates**, a Quick Settings tile, and touches you can feel.
 - **New versions told to you**: a notification and a popup with what's new when an update is out (once per version; turn it off in Settings › App update). Update opens Obtainium, or the release page.
@@ -430,6 +437,11 @@ Either way, you stay signed in to all your trackers.
 | BookWyrm | both ways | both ways (quotes) | ✅ | ✅ |
 | Open Library | — (it has none) | your private note | stars | ✅ (Stopped Reading for books you didn't finish) |
 | Kitsu | both ways (by chapter) | — | ✅ (out of 20) | — |
+| NeoDB | ✅ | — | ✅ (stars and your comment; a long review as a NeoDB review) | ✅ |
+| Popfeed (Bluesky) | ✅ | — | ✅ (a Popfeed review) | ✅ |
+| Understory (beta) | ✅ (as a percentage) | — | ✅ | ✅ |
+| Oku (beta) | your shelf (Oku has no progress) | ✅ (on the book, public) | recommend yes/no, and your review | — |
+| MangaUpdates | ✅ (the chapter you've reached, on your Reading list) | — | — | — |
 
 ### Where your reading comes from
 
@@ -438,12 +450,14 @@ Either way, you stay signed in to all your trackers.
 | CrossPoint Sync | ✅ | ✅ | Your CrossPoint Sync account |
 | KOReader (KOSync) | ✅ | — | KOReader's own KOSync server or a self-hosted one |
 | KOReader on the same phone | — | ✅ | Its own files, no plugin needed |
+| KOReader through its Calibre connection | — | ✅ | Kindle, Kobo, PocketBook, Android; nothing installed, same Wi-Fi or hotspot |
 | KOReader elsewhere | ✅ (AnnotationSync) | ✅ | Over Wi-Fi through KOReader's own SSH server (no plugin), or the HighlightSync or AnnotationSync plugin on Koofr or any WebDAV |
 | Moon+ Reader | ✅ | ✅ | Its WebDAV sync (a free Koofr account works), read only |
 | Librera | ✅ | — | Its sync folder (Google Drive or another sync app keeps it current), read only |
 | Physical books | ✅ | ✅ | A photo of the page (page number and highlighted passage), barcode to add |
 | Reading timer | ✅ | — | Pages and minutes from a timed session |
 | MyAnimeList | ✅ (manga, both ways) | — | Your manga list read in, chapters you read sent back; MAL needs your own free API client ID |
+| AniList | ✅ (manga, by chapter) | — | Your AniList list read in: Mihon on any device sends each chapter to AniList, and Readync picks it up from there |
 | Mihon on this phone | ✅ (manga and comics) | — | A backup shared to Readync, or its backup folder |
 | Mihon on another device | ✅ (manga and comics) | — | The small Send to Readync app there (or readync.github.io/send), paired once with a QR code |
 
@@ -463,11 +477,16 @@ Either way, you stay signed in to all your trackers.
 | Grimmory / BookLore | both ways | — | Through Grimmory's (or BookLore's) KOReader sync; the KOReader username and password made there |
 | Calibre-Web | both ways | — | Through Calibre-Web Automated's KOReader sync (3.1+); your own Calibre-Web sign-in |
 | Stump | both ways | — | Through Stump's KOReader sync; an API key made in Stump |
-| Kobo | both ways | brought in (Kobo store books) | Your Kobo account's reading states, signed in with a code at kobo.com/activate; the e-reader and app pick it up when they sync |
+| Kobo | brought in; your exact place goes back when Readync has the same edition's EPUB (as Kobo keeps places, to the sentence) | brought in (Kobo store books) | Your Kobo account's reading states, signed in with a code at kobo.com/activate; the e-reader and app pick it up when they sync. Without an exact place, Kobo's own is left alone |
+| Kobo e-reader (its library file) | read only | ✅ (with your notes) | Every book on the Kobo, ones you copied on yourself too (which Kobo's account never sees), with how far you are, finished books and highlights; the Kobo plugged into the phone by cable, a sync app's folder (Syncthing on the Kobo), or over Wi-Fi from an SSH server on the Kobo itself (NiLuJe's tools, no KOReader needed); the file is only read |
 | PocketBook Cloud | read only | — | Where you are on your PocketBook e-reader and app |
 | Plex audiobooks | both ways | — | Audiobooks in a Plex music library (Prologue, Plexamp); signed in with a code at plex.tv/link |
 | Storytel | both ways | — | Your Storytel bookshelf's audiobooks (beta: Storytel has no public API) |
+| hoopla | read only | ✅ (with your notes) | What you've borrowed from your library's hoopla, ebooks and audiobooks; sign in on hoopla's own page (your password is never seen or kept) |
+| Everand | read only | ✅ | Your Saved list and reading history, with which you've finished; sign in on everand.com (your password is never seen or kept) |
 | Readwise Reader | both ways | ✅ | Highlights on the book's document; finished books archived; an edit in Reader doesn't count as reading |
+| Readwise Books | both ways (through reading sessions) | — | Your books there with their place, shelf, dates and rating come in; your shelf, dates, rating, review and CrossPoint's reading sessions go there, none twice (beta) |
+| Storyteller | both ways | — | Your place in each book, read or listened, and To read / Reading / Read; a place goes there for CrossPoint books with their file on the phone; your Storyteller username and password (beta) |
 | Spotify audiobooks | read only | — | Listening ahead moves the book; Resume in Spotify |
 | Micro.blog | ✅ | ✅ | Currently reading and Finished reading shelves |
 
@@ -648,8 +667,9 @@ Yes. Turn on Moon+ Reader's sync to WebDAV (a free Koofr account works), then co
 <details>
 <summary><b>Can I track physical books?</b></summary>
 
-Yes. Add the book (or scan its barcode), then snap a photo of the page you're on or type the page
-number. The update goes to all your trackers.
+Yes. Add the book (or scan its barcode), say whether you're reading it in print, as an ebook or as an
+audiobook, then snap a photo of the page you're on or type the page number or a percentage. The
+update goes to all your trackers, and trackers that keep a format get yours.
 </details>
 
 ## Source code

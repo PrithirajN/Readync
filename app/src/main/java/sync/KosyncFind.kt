@@ -1,6 +1,7 @@
 package io.github.prithirajn.readync.sync
 
 import io.github.prithirajn.readync.data.Book
+import io.github.prithirajn.readync.data.LinkSource
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.source.CrossPointClient
 import io.github.prithirajn.readync.source.KosyncClient
@@ -74,9 +75,59 @@ object KosyncFind {
         return (names.take(3).flatMap { n -> exts.map { "$n.$it" } } + names.drop(3).flatMap { n -> listOf("$n.epub", "$n.kepub.epub") }).distinct()
     }
 
+    /**
+     * Every file name worth trying for a book: as it's named here, then as your trackers have it
+     * (19 Dec, a report: a book typed in as "sometimes I lie" by "Alice feeney" never matched its
+     * "Sometimes I Lie - Alice Feeney.epub"; a file name's ID changes with every capital letter),
+     * then capitalised like a title. The likeliest shapes of each come first.
+     */
+    fun namesFor(title: String, author: String?, matched: List<Pair<String?, String?>> = emptyList(), seriesNumber: String? = null): List<String> {
+        val pairs = ArrayList<Pair<String, String?>>()
+        pairs += title to author
+        for ((t, a) in matched) if (!t.isNullOrBlank()) pairs += t to (a?.takeIf { it.isNotBlank() } ?: author)
+        pairs += titleCase(title) to author?.let { titleCase(it) }
+        val lists = pairs.distinct().map { (t, a) -> candidates(t, a) }
+        val numbered = numbered(pairs.map { it.first }.distinct(), seriesNumber)
+        // The first few of each, then the rest, so a capitalised match isn't left past the budget.
+        return (lists.flatMap { it.take(5) } + numbered + lists.flatMap { it.drop(5) }).distinct()
+    }
+
+    /**
+     * Series-numbered names, the way BookOrbit files a book under Series/<series>/ (19 Dec, a
+     * report: "01.00 - Because I Killed Him.epub", the author left out as the folder has it).
+     */
+    fun numbered(titles: List<String>, seriesNumber: String?): List<String> {
+        val n = seriesNumber?.trim()?.toDoubleOrNull()?.takeIf { it >= 0 && it < 1000 } ?: return emptyList()
+        val whole = n.toLong()
+        val frac = Math.round((n - whole) * 100).toInt()
+        val prefixes = listOf(
+            "%02d.%02d".format(whole, frac),
+            if (frac == 0) "%02d".format(whole) else "%02d.%02d".format(whole, frac).trimEnd('0'),
+            if (frac == 0) "$whole" else n.toString(),
+        ).distinct()
+        val ts = titles.map { it.trim() }.filter { it.isNotEmpty() }.flatMap { listOf(it, clean(it)) }.distinct()
+        return ts.flatMap { t -> prefixes.map { p -> "$p - $t.epub" } } + ts.flatMap { t -> prefixes.take(1).map { p -> "$p - $t.kepub.epub" } }
+    }
+
+    private val seriesPrefix = Regex("^\\d{1,3}(\\.\\d{1,2})?\\s*-\\s+")
+
+    private val small = setOf("a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "the", "to", "with")
+
+    /** "sometimes i lie" -> "Sometimes I Lie": first and last words and all but the small ones capitalised; words already capitalised inside (McCarthy) kept. */
+    fun titleCase(s: String): String {
+        val words = s.trim().split(Regex("\\s+"))
+        return words.mapIndexed { i, w ->
+            val lower = w.lowercase()
+            if (i != 0 && i != words.lastIndex && lower in small) lower
+            else w.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }.joinToString(" ")
+    }
+
     /** "The Way of Kings - Brandon Sanderson.epub" -> (title, author), the way such names usually go. */
     fun fromFileName(name: String): Pair<String, String?> {
         val base = name.trim().substringAfterLast('/').replace(Regex("(?i)\\.(kepub\\.epub|epub|pdf|mobi|azw3|fb2|cbz|txt)$"), "").replace('_', ':').trim()
+            // "01.00 - Because I Killed Him": a series number in front, not an author.
+            .let { b -> b.replace(seriesPrefix, "").ifBlank { b } }
         val parts = base.split(" - ").map { it.trim() }.filter { it.isNotEmpty() }
         return when {
             parts.size >= 2 -> parts.first() to parts.drop(1).joinToString(", ")
@@ -149,11 +200,11 @@ internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true)
         var budget = KosyncFind.MAX_GUESSES
         val todo = snap.books.values
             .filter { b -> b.title != null && b.origin != KosyncFind.ORIGIN && b.document !in snap.kosyncIds && b.status != ReadStatus.TO_READ }
-            .filter { b -> now - (snap.extras["kosync.tried.${b.document}"]?.toLongOrNull() ?: 0L) > KosyncFind.RETRY_S }
+            .filter { b -> now - (snap.extras["kosync.tried3.${b.document}"]?.toLongOrNull() ?: 0L) > KosyncFind.RETRY_S }
             .sortedByDescending { it.timestamp }
         for (b in todo) {
             if (budget <= 0) break
-            val names = KosyncFind.candidates(b.title!!, b.author)
+            val names = KosyncFind.namesFor(b.title!!, b.author, snap.links.values.filter { it.document == b.document && it.source != LinkSource.NONE }.map { it.title to it.author }, snap.facts[b.document]?.seriesNumber)
             var hit: String? = null
             for (n in names) {
                 if (budget-- <= 0) break
@@ -161,7 +212,7 @@ internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true)
                 if (id in taken) continue
                 if (client.progress(id) != null) { hit = id; break }
             }
-            tried["kosync.tried.${b.document}"] = now.toString()
+            tried["kosync.tried3.${b.document}"] = now.toString()
             if (hit != null) { links.getOrPut(b.document) { ArrayList() } += hit; taken += hit; guessed++ }
         }
     }

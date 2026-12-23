@@ -76,8 +76,8 @@ internal fun WaitingRoom(
                     picked -> "Picked from the shelf"
                     out -> "Out now"
                     else -> "Next you're waiting for"
-                }.uppercase(),
-                style = CpType.eyebrow, color = ink.text,
+                }.let { if (io.github.prithirajn.readync.ui.theme.Look.hi) it else it.uppercase() },
+                style = if (io.github.prithirajn.readync.ui.theme.Look.hi) CpType.eyebrow.copy(fontFamily = io.github.prithirajn.readync.ui.theme.Marker, fontSize = 18.sp) else CpType.eyebrow, color = ink.text,
             )
             VSpace(8)
             Row {

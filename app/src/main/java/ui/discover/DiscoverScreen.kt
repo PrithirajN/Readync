@@ -86,6 +86,11 @@ private fun DiscoverHeader(section: DiscoverSection, onPick: (DiscoverSection) -
     val view = LocalView.current
     Column {
         TabHeader(null, "Discover")
+        if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+            val all = DiscoverSection.entries
+            HiUnderlineTabs(all.map { it.label }, all.indexOf(section), { i -> if (all[i] != section) onPick(all[i]) }, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+            return@Column
+        }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

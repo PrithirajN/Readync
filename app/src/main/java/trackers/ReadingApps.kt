@@ -158,7 +158,7 @@ object Anchors {
         "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
     private val romans = Regex("^(?=[ivxlc]+$)c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
 
-    private fun roman(s: String): Int? {
+    internal fun roman(s: String): Int? {
         if (!romans.matches(s)) return null
         val v = mapOf('i' to 1, 'v' to 5, 'x' to 10, 'l' to 50, 'c' to 100)
         var total = 0

@@ -306,6 +306,14 @@ object KoHighlightSync {
                 continue
             }
             docs[f.path] = b.document
+            // The rating and review on KOReader's book status page (20 Dec, asked by a user): taken
+            // only where the book has none here, so one given in Readync is never replaced. They go
+            // to the trackers like any other.
+            if ((f.rating != null && b.rating == null) || (f.review != null && b.review.isNullOrBlank())) {
+                val nb = b.copy(rating = b.rating ?: f.rating, review = b.review?.takeIf { it.isNotBlank() } ?: f.review)
+                books[b.document] = nb
+                b = nb
+            }
             // Its page bookmarks, as the file has them now (several files for one book: all of them).
             val others = docs.filter { it.value == b.document && it.key != f.path }.keys
             marks[b.document] = (f.bookmarks + (if (others.isEmpty()) emptyList() else (s.koBookmarks[b.document] ?: emptyList()))).distinctBy { it.page }

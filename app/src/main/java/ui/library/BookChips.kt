@@ -74,9 +74,16 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
     val deviceLabel = deviceLine(state, book, deviceLive)?.takeIf { canSend != null || it.startsWith("Sending") || it.startsWith("Waiting") }
         ?: if (canSend != null) "Send to CrossPoint" else null
 
-    if (mainLabel == null && copyLabel == null && ownedLabel == null && deviceLabel == null) return
+    // An ARC: where it's from and what's due (22 Dec).
+    val arc = io.github.prithirajn.readync.source.Arcs.info(state, book.document)
+    val arcLabel = arc?.let { a ->
+        "ARC \u00B7 ${a.site.title}" + (if (a.feedback) " \u00B7 feedback sent" else io.github.prithirajn.readync.source.Arcs.when_(a)?.let { " \u00B7 $it" } ?: "")
+    }
+    val arcLate = arc != null && !arc.feedback && (arc.deadline ?: Long.MAX_VALUE) < io.github.prithirajn.readync.source.Arcs.today()
+    if (mainLabel == null && copyLabel == null && ownedLabel == null && deviceLabel == null && arcLabel == null) return
     VSpace(12)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        arcLabel?.let { InfoChip(it, warn = arcLate) { open = "arc" } }
         mainLabel?.let { InfoChip(it, warn = false) { open = "main" } }
         copyLabel?.let { InfoChip(it, warn = failed != null && copy == null) { open = "copy" } }
         ownedLabel?.let { InfoChip(it, warn = false) { open = "owned" } }
@@ -87,6 +94,7 @@ fun BookChips(vm: AppViewModel, state: Snapshot, book: Book) {
         "copy" -> PlainSheet("Copy of the book", { open = null }) { CopyCard(vm, book, alwaysShow = true) }
         "device" -> SendToCrossPointSheet(vm, state, book) { open = null }
         "owned" -> PlainSheet("Your copy", { open = null }) { OwnedCard(vm, state, book, startOpen = true) }
+        "arc" -> PlainSheet("Review copy", { open = null }) { VSpace(8); ArcBookCard(vm, state, book) }
     }
 }
 

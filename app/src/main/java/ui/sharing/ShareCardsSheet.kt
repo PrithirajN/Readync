@@ -112,11 +112,11 @@ internal fun CardActions(context: Context, bmp: Bitmap, text: String, video: (su
             else said = if (runCatching { QuoteCard.save(context, bmp) }.getOrDefault(false)) "Saved to Pictures › ${io.github.prithirajn.readync.Edition.name}" else "Couldn't save it; use Share instead."
         }, Modifier.weight(1f))
         if (!asVideo) {
-            PillButton("Copy", { said = if (runCatching { QuoteCard.copy(context, bmp) }.isSuccess) "Copied. Paste it into any app that takes pictures." else "Couldn't copy it; use Share instead." }, Modifier.weight(1f))
-            PillButton("Threads", { said = runCatching { QuoteCard.postToThreads(context, bmp, text) }.getOrNull()?.let { "Opened Threads" } ?: "Couldn't open Threads" }, Modifier.weight(1f))
-            PillButton("X", { said = XPost.said(XPost.pictures(context, listOf(bmp), text), "the card") }, Modifier.weight(0.7f))
+            PillButton("Copy picture", { said = if (runCatching { QuoteCard.copy(context, bmp) }.isSuccess) "Copied. Paste it into any app that takes pictures." else "Couldn't copy it; use Share instead." }, Modifier.weight(1f))
         }
     }
+    // Every social we post to, folded into one button (22 Dec), for a picture.
+    if (!asVideo) { VSpace(8); SocialRow(context, bmp, text) { said = it } }
     said?.let { VSpace(6); AnimatedQuiet(it, color = c.textMid) }
 }
 

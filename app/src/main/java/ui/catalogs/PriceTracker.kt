@@ -614,6 +614,7 @@ internal fun WishListSheet(vm: AppViewModel, onClose: () -> Unit) {
 @Composable
 private fun DealChip(label: String, on: Boolean, onClick: () -> Unit) {
     val c = Cp.colors
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) { HiChoiceWord(label, on, onClick); return }
     Text(
         label, style = CpType.label, color = if (on) c.onAccent else c.textMid, maxLines = 1,
         modifier = Modifier.clip(CpShapes.pill).background(if (on) c.accent else c.divider)

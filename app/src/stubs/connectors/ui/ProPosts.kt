@@ -10,6 +10,8 @@ object ProPosts {
     const val available = false
     class Network(val id: String, val name: String, val hint: String, val logo: Int? = null)
     val networks: List<Network> = emptyList()
+    /** Opens a pro network's own app with a picture to post (pro builds only). */
+    fun sharePicture(context: Context, id: String, uri: android.net.Uri, text: String): Boolean = false
     fun connected(s: Snapshot, id: String): Boolean = false
     fun summary(s: Snapshot, id: String): String = ""
     fun tick(context: Context, store: Store) {}

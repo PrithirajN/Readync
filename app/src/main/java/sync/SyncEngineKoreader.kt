@@ -1097,6 +1097,15 @@ internal fun SyncEngine.pullKoHighlights() {
     }
     // KOReader on another device (Kindle, Kobo…), over its own SSH server.
     store.snapshot.koSsh?.takeIf { it.enabled }?.let { acct -> readKoSsh(acct, files, positions, stamps, full) }
+    // KOReader through its own "Calibre wireless connect" (KoCalibreReceive): what came in, read like the files here.
+    for ((key, v, device) in KoCalibreReceive.kept()) {
+        val (text, time) = v
+        val stamp = "$time|${text.length}"
+        stamps[key] = stamp
+        if (!full && store.snapshot.koHlMods[key] == stamp) continue
+        io.github.prithirajn.readync.source.KoSidecar.parse(key, text)?.let { files += it }
+        io.github.prithirajn.readync.source.KoSidecar.position(key, text, time * 1000)?.let { positions += it.copy(device = "KOReader on $device") }
+    }
     if (files.isEmpty() && stamps.isEmpty()) return
     var r: KoHighlightSync.Result? = null
     var m: KoHighlightSync.Moved? = null
@@ -1146,4 +1155,59 @@ internal fun SyncEngine.pullKoHighlights() {
     if (readNow > 0 && res.added == 0 && res.created == 0 && (m?.moved ?: 0) == 0 && (m?.added ?: 0) == 0 && m?.notes.isNullOrEmpty())
         store.log(null, "KOReader: $readNow changed file${if (readNow == 1) "" else "s"} read (${changedPlaces} place${if (changedPlaces == 1) "" else "s"}), nothing newer than what's here")
     if (res.created > 0) store.log(null, "${res.created} book${if (res.created == 1) "" else "s"} added from KOReader highlights (not sent to trackers until you turn them on)")
+}
+
+/**
+ * A Kobo's library file (23 Dec): from the folder chosen for it (the Kobo plugged in by cable, or a
+ * sync app's folder), else over Wi-Fi from an SSH server on the Kobo itself. Books on the Kobo,
+ * sideloaded ones too, move ahead here and their highlights come in; an unchanged file isn't read again.
+ * A Kobo that isn't plugged in is no error: it's read the next time it is.
+ */
+internal fun SyncEngine.pullKoboFile() {
+    val kf = io.github.prithirajn.readync.source.KoboFile
+    val snap = store.snapshot
+    val folder = kf.folder(snap)
+    val ssh = kf.ssh(snap)
+    if (folder == null && ssh == null) return
+    // The folder first (the Kobo plugged in, or a sync app's copy); else over Wi-Fi.
+    var files: Pair<ByteArray, ByteArray?>? = folder?.let { runCatching { kf.reader?.invoke(it) }.getOrNull() }
+    if (files == null && ssh != null) {
+        files = try {
+            io.github.prithirajn.readync.source.KoSshClient(ssh).connect().use { c ->
+                c.readOrNull(kf.ON_DEVICE)?.let { it to c.readOrNull(kf.ON_DEVICE + "-wal") }
+                    ?: throw IllegalStateException("No library file at ${kf.ON_DEVICE}")
+            }
+        } catch (e: io.github.prithirajn.readync.net.AuthException) {
+            store.update { s -> kf.note(s, "The Kobo didn't let Readync in. Add Readync's key on the Kobo, or use its empty root password.") }
+            return
+        } catch (e: io.github.prithirajn.readync.net.NetworkException) {
+            // Asleep, off Wi-Fi or its SSH server off: no error, just not read this time.
+            if (folder == null && kf.okAt(snap) == 0L) store.update { s -> kf.note(s, "Couldn't reach the Kobo at ${ssh.host}. Is it awake, on this Wi-Fi, with its SSH server on?") }
+            return
+        } catch (e: Exception) {
+            store.update { s -> kf.note(s, "Couldn't read the Kobo's library file: ${e.message ?: "try again"}") }
+            return
+        }
+    }
+    if (files == null) {
+        if (folder != null && kf.okAt(snap) == 0L) store.update { s -> kf.note(s, "No KoboReader.sqlite there yet. Plug in the Kobo and pick its drive (or the folder that has the file).") }
+        return
+    }
+    val md = java.security.MessageDigest.getInstance("MD5")
+    md.update(files.first); files.second?.let { md.update(it) }
+    val stamp = md.digest().joinToString("") { "%02x".format(it) }
+    if (stamp == kf.stamp(snap)) { store.update { s -> kf.note(s, null) }; return }
+    val lib = try {
+        kf.opener?.invoke(files.first, files.second) ?: return
+    } catch (e: Exception) {
+        store.update { s -> kf.note(s, "Couldn't read the Kobo's library file: ${e.message ?: "it may be damaged"}") }
+        return
+    }
+    val positions = kf.positions(lib)
+    var r: MoonSync.Result? = null
+    store.update { s -> MoonSync.apply(kf.stamped(kf.note(s, null), stamp), positions, origin = kf.ORIGIN).also { r = it }.snapshot }
+    val res = r ?: return
+    if (res.moved > 0) store.log(null, "${res.moved} book${if (res.moved == 1) "" else "s"} moved ahead on your Kobo" + if (res.finished > 0) " (${res.finished} finished)" else "")
+    if (res.added > 0) store.log(null, "Brought in ${res.added} book${if (res.added == 1) "" else "s"} you're reading on your Kobo")
+    if (res.highlights > 0) store.log(null, "${res.highlights} new highlight${if (res.highlights == 1) "" else "s"} from your Kobo")
 }

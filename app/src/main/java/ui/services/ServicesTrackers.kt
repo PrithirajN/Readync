@@ -1,5 +1,7 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
@@ -118,7 +120,7 @@ internal fun TrackerName(t: Tracker) {
 // Where your reading is recorded (shelves, dates, stars, reviews), not where you read. Open Library,
 // Literal and BookWyrm joined on 4 Dec: they had been listed under Sources. Google Books stays a source
 // (it is Play Books, where you read, with its place both ways).
-internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm", "kitsu")
+internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm", "kitsu", "neodb", "popfeed", "understory", "oku")
 internal fun isBookTracker(t: Tracker) = t.id in BOOK_TRACKERS
 
 /** Which way a reading app goes: both ways, or only bringing your place in. */
@@ -135,6 +137,7 @@ internal fun DirectionTag(t: Tracker) {
 
 @Composable
 internal fun LinkedRow(vm: AppViewModel, state: Snapshot, t: Tracker, onOpen: () -> Unit, onRelink: () -> Unit, onRemove: () -> Unit) {
+    if (LocalHiGrid.current) { HiTrackerCard(vm, state, t, Modifier.fillMaxWidth().fillMaxHeight(), onOpen, onRelink); return }
     val c = Cp.colors
     val svc = state.service(t.id)
     val (line, bad) = summary(state, t)
@@ -225,7 +228,7 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
             val status = listOfNotNull(
                 if (t.id in state.serverLinked) "Also linked on your CrossPoint server: it sends your CrossPoint books to ${t.name}, and Readync sends the rest (Kindle, Libby, Audible, KOReader, physical books), so nothing goes twice." else null,
                 if (waiting > 0) "$waiting book${if (waiting == 1) "" else "s"} waiting to sync" + (if (failed > 0) ", $failed retrying" else "") else null,
-                if (review > 0) "Match needed: ${io.github.prithirajn.readync.sync.Health.titles(state, toMatch)}. Open ${if (review == 1) "it" else "each"} in Library to pick one." else null,
+                if (review > 0) "Match needed: ${io.github.prithirajn.readync.sync.Health.titles(state, toMatch)}. Nothing goes to ${t.name} until ${if (review == 1) "it's" else "they're"} confirmed." else null,
             )
             AnimatedVisibility(
                 visible = status.isNotEmpty() || svc.lastError != null,
@@ -236,6 +239,19 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         svc.lastError?.let { Text(it, style = CpType.body, color = c.errorText) }
                         status.forEach { Quiet(it) }
+                        // 20 Dec: StoryGraph's security check refuses updates sent in the background
+                        // (HTTP 403); its page shown here passes it, and the pass serves the updates.
+                        if (t.id == "storygraph" && svc.lastError?.contains("403") == true) {
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            VSpace(4)
+                            Quiet("StoryGraph's security check is stopping updates. Open its page once to pass it.")
+                            PillButton("Open StoryGraph", { io.github.prithirajn.readync.ui.InBrowserPage.open(ctx, "https://app.thestorygraph.com/", null) }, outlined = false)
+                        }
+                        // 19 Dec: the matches were only confirmable from a source's page or one book at a time.
+                        if (review > 0) {
+                            VSpace(4)
+                            PillButton("Check $review match${if (review == 1) "" else "es"}", { io.github.prithirajn.readync.ui.MatchReview.open.value = true }, outlined = false)
+                        }
                     }
                 }
             }
@@ -562,5 +578,103 @@ internal fun SeekquelWebDialog(onDone: () -> Unit, onClose: () -> Unit) {
                 },
             )
         }
+    }
+}
+
+/**
+ * Highlighter's Trackers tab (21 Dec: "Sync page doesn't match the Highlighter style"): the linked
+ * trackers as a two-up grid of cards instead of a printed list. Each card: the logo in its own
+ * colours (dimmed, not greyed, while paused), the name, how it's doing, a marker stroke in the
+ * tab's ink when it's on, and a small On/Paused pill to switch it. The last cell adds a tracker.
+ */
+@Composable
+internal fun HiTrackerGrid(
+    vm: AppViewModel, state: Snapshot, trackers: List<Tracker>,
+    onOpen: (Tracker) -> Unit, onRelink: (Tracker) -> Unit, onAdd: (() -> Unit)?, addLabel: String,
+) {
+    val cells: List<Tracker?> = trackers + (if (onAdd != null) listOf(null) else emptyList())
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (pair in cells.chunked(2)) {
+            Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (t in pair) {
+                    if (t == null) HiAddCell(addLabel, Modifier.weight(1f).fillMaxHeight()) { onAdd?.invoke() }
+                    else HiTrackerCard(vm, state, t, Modifier.weight(1f).fillMaxHeight(), { onOpen(t) }, { onRelink(t) })
+                }
+                if (pair.size == 1) Box(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HiTrackerCard(vm: AppViewModel, state: Snapshot, t: Tracker, modifier: Modifier, onOpen: () -> Unit, onRelink: () -> Unit) {
+    val c = Cp.colors
+    val svc = state.service(t.id)
+    val (line, bad) = summary(state, t)
+    val on = svc.enabled && !svc.needsReauth
+    val stroke by animateColorAsState(if (bad || svc.needsReauth) c.errorText else if (on) c.accent else c.track, Motion.medium(), label = "hiStroke")
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (svc.enabled) 1f else 0.45f, Motion.medium(), label = "hiDim")
+    Column(
+        modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(c.surface)
+            .bouncyClickable(androidx.compose.foundation.shape.RoundedCornerShape(16.dp), pressedScale = 0.97f, onClickLabel = "${t.name} settings", onClick = onOpen)
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.graphicsLayer { alpha = dim }) { ServiceTile(t.name, 38.dp) }
+            Box(Modifier.weight(1f))
+            Health.tracker(state, t.id, t.name)?.takeIf { it.level != Health.Level.OFF }?.let { h ->
+                HealthLight(h) { vm.notify(h.title, h.detail, error = h.level == Health.Level.BAD) }
+            }
+        }
+        VSpace(12)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The name marked like a line you highlighted: in the tab's marker when it's on, red when it wants you.
+            Text(t.name, style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp).hiMarker(stroke.copy(alpha = if (on || bad || svc.needsReauth) 0.45f else 0f)))
+            if (t.beta) { HSpace(6); Text("Beta", style = CpType.small, color = c.quiet) }
+        }
+        VSpace(6)
+        // "Paused" is already the pill's word: not said twice.
+        if (!(line == "Paused" && !svc.enabled)) Text(line, style = CpType.small, color = if (bad) c.errorText else c.quiet, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f))
+        VSpace(12)
+        if (svc.needsReauth) PillButton("Sign in", onRelink)
+        else {
+            // On / Paused as a small pill, in the tab's marker when on.
+            val view = androidx.compose.ui.platform.LocalView.current
+            Text(
+                if (svc.enabled) "On" else "Paused",
+                style = CpType.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = if (svc.enabled) c.onAccent else c.textMid,
+                modifier = Modifier
+                    .clip(CpShapes.pill)
+                    .background(if (svc.enabled) c.accent else c.divider)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Switch, onClickLabel = if (svc.enabled) "Pause ${t.name}" else "Sync to ${t.name}") {
+                        Haptics.tick(view); vm.setEnabled(t, !svc.enabled)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HiAddCell(text: String, modifier: Modifier, onClick: () -> Unit) {
+    val c = Cp.colors
+    Column(
+        modifier
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .background(c.surface.copy(alpha = 0.5f))
+            .bouncyClickable(androidx.compose.foundation.shape.RoundedCornerShape(16.dp), pressedScale = 0.97f, onClickLabel = text, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(38.dp).clip(CpShapes.pill).background(c.accent.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            LucideIcon(R.drawable.lucide_plus, Modifier.size(18.dp), c.accent)
+        }
+        VSpace(8)
+        Text(text, style = CpType.label, color = c.textMid, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

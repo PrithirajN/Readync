@@ -31,7 +31,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 object Primary {
 
     /** The sources, in the order they're trusted when nothing else says (can grow). */
-    val ORDER = listOf("crosspoint", "kosync", "koreader", "seekquel", "kindle", "libby", "mihon", "moonreader", "librera", "audible", "hoopla", "everand")
+    val ORDER = listOf("crosspoint", "kosync", "koreader", "seekquel", "kindle", "libby", "mihon", "moonreader", "librera", "kobofile", "audible", "hoopla", "everand")
 
     /** More than this far ahead (0–1), a source takes over as the primary. */
     const val TAKEOVER_LEAD = 0.10
@@ -58,6 +58,7 @@ object Primary {
         "mihon" -> "Mihon"
         "moonreader" -> "Moon+ Reader"
         "librera" -> "Librera"
+        "kobofile" -> "Kobo"
         "audible" -> "Audible"
         "hoopla" -> "hoopla"
         "everand" -> "Everand"
@@ -333,6 +334,7 @@ object Primary {
             add("mihon")
             if (s.moon != null) add("moonreader")
             if (io.github.prithirajn.readync.source.Librera.folder(s) != null) add("librera")
+            if (io.github.prithirajn.readync.source.KoboFile.on(s)) add("kobofile")
             if (s.audible != null) add("audible")
             if (s.hoopla != null) add("hoopla")
             if (s.everand != null) add("everand")

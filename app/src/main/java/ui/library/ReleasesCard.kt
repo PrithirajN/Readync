@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,6 +115,7 @@ fun ReleasesCard(vm: AppViewModel, state: Snapshot, sortedOut: List<Release>? = 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, label) in listOf("all" to "All", "yours" to "Yours · ${out.size + coming.size}", "sff" to "Coming soon · ${sff.size}")) {
                     val on = filter == id
+                    if (io.github.prithirajn.readync.ui.theme.Look.hi) { HiChoiceWord(label, on, { filter = id }); continue }
                     Text(
                         label, style = CpType.label, color = if (on) c.onAccent else c.textMid, maxLines = 1,
                         modifier = Modifier.clip(CpShapes.pill).background(if (on) c.accent else c.divider)
@@ -198,6 +200,12 @@ internal fun shortDay(sec: Long) = DateTimeFormatter.ofPattern("d MMM").format(l
 /** A section's name, stamped in one of the spot inks. */
 @Composable
 internal fun Stamp(text: String, ink: Color, modifier: Modifier = Modifier) {
+    // Highlighter: handwritten in the ink, on a stroke of it.
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+        Text(text.replaceFirstChar { it.uppercaseChar() }, fontFamily = io.github.prithirajn.readync.ui.theme.Marker, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp), color = Cp.colors.text,
+            modifier = modifier.padding(start = 4.dp).hiMarker(ink.copy(alpha = 0.35f)))
+        return
+    }
     Text(text.replaceFirstChar { it.uppercaseChar() }, style = CpType.eyebrow, color = ink, modifier = modifier.padding(start = 2.dp))
 }
 
@@ -401,6 +409,56 @@ private fun ReleaseSettingsSheet(vm: AppViewModel, state: Snapshot, onClose: () 
             toggle("Track its price when it's out", "Put on Discover › Deals on its release day, so you hear of the first good drop", s.watchPrices, on) { v -> set { it.copy(watchPrices = v) } }
             VSpace(4); Quiet("A reminder before it's out:", color = c.faint); VSpace(6)
             choices(listOf("None" to 0, "1 day" to 1, "3 days" to 3, "1 week" to 7, "1 month" to 30), s.remindDays) { v -> set { it.copy(remindDays = v) } }
+
+            // Your alerts (22 Dec): authors (read or not) and genres you pick, each book told once.
+            VSpace(14); Text("Your alerts", style = CpType.label, color = c.textMid)
+            Quiet("Authors you pick, read or not: their newly announced books, when first seen and again when out. Genres: any Coming soon book in them.", color = c.faint)
+            VSpace(8)
+            val followed = io.github.prithirajn.readync.sync.Alerts.authors(state)
+            val scope = rememberSafeScope()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (a in followed) PillButton("$a  \u2715", {
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) { io.github.prithirajn.readync.sync.Alerts.setAuthors(vm.store, followed - a) }
+                })
+            }
+            var newAuthor by remember { mutableStateOf("") }
+            VSpace(6)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { CpTextField(newAuthor, { newAuthor = it }, "Follow an author", placeholder = "Author's name") }
+                HSpace(8)
+                PillButton("Add", {
+                    val n = newAuthor.trim()
+                    if (n.length > 1) {
+                        newAuthor = ""
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) { io.github.prithirajn.readync.sync.Alerts.setAuthors(vm.store, followed + n) }
+                    }
+                }, outlined = false)
+            }
+            if (followed.isNotEmpty() && !(grOn || hcOn)) { VSpace(4); Quiet("Link Goodreads (or Hardcover) under Sync to look up authors' books.", color = c.accentText) }
+            VSpace(12)
+            Quiet("Genres", color = c.faint)
+            VSpace(6)
+            val genres = io.github.prithirajn.readync.sync.Alerts.genres(state)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (g in io.github.prithirajn.readync.sync.Alerts.GENRE_CHOICES) {
+                    val picked = g in genres
+                    if (io.github.prithirajn.readync.ui.theme.Look.hi) HiChoiceWord(g, picked, {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) { io.github.prithirajn.readync.sync.Alerts.setGenres(vm.store, if (picked) genres - g else genres + g) }
+                        if (!picked && !s.sff) set { it.copy(sff = true) }
+                    }, toggles = true)
+                    else PillButton(g, {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) { io.github.prithirajn.readync.sync.Alerts.setGenres(vm.store, if (picked) genres - g else genres + g) }
+                        if (!picked && !s.sff) set { it.copy(sff = true) }
+                    }, outlined = !picked)
+                }
+            }
+            val ngOn = io.github.prithirajn.readync.source.Arcs.Site.NETGALLEY in io.github.prithirajn.readync.source.Arcs.linked(state)
+            VSpace(6)
+            toggle(
+                "ARCs too (beta)",
+                if (ngOn) "When NetGalley lists a new book by an author you follow (looked for once a day; nothing is requested)" else "Link NetGalley under Sync › Sources › ARC reviews to use it",
+                io.github.prithirajn.readync.sync.Alerts.arcsOn(state), ngOn && followed.isNotEmpty(),
+            ) { v -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { io.github.prithirajn.readync.sync.Alerts.setArcs(vm.store, v) } }
 
             if (state.releasesHidden.isNotEmpty()) {
                 VSpace(14); Text("Hidden series and authors", style = CpType.label, color = c.textMid)

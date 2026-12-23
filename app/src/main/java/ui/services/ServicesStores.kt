@@ -920,6 +920,12 @@ internal fun AudibleCard(vm: AppViewModel, state: Snapshot, onLink: () -> Unit, 
                 }
                 VSpace(10)
                 Quiet("Brings in titles you're part-way through; one you finish is marked Finished. Your reader's own position isn't changed.", color = c.faint)
+                VSpace(10)
+                val history = state.extras[io.github.prithirajn.readync.sync.AUDIBLE_HISTORY] == "1"
+                SettingRow("Bring in what you've finished") {
+                    CpToggle(history, { vm.setAudibleHistory(it) }, "Bring in what you've finished")
+                }
+                Quiet("Every title you've finished on Audible, as past reading with its finish date: kept here and sent to no tracker until you turn one on. One you're re-reading isn't marked finished by it.", color = c.faint)
             }
         }
     }

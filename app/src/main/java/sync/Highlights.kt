@@ -78,7 +78,7 @@ object Highlights {
                         in libbyIds -> "Libby"
                         in hooplaIds -> "hoopla"
                         in everandIds -> "Everand"
-                        in moonIds -> "Moon+ Reader"
+                        in moonIds -> if (c.id.startsWith(io.github.prithirajn.readync.source.KoboFile.ORIGIN + ":")) "Kobo" else "Moon+ Reader"
                         in historyIds -> historyFrom(c.id)
                         in koIds -> if (KoHighlightSync.isNote(c.id)) "KOReader note" else "KOReader"
                         else -> "CrossPoint"

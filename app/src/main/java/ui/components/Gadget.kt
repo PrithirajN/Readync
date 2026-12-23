@@ -233,6 +233,8 @@ fun Key(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val c = Cp.colors
+    // Highlighter keys are flat: no ledge to sit on or sink into.
+    val ledge = if (io.github.prithirajn.readync.ui.theme.Look.flat) 0.dp else ledge
     val view = LocalView.current
     val source = remember { MutableInteractionSource() }
     var down by remember { mutableStateOf(false) }
@@ -255,10 +257,14 @@ fun Key(
     )
     // Riso stamps: flat ink, printed a little off register over a second ink (or a shadow for plain
     // keys). Pressing sinks the face onto it, and a splash of light spreads from your finger.
+    // Highlighter (22 Dec, "many ununiformity among them"): one main button colour, the tab's
+    // marker; the dark ink key becomes it too. Plain keys are the card colour with a visible edge.
+    val hiLook = io.github.prithirajn.readync.ui.theme.Look.hi
+    val kind = if (hiLook && kind == KeyKind.INK) KeyKind.SIGNAL else kind
     val (face, ledgeColor) = when (kind) {
         KeyKind.SIGNAL -> c.accent to c.keyEdge
         KeyKind.INK -> c.ink to (if (c.isDark) c.accent else Color.Black)
-        else -> c.keyTop to c.keyLedge
+        else -> (if (hiLook) c.surface else c.keyTop) to c.keyLedge
     }
     val splash = remember { Animatable(1f) }
     var at by remember { mutableStateOf(Offset.Unspecified) }
@@ -277,7 +283,7 @@ fun Key(
             }
         }
     }
-    val misX = if (kind == KeyKind.SIGNAL) 1.dp else 0.dp
+    val misX = if (kind == KeyKind.SIGNAL && !io.github.prithirajn.readync.ui.theme.Look.flat) 1.dp else 0.dp
     Box(
         modifier
             .then(
@@ -287,14 +293,14 @@ fun Key(
             .padding(bottom = ledge)
             // The second ink (or shadow): the key's own shape, nudged down and a touch across.
             .drawBehind {
-                drawShape(shape, ledgeColor, Offset(misX.toPx(), ledge.toPx()))
+                if (ledge > 0.dp) drawShape(shape, ledgeColor, Offset(misX.toPx(), ledge.toPx()))
             }
             .offset(y = travel)
             .clip(shape)
             .background(face)
             // The outline follows the key's own shape: a square box trimmed by the round ends thinned
             // out and vanished at them.
-            .then(if (kind == KeyKind.PLAIN || kind == KeyKind.DANGER) Modifier.border(1.dp, c.hairline, shape) else Modifier)
+            .then(if (kind == KeyKind.PLAIN || kind == KeyKind.DANGER) Modifier.border(1.dp, if (hiLook) c.quiet.copy(alpha = 0.35f) else c.hairline, shape) else Modifier)
             .drawBehind {
                 val t = splash.value
                 if (t < 1f && at.isSpecified) {
@@ -312,7 +318,7 @@ internal fun lerpColor(a: Color, b: Color, t: Float) = androidx.compose.ui.graph
 
 /** Text on a key in the colour its kind writes in. */
 @Composable
-fun keyText(kind: KeyKind): Color = when (kind) {
+fun keyText(kind: KeyKind): Color = when (if (io.github.prithirajn.readync.ui.theme.Look.hi && kind == KeyKind.INK) KeyKind.SIGNAL else kind) {
     KeyKind.SIGNAL -> Cp.colors.onAccent
     KeyKind.DANGER -> Cp.colors.error
     KeyKind.PLAIN -> Cp.colors.text
@@ -331,17 +337,17 @@ fun Screen(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
             .fillMaxWidth()
             // Printed a little off register over the section's second ink.
             .drawBehind {
-                drawShape(CpShapes.screen, c.signalLedge.copy(alpha = 0.8f), Offset(3.dp.toPx(), 4.dp.toPx()))
+                if (!io.github.prithirajn.readync.ui.theme.Look.flat) drawShape(CpShapes.screen, c.signalLedge.copy(alpha = 0.8f), Offset(3.dp.toPx(), 4.dp.toPx()))
             }
             .clip(CpShapes.screen)
             .background(c.screen)
             // A halftone corner in the section's ink, dots shrinking away from the top right. Drawn once
             // into a picture (redrawn only when the panel's size or ink changes), so a frame just pastes it.
-            .drawWithCache {
+            .then(if (io.github.prithirajn.readync.ui.theme.Look.flat) Modifier else Modifier.drawWithCache {
                 val reach = size.minDimension * 0.9f
                 val bmp = halftone(androidx.compose.ui.geometry.Size(reach, reach), c.accent.copy(alpha = 0.32f), 7.dp.toPx(), 1.3.dp.toPx())
                 onDrawBehind { drawImage(bmp, topLeft = Offset(size.width - reach, 0f)) }
-            }
+            })
             .padding(14.dp),
         content = content,
     )
@@ -351,6 +357,11 @@ fun Screen(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
 @Composable
 fun DeviceLabel(text: String, modifier: Modifier = Modifier, color: Color = Cp.colors.quiet) {
     // In sentence case (it was set in capitals): see CpType.eyebrow.
+    // Highlighter: section labels handwritten in the tab's marker, like the Library's "Still on your nightstand".
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+        Text(text.replaceFirstChar { it.uppercaseChar() }, fontFamily = io.github.prithirajn.readync.ui.theme.Marker, fontSize = 18.sp, lineHeight = 22.sp, color = Cp.colors.accentText, modifier = modifier, maxLines = 1)
+        return
+    }
     Text(text.replaceFirstChar { it.uppercaseChar() }, style = CpType.label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 13.sp), color = color, modifier = modifier, maxLines = 1)
 }
 
@@ -413,7 +424,10 @@ fun SegmentBar(
                 val h = size.height
                 drawRoundRect(off, size = size, cornerRadius = CornerRadius(h / 2f))
                 val w = (size.width * shown.value.coerceIn(0f, 1f))
-                if (w > 0.5f) {
+                if (w > 0.5f && io.github.prithirajn.readync.ui.theme.Look.flat) {
+                    // A marker stroke: even, round ends.
+                    drawRoundRect(on, size = Size(w, h), cornerRadius = CornerRadius(h / 2f))
+                } else if (w > 0.5f) {
                     // Uneven ends, like ink pulled across by hand.
                     val path = androidx.compose.ui.graphics.Path().apply {
                         addRoundRect(androidx.compose.ui.geometry.RoundRect(
@@ -448,6 +462,8 @@ fun rememberBookInk(url: String?): Color {
 fun RisoPaper(modifier: Modifier = Modifier, inkA: Color = Cp.colors.accent, inkB: Color = Cp.colors.signalLedge) {
     val c = Cp.colors
     val density = androidx.compose.ui.platform.LocalDensity.current.density
+    // Highlighter pages are plain: no printed grain.
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) return
     val brush = remember(inkA, inkB, c.isDark, density) { paperBrush(inkA, inkB, c.isDark, density) }
     Box(modifier.graphicsLayer().drawBehind { drawRect(brush) })
 }
@@ -490,8 +506,14 @@ fun Wallpaper(modifier: Modifier = Modifier, height: Dp = 340.dp, color: Color =
             .height(height)
             .clipToBounds()
             .drawWithCache {
-                val bmp = stripes(size, color.copy(alpha = 0.55f), 8.dp.toPx(), 2.4.dp.toPx())
-                onDrawBehind { drawImage(bmp) }
+                if (io.github.prithirajn.readync.ui.theme.Look.flat) {
+                    // A soft wash of the cover's colour, fading into the page.
+                    val wash = Brush.verticalGradient(0f to color.copy(alpha = 0.34f), 1f to color.copy(alpha = 0f))
+                    onDrawBehind { drawRect(wash) }
+                } else {
+                    val bmp = stripes(size, color.copy(alpha = 0.55f), 8.dp.toPx(), 2.4.dp.toPx())
+                    onDrawBehind { drawImage(bmp) }
+                }
             },
     )
 }
@@ -782,6 +804,15 @@ fun <T> Segmented(
     val c = Cp.colors
     val view = LocalView.current
     val index = options.indexOf(selected).coerceAtLeast(0)
+    // Highlighter: the choices as words, the chosen one marked (no sliding pill in a strip).
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+        Row(modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
+            options.forEachIndexed { i, o ->
+                HiChoiceWord(label(o), i == index, { onPick(o) }, leading = leading?.let { l -> { l(o, i == index) } })
+            }
+        }
+        return
+    }
     val at by animateFloatAsState(index.toFloat(), spring(dampingRatio = 0.72f, stiffness = 520f), label = "segAt")
     Box(
         modifier

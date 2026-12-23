@@ -25,6 +25,18 @@ object Webs {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var away = false
 
+    /**
+     * The page passed off as the phone's browser: Chrome's user agent (not the WebView's), and no
+     * X-Requested-With header naming the app. For sites that refuse in-app pages (StoryGraph).
+     */
+    fun asBrowser(w: WebView, userAgent: String? = null) {
+        w.settings.userAgentString = io.github.prithirajn.readync.net.InBrowser.browserUa(userAgent?.takeIf { it.isNotBlank() } ?: w.settings.userAgentString)
+        runCatching {
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST))
+                androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(w.settings, emptySet())
+        }
+    }
+
     /** A page to show (main thread). */
     fun make(context: Context): WebView = WebView(context).also {
         // Full size, not "wrap content" (an AndroidView's default): a WebView told to wrap its

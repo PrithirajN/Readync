@@ -828,6 +828,21 @@ object SeekquelTracker : Tracker {
         return RemoteState(status, pct)
     }
 
+    // Seekquel's own record of the book (20 Dec: it showed 11% after 31% was sent and accepted).
+    override fun diagnose(session: Session, link: Link): String {
+        fun pick(o: JSONObject?, keys: List<String>) = keys.mapNotNull { k -> o?.opt(k)?.takeIf { it != JSONObject.NULL && it !is JSONObject && it !is org.json.JSONArray }?.let { "$k=${it.toString().take(40)}" } }
+        val doc = send(session, "GET", "/documents/${Http.enc(link.document)}")
+        val d = jsonOrNull(doc.body)?.let { it.obj("data") ?: it }
+        val prog = runCatching { send(session, "GET", "/progress?document=${Http.enc(link.document)}") }.getOrNull()
+        val p = prog?.body?.let { jsonOrNull(it) }?.let { it.obj("data") ?: it }
+        val docKeys = listOf("percentage", "progress", "device", "updated_at", "timestamp", "chapter", "status", "matched", "work_id")
+        val bookKeys = listOf("current_page", "page_count", "progress_percent", "percentage", "status", "updated_at")
+        return "document HTTP ${doc.code}: " + pick(d, docKeys).joinToString(" ") +
+            " · book: " + pick(d?.obj("book"), bookKeys).joinToString(" ") +
+            " · GET /progress HTTP ${prog?.code ?: "-"}: " + pick(p, docKeys).joinToString(" ") +
+            " · other keys: " + (d?.keys()?.asSequence()?.toList()?.joinToString(",")?.take(200) ?: "-")
+    }
+
     private fun putProgress(session: Session, document: String, title: String?, author: String?, fraction: Double, extra: JSONObject? = null) {
         val body = JSONObject()
             .put("document", document)

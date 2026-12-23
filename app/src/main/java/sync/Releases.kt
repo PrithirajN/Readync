@@ -196,7 +196,9 @@ object Releases {
     private fun checkAuthors(store: Store, now: Long, deadline: Long): Int {
         val s0 = store.snapshot
         val set = s0.releaseSettings
-        if (!set.authors) return 0
+        // Authors you follow (Your alerts) are looked up even with "Authors you've read" off.
+        val followedAuthors = Alerts.authors(s0)
+        if (!set.authors && followedAuthors.isEmpty()) return 0
         val gr = s0.service("goodreads").takeIf { set.goodreads && it.linked && !it.needsReauth }?.let { Session(it.credential) }
         val hc = if (gr != null) null else s0.service("hardcover").takeIf { set.hardcover && it.linked && !it.needsReauth }?.let { Session(it.credential) }
         if (gr == null && hc == null) return 0
@@ -204,7 +206,7 @@ object Releases {
         val thisYear = java.time.LocalDate.now().year
         var looked = 0
         var found = 0
-        for (author in readAuthors(s0)) {
+        for (author in (followedAuthors + if (set.authors) readAuthors(s0) else emptyList()).distinctBy { Matcher.baseTitle(it) }) {
             if (looked >= AUTHORS_PER_SYNC || System.currentTimeMillis() > deadline) break
             val base = Matcher.baseTitle(author)
             if (base in s0.releasesHidden) continue

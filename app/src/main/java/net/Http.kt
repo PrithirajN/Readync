@@ -113,6 +113,28 @@ object BotCheck {
     }
 }
 
+/**
+ * Requests sent from inside the app's unseen browser, on a page of the site itself (20 Dec:
+ * StoryGraph's Cloudflare check passes in the browser, but its pass is refused when another
+ * client carries it). Set when the app starts (PageBrowser); null in tests.
+ * [send] gives the answer and the browser's cookies for the site afterwards; null when the
+ * browser couldn't get past the check or the request failed.
+ */
+object InBrowser {
+    /**
+     * A WebView's user agent as Chrome's: without "; wv" and "Version/4.0", which mark an app's
+     * page. StoryGraph refuses those ("signing in through third-party in-app browsers is not
+     * supported", 20 Dec).
+     */
+    fun browserUa(ua: String?): String? = ua?.replace("; wv)", ")")?.replace(Regex("""Version/\d+\.\d+ """), "")
+
+    @Volatile var noter: (() -> String)? = null
+    fun note(): String = runCatching { noter?.invoke() }.getOrNull() ?: "not set up"
+    @Volatile var sender: ((origin: String, cookieHeader: String, userAgent: String?, method: String, url: String, headers: Map<String, String>, body: String?) -> Pair<HttpResponse, String?>?)? = null
+    fun send(origin: String, cookieHeader: String, userAgent: String?, method: String, url: String, headers: Map<String, String>, body: String?) =
+        runCatching { sender?.invoke(origin, cookieHeader, userAgent, method, url, headers, body) }.getOrNull()
+}
+
 object Http {
     /** A desktop browser's user agent, for sites that only serve full pages to one (Goodreads, shops). */
     const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"

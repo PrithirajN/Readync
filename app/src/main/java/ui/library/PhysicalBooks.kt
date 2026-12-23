@@ -95,6 +95,7 @@ class AddMode(
 @Composable
 fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolean = false, onClose: () -> Unit, onAdded: (String) -> Unit, onLogManga: (() -> Unit)? = null, mode: AddMode? = null) {
     var format by remember { mutableStateOf(mode?.choices?.firstOrNull() ?: "") }
+    var readAs by remember { mutableStateOf("physical") }
     val c = Cp.colors
     val context = LocalContext.current
     val sources = remember { vm.addSources() }
@@ -190,6 +191,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
             CpTextField(pages, { v -> pages = v.filter { it.isDigit() }.take(5) }, "Pages in your copy", placeholder = "e.g. 352", keyboard = KeyboardType.Number)
             Quiet("Progress is counted against this. Without it you can still update by percentage.", Modifier.padding(top = 6.dp), color = c.faint)
             VSpace(16)
+            if (mode == null) { ReadAsPills(readAs) { readAs = it }; VSpace(16) }
             if (mode != null && mode.choices.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (f in mode.choices) PillButton(f, { format = f }, outlined = format != f)
@@ -239,7 +241,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
             /** Adds it the way this sheet was opened for. */
             fun add(done: (String?, String?) -> Unit) =
                 if (mode != null) mode.add(vm, pick, null, null, pages.toIntOrNull(), scanned, format, paid.toDoubleOrNull(), where, done)
-                else vm.addPhysicalBook(pick, pages.toIntOrNull(), isbn = scanned, done = done)
+                else vm.addPhysicalBook(pick, pages.toIntOrNull(), isbn = scanned) { doc, err -> if (doc != null) vm.setFormat(doc, readAs); done(doc, err) }
             BigButton(mode?.button ?: "Add to my library", {
                 busy = true
                 add { doc, err -> busy = false; if (err == null && doc != null) onAdded(doc) }
@@ -385,10 +387,11 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
             VSpace(10)
             CpTextField(pages, { v -> pages = v.filter { it.isDigit() }.take(5) }, "Pages", placeholder = "e.g. 352", keyboard = KeyboardType.Number)
             VSpace(14)
+            if (mode == null) { ReadAsPills(readAs) { readAs = it }; VSpace(14) }
             BigButton(mode?.button ?: "Add to my library", {
                 busy = true
                 if (mode != null) mode.add(vm, null, title, author, pages.toIntOrNull(), null, format, null, null) { doc, err -> busy = false; if (err == null && doc != null) onAdded(doc) }
-                else vm.addTypedBook(title, author, pages.toIntOrNull()) { doc, err -> busy = false; if (err == null && doc != null) onAdded(doc) }
+                else vm.addTypedBook(title, author, pages.toIntOrNull()) { doc, err -> busy = false; if (doc != null) vm.setFormat(doc, readAs); if (err == null && doc != null) onAdded(doc) }
             }, busy = busy, enabled = title.isNotBlank())
         }
     }
@@ -502,16 +505,44 @@ fun ManualProgressCard(vm: AppViewModel, book: Book, onRemoved: () -> Unit, auto
     }
 }
 
+/** How you're reading it (20 Dec, asked by a user): print, ebook or audiobook; trackers that keep a format get it. */
+@Composable
+internal fun ReadAsPills(readAs: String?, onPick: (String) -> Unit) {
+    Quiet("How you're reading it")
+    VSpace(6)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((label, f) in listOf("Print" to "physical", "Ebook" to "ebook", "Audiobook" to "audiobook")) PillButton(label, { onPick(f) }, outlined = readAs != f)
+    }
+}
+
 /** Typing the page (or a percentage), or confirming what a photo read: other numbers it saw are one tap away. */
 @Composable
 private fun EnterPageSheet(vm: AppViewModel, book: Book, guess: PageReader.Guess?, note: String?, onClose: () -> Unit) {
     val c = Cp.colors
-    val byPage = book.pageCount != null
+    // Page or percentage, your pick (20 Dec): an audiobook or a guessed page count starts on percent.
+    var byPage by remember { mutableStateOf(book.pageCount != null && (guess != null || book.format != "audiobook")) }
     var value by remember { mutableStateOf((guess?.page ?: if (byPage) book.currentPage else book.percent)?.toString() ?: "") }
     var busy by remember { mutableStateOf(false) }
     Sheet(if (byPage) "Which page are you on?" else "How far are you?", onClose) {
         note?.let { Quiet(it, Modifier.padding(top = 4.dp), color = if (guess == null) c.errorText else c.quiet) }
         VSpace(16)
+        if (book.pageCount != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, page) in listOf("Page" to true, "Percent" to false)) PillButton(label, {
+                    if (byPage != page) {
+                        // The number carried over, so switching doesn't lose your place.
+                        val n = value.toIntOrNull()
+                        value = when {
+                            n == null -> ""
+                            page -> Math.round(n * book.pageCount / 100.0).toInt().toString()
+                            else -> Math.round(n * 100.0 / book.pageCount).toInt().toString()
+                        }
+                        byPage = page
+                    }
+                }, outlined = byPage != page)
+            }
+            VSpace(12)
+        }
         CpTextField(
             value,
             { v -> value = v.filter { it.isDigit() }.take(5) },
@@ -547,6 +578,7 @@ private fun EditManualSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
     var title by remember { mutableStateOf(book.title ?: "") }
     var author by remember { mutableStateOf(book.author ?: "") }
     var pages by remember { mutableStateOf(book.pageCount?.toString() ?: "") }
+    var readAs by remember { mutableStateOf(book.format) }
     var busy by remember { mutableStateOf(false) }
     Sheet("Edit details", onClose) {
         VSpace(12)
@@ -556,8 +588,11 @@ private fun EditManualSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
         VSpace(10)
         CpTextField(pages, { v -> pages = v.filter { it.isDigit() }.take(5) }, "Pages in your copy", keyboard = KeyboardType.Number)
         VSpace(16)
+        ReadAsPills(readAs) { readAs = it }
+        VSpace(16)
         BigButton("Save", {
             busy = true
+            if (readAs != book.format) vm.setFormat(book.document, readAs)
             vm.editManual(book.document, title, author, pages.toIntOrNull()) { err -> busy = false; if (err == null) onClose() }
         }, busy = busy, enabled = title.isNotBlank())
     }

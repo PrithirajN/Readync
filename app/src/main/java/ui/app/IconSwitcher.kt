@@ -29,8 +29,16 @@ object IconSwitcher {
     /** The icon colour the app should wear now: the book's nearest, or the default green. */
     fun wanted(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return if (prefs.getBoolean(FOLLOW, false)) IconTint.nearest(CoverAccent.last(context)) else IconTint.DEFAULT
+        return when {
+            prefs.getBoolean(FOLLOW, false) -> IconTint.nearest(CoverAccent.last(context))
+            // The Highlighter look wears its own icon (22 Dec).
+            io.github.prithirajn.readync.ui.theme.Look.hi -> HI
+            else -> IconTint.DEFAULT
+        }
     }
+
+    /** The Highlighter look's icon (LauncherHi). */
+    const val HI = "hi"
 
     /** The launcher icon picture for [key], for the recent-apps card. */
     fun iconRes(key: String): Int = when (key) {
@@ -44,6 +52,7 @@ object IconSwitcher {
         "amber" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_amber
         "slate" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_slate
         "green" -> io.github.prithirajn.readync.R.mipmap.ic_launcher_green
+        HI -> io.github.prithirajn.readync.R.mipmap.ic_launcher_hi
         else -> io.github.prithirajn.readync.R.mipmap.ic_launcher
     }
 
@@ -56,7 +65,7 @@ object IconSwitcher {
         if (android.os.Build.VERSION.SDK_INT < 28) return
         val key = wanted(activity)
         // The usual icon is the riso one now, on the app's night plum.
-        val color = if (key == IconTint.DEFAULT) 0xFF1A1216.toInt() else IconTint.all.firstOrNull { it.key == key }?.argb ?: 0
+        val color = if (key == IconTint.DEFAULT) 0xFF1A1216.toInt() else if (key == HI) 0xFF15172B.toInt() else IconTint.all.firstOrNull { it.key == key }?.argb ?: 0
         runCatching {
             val label = activity.getString(io.github.prithirajn.readync.R.string.app_name)
             val td = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -78,7 +87,7 @@ object IconSwitcher {
         runCatching {
             // The new one on first, so there's never a moment with no icon at all.
             pm.setComponentEnabledSetting(component(context, want), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            for (key in listOf(IconTint.DEFAULT) + IconTint.all.map { it.key }) {
+            for (key in listOf(IconTint.DEFAULT, HI) + IconTint.all.map { it.key }) {
                 if (key == want) continue
                 pm.setComponentEnabledSetting(component(context, key), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
             }

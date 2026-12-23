@@ -21,7 +21,7 @@ object Diagnostics {
     private fun t(sec: Long?) = sec?.takeIf { it > 0 }?.let { fmt.format(Instant.ofEpochSecond(if (it > 10_000_000_000L) it / 1000 else it)) } ?: "-"
 
     /** Blocking (reads [probe] trackers over the network, a few books each). */
-    fun build(context: Context, store: Store, probe: Set<String> = setOf("storygraph")): String {
+    fun build(context: Context, store: Store, probe: Set<String> = setOf("storygraph", "seekquel")): String {
         val s = store.snapshot
         val out = StringBuilder()
         fun line(x: String = "") { out.append(x).append('\n') }
@@ -118,9 +118,17 @@ object Diagnostics {
                 .filter { (_, b) -> b.status == io.github.prithirajn.readync.data.ReadStatus.READING || now - b.timestamp < 30 * 86_400L }
                 .sortedByDescending { it.second.timestamp }.take(12)
             if (links.isEmpty()) line("no matched books being read")
+            if (id == "storygraph") line("in-browser requests: ${io.github.prithirajn.readync.net.InBrowser.note()}")
+            var sameErrors = 0
+            var lastError: String? = null
             for ((l, b) in links) {
+                // The same error twice: the rest would only repeat it (and each can take a while).
+                if (sameErrors >= 2) { line("(the rest skipped: same error)"); break }
                 val r = runCatching { tr.state(session, l) }
+                r.exceptionOrNull()?.message?.let { m -> if (m == lastError) sameErrors++ else { lastError = m; sameErrors = 1 } }
                 line("${b.title}: here ${b.status} ${b.percent}% · there " + r.fold({ "${it.status} ${it.percent ?: "-"}%" }, { "ERROR ${it.javaClass.simpleName}: ${it.message?.take(200)}" }))
+                // What the tracker itself holds for it, where it can say (field names and values, no keys).
+                runCatching { tr.diagnose(session, l) }.getOrNull()?.let { line("    $it") }
             }
             line()
         }

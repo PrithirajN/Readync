@@ -84,10 +84,19 @@ object ReadingTime {
      */
     internal fun chapterStarts(headings: List<io.github.prithirajn.readync.source.EpubText.Heading>): List<Pair<Double, Int>> {
         val sorted = headings.sortedBy { it.share }
-        val numbered = sorted.mapNotNull { h -> io.github.prithirajn.readync.trackers.Anchors.key(h.title).first?.takeIf { it in 1..999 }?.let { h.share to it } }
+        val a = io.github.prithirajn.readync.trackers.Anchors
+        // A title's chapter number: "Chapter 7", "Seven", or (22 Dec) a leading Roman numeral, "III. Captor".
+        fun number(t: String): Int? = a.key(t).first
+            ?: LEAD_ROMAN.find(t.trim())?.groupValues?.get(1)?.let { a.roman(it.lowercase()) }
+        val numbered = sorted.mapNotNull { h -> number(h.title)?.takeIf { it in 1..999 }?.let { h.share to it } }
         if (numbered.size >= 2) return numbered.fold(ArrayList()) { acc, p -> if (acc.isEmpty() || p.second > acc.last().second) acc += p; acc }
-        return sorted.mapIndexed { i, h -> h.share to i + 1 }
+        // Unnumbered: counted among the story's own chapters, without the cover, title page, contents,
+        // dedication and the like (22 Dec: those had made a 4-chapter book read "Ch. 9").
+        return sorted.filterNot { FRONT.containsMatchIn(it.title) }.mapIndexed { i, h -> h.share to i + 1 }
     }
+
+    private val LEAD_ROMAN = Regex("""^([IVXLC]{1,7})(?:[.:\u2014\u2013-]|\s*$|\s+[A-Z])""")
+    private val FRONT = Regex("""(?i)^\s*(cover|title page|title|half title|copyright|contents|table of contents|dedication|epigraph|also by|praise|by the same author|acknowledg|about the author|about the publisher|newsletter|map|maps|imprint|colophon|landmark)""")
 
     /** What was last sent for a book: day -> seconds. */
     const val SENT = "sq.time."
@@ -290,4 +299,53 @@ internal fun SyncEngine.sendEmbertaleTime() {
     if (session.changed) store.updateService(t.id) { s -> s.copy(credential = session.encode()) }
     store.update { s -> s.copy(extras = s.extras + add + ("emb.timeAt" to now.toString())) }
     if (sent.isNotEmpty()) store.log(t.id, "Reading time to Embertale: ${sent.take(5).joinToString(", ")}" + if (sent.size > 5) " and ${sent.size - 5} more" else "")
+}
+
+/**
+ * Your measured reading sessions to Readwise Books (23 Dec), at most hourly: CrossPoint's sittings for
+ * each book matched there, since you linked it, with where each began and ended when known (the
+ * latest one ends at the book's place here). [ReadwiseBooksTracker.sendSessions] leaves out what
+ * Readwise Books already has, so nothing is recorded twice.
+ */
+internal fun SyncEngine.sendReadwiseBooksSessions() {
+    val t = io.github.prithirajn.readync.trackers.ReadwiseBooksTracker
+    val snap = store.snapshot
+    val svc = snap.service(t.id)
+    if (!svc.linked || !svc.enabled || svc.needsReauth) return
+    val now = System.currentTimeMillis() / 1000
+    if (now - (snap.extras["rwb.at"]?.toLongOrNull() ?: 0L) < 3600) return
+    val since = snap.extras["rwb.since"]?.toLongOrNull() ?: run {
+        store.update { s -> s.copy(extras = s.extras + ("rwb.since" to now.toString())) }
+        now
+    }
+    val account = snap.account ?: return
+    val tz = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
+    val list = runCatching { CrossPointClient(account).sessions(tz) }.getOrDefault(emptyList()).filter { it.start >= since && it.secs > 0 }
+    if (list.isEmpty()) { store.update { s -> s.copy(extras = s.extras + ("rwb.at" to now.toString())) }; return }
+    val session = Session(svc.credential)
+    val sentTo = ArrayList<String>()
+    try {
+        for (b in snap.books.values) {
+            val link = snap.link(t.id, b.document)?.takeIf { it.externalId != null && it.source != io.github.prithirajn.readync.data.LinkSource.NONE } ?: continue
+            if (b.held) continue
+            val docs = setOf(b.document) + b.aliases
+            val mine = list.filter { it.document in docs }.sortedBy { it.start }
+            if (mine.isEmpty()) continue
+            val sittings = mine.mapIndexed { i, s ->
+                val from = s.fromBp.takeIf { it > 0 }?.let { it / 10_000.0 }
+                val to = s.toBp.takeIf { it > 0 }?.let { it / 10_000.0 } ?: if (i == mine.lastIndex) b.percentage.takeIf { it > 0 } else null
+                io.github.prithirajn.readync.trackers.ReadwiseBooksTracker.Sitting(s.start, s.start + s.secs, s.secs, from, to)
+            }
+            val n = runCatching { t.sendSessions(session, link, sittings) }
+                .onFailure { if (it is AuthException || it is BusyException) throw it }
+                .getOrDefault(0)
+            if (n > 0) sentTo += "${b.title ?: "a book"} ($n)"
+        }
+    } catch (e: AuthException) {
+        store.updateService(t.id) { it.copy(needsReauth = true, lastError = e.message) }
+    } catch (_: BusyException) {
+    }
+    if (session.changed) store.updateService(t.id) { s -> s.copy(credential = session.encode()) }
+    store.update { s -> s.copy(extras = s.extras + ("rwb.at" to now.toString())) }
+    if (sentTo.isNotEmpty()) store.log(t.id, "Reading sessions to Readwise Books: ${sentTo.take(5).joinToString(", ")}" + if (sentTo.size > 5) " and ${sentTo.size - 5} more" else "")
 }

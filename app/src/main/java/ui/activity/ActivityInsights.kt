@@ -65,10 +65,13 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
     fun toggle(k: String) = vm.setExtra("stats.folded", (if (k in folded) folded - k else folded + k).joinToString(",").ifEmpty { null })
     fun LazyListScope.section(k: String, title: String, line: String) = item(key = "s-$k", contentType = "section") { StatsSection(title, line, k in folded) { toggle(k) } }
     // ---- Now: today and this week, when your books will be done, the week's recap, this day in other years.
-    item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { TodayPanel(data) } } }
+    val hi = io.github.prithirajn.readync.ui.theme.Look.hi
+    item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { if (hi) HiTodayCard(data) else TodayPanel(data) } } }
     // Today hour by hour, and the timeline of days (from your reading days and your CrossPoint's sessions).
     if (views != null && views.today.isNotEmpty()) item(key = "today-hours", contentType = "today-hours") { TodayHoursCard(views) }
     if (views != null && views.timeline.isNotEmpty()) item(key = "timeline", contentType = "timeline") { TimelineCard(views) }
+    // Highlighter: your numbers first, the quibs after them (Riso has them at the very top).
+    if (hi) item(key = "play", contentType = "play") { PlayStrip(state) }
     if (m.forecasts.isNotEmpty()) item(key = "forecasts", contentType = "forecasts") { ForecastsCard(vm, m.forecasts) }
     item(key = "recap", contentType = "recap") { RecapCard(vm, state, m.recap, recapOpen, onRecapOpened) }
     if (m.onThisDay.isNotEmpty()) item(key = "onthisday", contentType = "onthisday") { OnThisDayCard(m.onThisDay) }
@@ -86,7 +89,8 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
     m.speed?.let { item(key = "speed", contentType = "speed") { SpeedCard(it) } }
     }
     // ---- You: your taste, your stars against others', where you stop.
-    if (m.drift != null || m.crowd != null || m.dnf != null || views?.ratings != null || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
+    val arcsHere = io.github.prithirajn.readync.source.Arcs.all(state).isNotEmpty()
+    if (m.drift != null || m.crowd != null || m.dnf != null || views?.ratings != null || arcsHere || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
         section("you", "You", "Your taste, your stars, where you stop")
         if ("you" !in folded) {
         if (views?.ratings != null) item(key = "ratings", contentType = "ratings") { RatingsCard(views) }
@@ -94,6 +98,7 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
         m.crowd?.let { item(key = "crowd", contentType = "crowd") { CrowdCard(it) } }
         if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
         m.dnf?.let { item(key = "dnf", contentType = "dnf") { DnfCard(it) } }
+        if (arcsHere) item(key = "arcs", contentType = "arcs") { ArcStatsCard(state) }
         }
     }
     // ---- Up next: your series and your to-read pile.
@@ -162,6 +167,16 @@ internal fun NeedsCard(state: Snapshot, needs: List<Insights.Need>, quietWhenEmp
                         "For ${n.documents.size} book${if (n.documents.size == 1) "" else "s"}: pick which to keep",
                         false,
                     )
+                    is Insights.Need.Arcs -> Quad(
+                        R.drawable.lucide_bookmark,
+                        if (n.documents.size == 1) "An ARC is due soon" else "${n.documents.size} ARCs due soon",
+                        n.documents.take(2).mapNotNull { d ->
+                            val b = state.books[d] ?: return@mapNotNull null
+                            val w = io.github.prithirajn.readync.source.Arcs.info(state, d)?.let { io.github.prithirajn.readync.source.Arcs.when_(it) }
+                            b.displayTitle + (w?.let { " ($it)" } ?: "")
+                        }.joinToString(", ") + if (n.documents.size > 2) " and more" else "",
+                        true,
+                    )
                     is Insights.Need.Rate -> Quad(
                         R.drawable.lucide_star,
                         "Rate what you finished",
@@ -181,6 +196,7 @@ internal fun NeedsCard(state: Snapshot, needs: List<Insights.Need>, quietWhenEmp
                                 is Insights.Need.Matches -> if (n.documents.size == 1) openBook(n.documents.first()) else io.github.prithirajn.readync.ui.MatchReview.open.value = true
                                 is Insights.Need.Positions -> openBook(n.documents.first())
                                 is Insights.Need.Rate -> AppActions.pending.value = AppAction.Rate(n.documents.first())
+                                is Insights.Need.Arcs -> openBook(n.documents.first())
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -366,3 +382,46 @@ private fun GoalRing(done: Int, goal: Int) {
     }
 }
 
+
+
+/** You as a reviewer (22 Dec): each ARC site's feedback ratio, and your ARCs: finished, reviewed, due, late. */
+@Composable
+internal fun ArcStatsCard(state: Snapshot) {
+    val c = Cp.colors
+    val A = io.github.prithirajn.readync.source.Arcs
+    val all = A.all(state)
+    val today = A.today()
+    val year = java.time.LocalDate.now().year
+    val finished = all.keys.count { d -> state.books[d]?.let { b -> b.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED && (b.finishedAt?.let { java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault()).year } == year) } == true }
+    val sent = all.values.count { it.feedback }
+    val late = all.values.count { !it.feedback && (it.deadline ?: Long.MAX_VALUE) < today }
+    val waiting = A.waitingFeedback(state).size
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+        CpCard {
+            Column(Modifier.padding(16.dp)) {
+                Text("Your review copies", style = CpType.bodyStrong, color = c.text)
+                VSpace(4)
+                Quiet("${all.size} ARC${if (all.size == 1) "" else "s"} · feedback sent on $sent · $finished finished this year")
+                if (waiting > 0 || late > 0) {
+                    VSpace(4)
+                    Quiet(listOfNotNull(
+                        if (waiting > 0) "$waiting finished, feedback not sent" else null,
+                        if (late > 0) "$late past their date" else null,
+                    ).joinToString(" · "), color = c.errorText)
+                }
+                for (site in A.linked(state)) {
+                    val r = A.ratio(state, site) ?: continue
+                    val pct = r.first ?: if (r.second != null && r.third != null && r.second!! > 0) Math.round(r.third!! * 100f / r.second!!) else null
+                    pct ?: continue
+                    VSpace(12)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(site.title, style = CpType.label, color = c.text, modifier = Modifier.weight(1f))
+                        Text("$pct%" + (r.second?.let { a -> " of $a approved" } ?: ""), style = CpType.label, color = if (pct >= 80) c.good else c.textMid)
+                    }
+                    VSpace(6)
+                    SegmentBar(pct / 100f, height = 6.dp, on = if (pct >= 80) c.good else c.accent)
+                }
+            }
+        }
+    }
+}

@@ -242,6 +242,12 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     PullFrame(pullSync, state.running, "Pull to sync", "Let go to sync", "Syncing…") { pm ->
         LazyColumn(pm.fillMaxSize().edgeBump().fadeTopEdge(listState.canScrollBackward), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp + TabBarSpace)) {
             item {
+                if (io.github.prithirajn.readync.ui.theme.Look.hi) HiLibraryHeader {
+                    if (aiReady) IconCircleButton(R.drawable.lucide_sparkles, "Ask about your reading", { asking = true }, tint = c.textMid)
+                    IconCircleButton(R.drawable.lucide_search, "Search", { searching = !searching; if (!searching) query = "" }, tint = if (searching) c.accentText else c.textMid)
+                    IconCircleButton(R.drawable.lucide_plus, "Add a book", { addQuery = ""; adding = true }, tint = c.textMid)
+                    IconCircleButton(R.drawable.ic_ribbon_sync, if (state.running) "Syncing" else "Sync now", { vm.syncNow() }, busy = state.running)
+                } else
                 TabHeader("your library", greeting()) {
                     // With an on-device model: ask about your reading.
                     if (aiReady) IconCircleButton(R.drawable.lucide_sparkles, "Ask about your reading", { asking = true }, tint = c.textMid)
@@ -257,7 +263,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
             if (!searching && !clipsShelf && tab == ReadStatus.READING) {
                 currentBook(state)?.let { now ->
                     item(key = "today") {
-                        TodayEdition(state, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
+                        if (io.github.prithirajn.readync.ui.theme.Look.hi) HiNightstand(state, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                        else TodayEdition(state, now, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
                     }
                 }
             }
@@ -565,22 +572,27 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     }
                 }
                 if (grid) {
+                    val arcDocs = io.github.prithirajn.readync.source.Arcs.all(state).keys
                     items(shown.chunked(3), key = { row -> "row-" + row.first().document }) { row ->
-                        CoverRow(row, Modifier.animateItem(fadeInSpec = Motion.medium(), placementSpec = Motion.springy(), fadeOutSpec = Motion.fast())) { open = it }
+                        CoverRow(row, Modifier.animateItem(fadeInSpec = Motion.medium(), placementSpec = Motion.springy(), fadeOutSpec = Motion.fast()), tags = arcDocs) { open = it }
                     }
                 } else {
                     items(shown, key = { it.document }) { book ->
                         // New books fade in, and rows glide when a sync reorders them.
                         val originName = book.origin?.let { originLabel(it) }
+                        // An ARC says so, with its deadline (22 Dec), before anything else about where it's from.
+                        val arc = io.github.prithirajn.readync.source.Arcs.info(state, book.document)
                         val where = when {
+                            arc != null -> io.github.prithirajn.readync.source.Arcs.when_(arc) ?: "from ${arc.site.title}"
                             ManualBooks.isManual(book) -> "physical book"
                             originName != null -> "from $originName"
                             else -> null
                         }
                         IndexRow(
                             book,
-                            // Every row on a shelf has that shelf's status, which the shelf tab already says.
-                            status = null,
+                            // Every row on a shelf has that shelf's status, which the shelf tab already says;
+                            // the one tag a row gets is ARC (a review copy, 22 Dec).
+                            status = if (arc != null) "ARC" else null,
                             lastRead = lastReadLabel(book),
                             where = where,
                             held = book.held,
@@ -842,7 +854,7 @@ private fun BookRow(book: Book, state: Snapshot, linked: List<Tracker>, modifier
                 else -> null
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AnimatedQuiet("${book.percent}% · ${book.status?.label ?: "Reading"} · ${lastReadLabel(book)}" + (where?.let { " · $it" } ?: ""), Modifier.weight(1f))
+                AnimatedQuiet("${book.shownPercent}% · ${book.status?.label ?: "Reading"} · ${lastReadLabel(book)}" + (where?.let { " · $it" } ?: ""), Modifier.weight(1f))
             }
             val targets = if (book.held) emptyList() else linked.filter { it.id != book.origin }
             if (book.held) {
@@ -946,6 +958,8 @@ private fun BookSheet(
     onRate: () -> Unit = {},
     onClose: () -> Unit,
 ) {
+    // Opening a book is arriving at a page: its marks are drawn as it opens (Highlighter).
+    remember(book.document) { MarkerClock.arrive(); 0 }
     var comparing by remember { mutableStateOf(false) }
     var highlighting by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
@@ -1035,7 +1049,7 @@ private fun BookSheet(
                                     translationY = bookScroll.value * 0.25f
                                 }
                                 .size(124.dp, 186.dp)
-                                .drawBehind { drawRoundRect(bookInk, topLeft = androidx.compose.ui.geometry.Offset(6.dp.toPx(), 7.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) },
+                                .drawBehind { if (!io.github.prithirajn.readync.ui.theme.Look.flat) drawRoundRect(bookInk, topLeft = androidx.compose.ui.geometry.Offset(6.dp.toPx(), 7.dp.toPx()), size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())) },
                         ) { BookCover(book.coverUrl, book.displayTitle, 124.dp, 186.dp) }
                         HSpace(18)
                         Column(Modifier.weight(1f).padding(top = 4.dp)) {
@@ -1050,8 +1064,10 @@ private fun BookSheet(
                                 style = CpType.eyebrow, color = c.accentText,
                             )
                             VSpace(6)
-                            Text(book.displayTitle.wholeWords(), fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
-                                fontSize = 27.sp, lineHeight = 31.sp, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            val titleStyle = androidx.compose.ui.text.TextStyle(fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 27.sp, lineHeight = 31.sp)
+                            // Highlighter: the title marked line by line in the book's ink.
+                            if (io.github.prithirajn.readync.ui.theme.Look.hi) HiMarkedPassage(book.displayTitle.wholeWords(), bookInk.copy(alpha = if (c.isDark) 0.38f else 0.3f), seed = book.document.hashCode(), style = titleStyle.copy(lineHeight = 34.sp), color = c.text, maxLines = 4)
+                            else Text(book.displayTitle.wholeWords(), style = titleStyle, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             VSpace(6)
                             book.author?.let { Text(it, style = CpType.body.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = c.textMid, maxLines = 2) }
                             seriesLine(facts)?.let { Text(it, style = CpType.small, color = c.quiet, maxLines = 1) }
@@ -1059,7 +1075,8 @@ private fun BookSheet(
                     }
                     VSpace(18)
                     Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(book.shownPercent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text)
+                        RollingNumber(book.shownPercent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text,
+                            modifier = if (io.github.prithirajn.readync.ui.theme.Look.hi) Modifier.hiMarker(bookInk.copy(alpha = if (c.isDark) 0.45f else 0.38f)) else Modifier)
                         Text("%", style = CpType.screenSmall, color = c.accentText, modifier = Modifier.padding(start = 3.dp, bottom = 9.dp))
                         Fill()
                         if (facts?.rating != null || facts?.year != null) Box(Modifier.padding(bottom = 10.dp)) { RatingLine(facts) }
@@ -1450,6 +1467,10 @@ private fun SearchSheet(vm: AppViewModel, tracker: Tracker, book: Book, currentI
             VSpace(10)
             BigButton("Search", { run() }, filled = false, busy = busy, enabled = query.isNotBlank())
             error?.let { VSpace(10); Text(it, style = CpType.small, color = c.errorText) }
+            if (tracker.id == "goodreads") {
+                VSpace(6)
+                Quiet("Search blocked? Paste the book's Goodreads link (or the number in it) and tap Search.", color = c.faint)
+            }
             val list = results
             if (list != null) {
                 VSpace(16)
@@ -1564,6 +1585,7 @@ internal fun originLabel(origin: String): String? = when (origin.lowercase()) {
     "logged" -> "your log"
     "moonreader" -> "Moon+ Reader"
     "librera" -> "Librera"
+    "kobofile" -> "your Kobo"
     "koreader" -> "KOReader"
     else -> io.github.prithirajn.readync.sync.HistoryImport.originName(origin) ?: Trackers.byId(origin)?.name
 }
@@ -1588,6 +1610,8 @@ internal fun looksLikeWebNovel(book: io.github.prithirajn.readync.data.Book): Bo
  */
 @Composable
 internal fun PageTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    // Highlighter: words on a ruled line, not a pill strip (its own structure, 21 Dec).
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) { HiUnderlineTabs(tabs, selected, onSelect); return }
     val c = Cp.colors
     val view = androidx.compose.ui.platform.LocalView.current
     // The tabs share the whole width equally; the chosen one sits under a lit orange pill that slides across.
@@ -1687,7 +1711,9 @@ private fun BookStamp(icon: Int, label: String, modifier: Modifier = Modifier, f
 private fun BookSection(title: String) {
     val c = Cp.colors
     VSpace(26)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Highlighter: the heading marked as you arrive, no rule (22 Dec: the book page in the Highlighter style).
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) DeviceLabel(title, color = c.quiet, modifier = Modifier.padding(start = 4.dp).hiMarker(c.accent.copy(alpha = 0.32f)))
+    else Row(verticalAlignment = Alignment.CenterVertically) {
         DeviceLabel(title, color = c.quiet)
         Box(Modifier.padding(start = 10.dp).weight(1f).height(1.dp).background(c.divider))
     }

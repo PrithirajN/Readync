@@ -415,12 +415,17 @@ private fun dayLabel(d: LocalDate): String {
 @Composable
 internal fun SectionHead(text: String, note: String? = null, action: String? = null, onAction: () -> Unit = {}) {
     val c = Cp.colors
+    val hi = io.github.prithirajn.readync.ui.theme.Look.hi
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 4.dp, height = 18.dp).clip(CpShapes.pill).background(c.accent))
-        HSpace(10)
-        Text(text, fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = c.text)
+        // Highlighter: the name handwritten on a marker stroke; no bar, no rule.
+        if (hi) Text(text, fontFamily = io.github.prithirajn.readync.ui.theme.Marker, fontWeight = FontWeight.Bold, fontSize = 21.sp, color = c.text, modifier = Modifier.padding(start = 2.dp).hiMarker(c.accent.copy(alpha = 0.4f)))
+        else {
+            Box(Modifier.size(width = 4.dp, height = 18.dp).clip(CpShapes.pill).background(c.accent))
+            HSpace(10)
+            Text(text, fontFamily = Inter, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = c.text)
+        }
         note?.let { HSpace(8); Text(it, style = CpType.small, color = c.faint) }
-        Box(Modifier.padding(start = 12.dp).weight(1f).height(1.dp).background(c.divider))
+        Box(Modifier.padding(start = 12.dp).weight(1f).height(1.dp).background(if (hi) Color.Transparent else c.divider))
         if (action != null) {
             HSpace(10)
             Text(action, style = CpType.label, color = c.accentText, modifier = Modifier.clip(CpShapes.pill).bouncyClickable(CpShapes.pill, onClickLabel = "$action $text") { onAction() }.padding(horizontal = 8.dp, vertical = 4.dp))

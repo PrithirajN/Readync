@@ -56,6 +56,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (!isStopped) runCatching { Notices.priceDrops(applicationContext, app.store) }
         // A reading session just ended: ask for a line for the journal (at most every few hours).
         runCatching { Journal.afterSession(applicationContext, app.store) }
+        runCatching { ArcNotices.run(applicationContext, app.store) }
         // Web novels kept on the reader: new chapters queued, and waiting sends tried again.
         if (!isStopped) runCatching { DeviceSends.newChapters(applicationContext, app.store) }
         // New highlights out to Threads, when you've turned that on (with time left; else its own check does it).
@@ -643,6 +644,8 @@ class FeedsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             store.update { it.copy(extras = it.extras + (RELEASES_KEY to now.toString())) }
             runCatching { Notices.releases(applicationContext, store) }
         }
+        // Your alerts: followed authors' and genres' books, and their NetGalley listings, each told once.
+        runCatching { Alerts.notify(applicationContext, store) }
         store.flush()
         Result.success()
     }

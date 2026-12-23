@@ -57,6 +57,13 @@ internal fun ReadwiseExport(vm: AppViewModel, state: Snapshot) {
             if (state.readwiseToken != null) {
                 ExportStatus(state, "readwise", "Readwise")
                 Quiet("${state.readwiseDone.size} sent. Each goes once, with your note; books are matched by title and author there.", color = c.faint)
+                VSpace(12)
+                // Both ways (23 Dec): Readwise's own highlights (Kindle, Apple Books, Kobo, paper) onto your books here.
+                val inOn = io.github.prithirajn.readync.sync.Exports.readwiseInOn(state)
+                SettingRow("Bring Readwise's highlights here") {
+                    CpToggle(inOn, { on -> vm.setReadwiseIn(on) }, "Bring Readwise's highlights here")
+                }
+                Quiet("Highlights you've gathered in Readwise (Kindle, Apple Books, Kobo, paper books) come onto the same books in your library, every few hours. Books that aren't here aren't added, and none go back to Readwise.", color = c.faint)
                 VSpace(10)
                 PillButton("Stop", { vm.stopExport("readwise") }, danger = true)
             } else {

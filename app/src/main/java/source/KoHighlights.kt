@@ -45,6 +45,10 @@ data class KoFile(
     val fileName: String? = null,
     /** Its page bookmarks (EPUB positions only). */
     val bookmarks: List<KoBookmark> = emptyList(),
+    /** Your rating in KOReader's book status (1–5 stars), from its sidecar. */
+    val rating: Double? = null,
+    /** Your review in KOReader's book status (its "note"), from its sidecar. */
+    val review: String? = null,
 )
 
 /**

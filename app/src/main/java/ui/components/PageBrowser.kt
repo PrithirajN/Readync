@@ -29,6 +29,8 @@ object PageBrowser {
         io.github.prithirajn.readync.source.BookPrices.browser = { url -> fetch(app, url, timeoutMs = 20_000) }
         io.github.prithirajn.readync.source.BookPrices.browserUntil = { url, ready -> fetch(app, url, timeoutMs = 25_000, ready = ready) }
         io.github.prithirajn.readync.net.BotCheck.solver = { url, cookies, ua -> clearCheck(app, url, cookies, ua) }
+        io.github.prithirajn.readync.net.InBrowser.noter = { InBrowserPage.lastNote }
+        io.github.prithirajn.readync.net.InBrowser.sender = { origin, cookies, ua, m, u, h, b -> InBrowserPage.send(app, origin, cookies, ua, m, u, h, b) }
     }
 
     /**

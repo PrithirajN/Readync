@@ -3,6 +3,7 @@ package io.github.prithirajn.readync.ui
 import io.github.prithirajn.readync.sync.findOnKosync
 import io.github.prithirajn.readync.sync.copyBooksFromKoSsh
 import io.github.prithirajn.readync.sync.pullLibrera
+import io.github.prithirajn.readync.sync.pullKoboFile
 import io.github.prithirajn.readync.sync.pullAudible
 import io.github.prithirajn.readync.sync.pullCpBookmarks
 import io.github.prithirajn.readync.sync.pullEverand
@@ -588,6 +589,44 @@ internal fun AppViewModel.removeLibrera() {
     }
 }
 
+/** A Kobo's library file (23 Dec): the folder that has it (the Kobo's drive by cable, or a sync app's folder). */
+internal fun AppViewModel.setKoboFileFolder(uri: android.net.Uri) {
+    viewModelScope.launch {
+        runCatching { getApplication<Application>().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        io { store.update { io.github.prithirajn.readync.source.KoboFile.set(it, uri.toString()) } }
+        notify("Kobo linked", "Reading its library file.")
+        checkKoboFile()
+    }
+}
+
+internal fun AppViewModel.checkKoboFile() {
+    viewModelScope.launch {
+        io { io.github.prithirajn.readync.sync.Primary.within("kobofile") { SyncEngine(store).pullKoboFile() } }
+        syncNow(quiet = true)
+    }
+}
+
+/** The Kobo over Wi-Fi (an SSH server on it): its address, and Readync's key (made once) or its empty root password. */
+internal fun AppViewModel.setKoboSsh(host: String, port: Int, user: String, blank: Boolean) {
+    viewModelScope.launch {
+        val kf = io.github.prithirajn.readync.source.KoboFile
+        io {
+            val old = kf.ssh(store.snapshot)
+            val key = if (blank || old?.privateKey != null) null else io.github.prithirajn.readync.source.KoSshClient.newKey()
+            store.update { kf.setSsh(it, host, port, user, blank, key) }
+        }
+        notify("Kobo over Wi-Fi saved", if (blank) "Reading its library file." else "Add Readync's key on the Kobo, then Check now.")
+        checkKoboFile()
+    }
+}
+
+internal fun AppViewModel.removeKoboFile() {
+    viewModelScope.launch {
+        io { store.update { io.github.prithirajn.readync.source.KoboFile.setSsh(io.github.prithirajn.readync.source.KoboFile.set(it, null), null) } }
+        notify("Kobo removed", "Its books stay in your library.")
+    }
+}
+
 internal fun AppViewModel.removeMihon() {
     viewModelScope.launch {
         val folder = store.snapshot.mihon?.folder
@@ -842,6 +881,14 @@ internal fun AppViewModel.checkAudible() {
     viewModelScope.launch {
         io { SyncEngine(store).pullAudible() }
         Health.audible(store.snapshot)?.let { notify(it.title, it.detail, error = it.level == Health.Level.BAD) }
+    }
+}
+
+/** Finished Audible titles brought in as past reading, or not (23 Dec); on, they're read now. */
+internal fun AppViewModel.setAudibleHistory(on: Boolean) {
+    viewModelScope.launch {
+        io { store.update { s -> s.copy(extras = if (on) s.extras + (io.github.prithirajn.readync.sync.AUDIBLE_HISTORY to "1") else s.extras - io.github.prithirajn.readync.sync.AUDIBLE_HISTORY) } }
+        if (on) checkAudible()
     }
 }
 

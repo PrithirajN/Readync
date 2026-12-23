@@ -26,6 +26,7 @@ object MoonSync {
     internal fun guesses(p: MoonPosition): List<Pair<String, String?>> {
         val fromName = MoonReaderClient.guesses(p.fileName)
         val t = p.title?.trim()?.takeIf { it.isNotEmpty() } ?: return fromName
+        p.author?.trim()?.takeIf { it.isNotEmpty() }?.let { return listOf(t to it, t to null) + fromName }
         // The file name's author goes with the real title when the name had one.
         val author = fromName.firstOrNull { (title, _) -> Matcher.baseTitle(title) == Matcher.baseTitle(t) }?.second
             ?: fromName.firstOrNull()?.second?.takeIf { fromName.size > 1 && Matcher.baseTitle(fromName[1].first) == Matcher.baseTitle(t) }
@@ -66,7 +67,8 @@ object MoonSync {
         /** A book's highlights as they are in Moon+ now: new ones added, edited ones updated, deleted ones gone. */
         fun takeHighlights(p: MoonPosition, doc: String) {
             val hs = p.highlights ?: return
-            val prefix = "moon:" + Integer.toHexString(p.fileName.lowercase().hashCode()) + ":"
+            // Moon+'s own as before; another source's (a Kobo's file) under its own name, so each keeps its own.
+            val prefix = (if (origin == ORIGIN) "moon:" else "$origin:") + Integer.toHexString(p.fileName.lowercase().hashCode()) + ":"
             val before = clips.filter { it.id.startsWith(prefix) }.associateBy { it.id }
             clips.removeAll { it.id.startsWith(prefix) }
             for (h in hs) {

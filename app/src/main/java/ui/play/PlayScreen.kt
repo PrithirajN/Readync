@@ -123,8 +123,12 @@ private fun PlayThumb(a: Play.App, modifier: Modifier, words: Boolean = true) {
 }
 
 private val INKS = Sketch.DARK_INKS.map { Color(it) }
-private fun ink(i: Int) = INKS[i.coerceIn(0, 4)]
-private val ON_INK = Color(0xFF14080B)
+private val HI_INKS = io.github.prithirajn.readync.ui.theme.HiDarkInks.map { it.ink }
+/** The quibs' inks: riso's spot inks, or the Highlighter look's markers. */
+private fun ink(i: Int) = (if (io.github.prithirajn.readync.ui.theme.Look.flat) HI_INKS else INKS)[i.coerceIn(0, 4)]
+private val ON_INK_DARK = Color(0xFF14080B)
+/** What is written on an ink: dark on the bright riso and marker inks. */
+private val ON_INK: Color get() = ON_INK_DARK
 
 /** The strip at the top of the Stats tab: today's four, and every app. */
 @Composable

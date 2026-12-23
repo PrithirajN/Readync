@@ -22,6 +22,7 @@ import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.sync.MoreExports
 import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpType
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +105,7 @@ private fun MorePlaceCard(vm: AppViewModel, state: Snapshot, p: MoreExports.Plac
                                 enabled = p.fields.all { it.optional || !values[it.key].isNullOrBlank() })
                         }
                         MoreExports.Kind.WEBHOOK -> WebhookSetup(busy = busy, error = error) { settings -> start(settings) }
+                        MoreExports.Kind.PAIR -> ScreviPair { key -> start(mapOf("key" to key)) }
                         MoreExports.Kind.FOLDER -> {
                             error?.let { Text(it, style = CpType.small, color = c.errorText); VSpace(6) }
                             PillButton("Choose the folder", { folder.launch(null) })
@@ -170,6 +172,53 @@ private fun HighlightFiles(state: Snapshot) {
                 PillButton("My Clippings", { pending = "txt"; done = null; save.launch("My Clippings.txt") })
             }
             done?.let { VSpace(6); Quiet(it, color = c.faint) }
+        }
+    }
+}
+
+
+/** Screvi's device pairing: a code to approve at app.screvi.com/pair, then the key it gives (asked for until approved). */
+@Composable
+private fun ScreviPair(onLinked: (String) -> Unit) {
+    val c = Cp.colors
+    val ctx = LocalContext.current
+    val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
+    var pairing by remember { mutableStateOf<io.github.prithirajn.readync.sync.Screvi.Pairing?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val p = pairing
+    if (p == null) {
+        error?.let { Text(it, style = CpType.small, color = c.errorText); VSpace(6) }
+        BigButton("Link with Screvi", {
+            busy = true; error = null
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { runCatching { io.github.prithirajn.readync.sync.Screvi.begin() } }
+                busy = false
+                r.onSuccess { pairing = it }.onFailure { error = it.message ?: "Couldn't reach Screvi" }
+            }
+        }, busy = busy)
+    } else {
+        Quiet("Open Screvi and approve this code:", color = c.faint)
+        VSpace(6)
+        Text(p.code, style = CpType.section, color = c.text)
+        VSpace(10)
+        PillButton("Open Screvi", {
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(p.urlComplete ?: p.url))) }
+        })
+        VSpace(8)
+        error?.let { Text(it, style = CpType.small, color = c.errorText); VSpace(6) }
+        Quiet("Waiting for you to approve it…", color = c.faint)
+        LaunchedEffect(p.pollToken) {
+            val until = System.currentTimeMillis() + p.expiresIn * 1000L
+            while (System.currentTimeMillis() < until) {
+                kotlinx.coroutines.delay(p.interval * 1000L)
+                when (val r = withContext(Dispatchers.IO) { io.github.prithirajn.readync.sync.Screvi.poll(p.pollToken) }) {
+                    is io.github.prithirajn.readync.sync.Screvi.Poll.Linked -> { onLinked(r.key); return@LaunchedEffect }
+                    is io.github.prithirajn.readync.sync.Screvi.Poll.Failed -> { error = r.message; pairing = null; return@LaunchedEffect }
+                    else -> {}
+                }
+            }
+            error = "The code expired. Start again."; pairing = null
         }
     }
 }

@@ -28,6 +28,7 @@ class KoSshClient(private val account: KoSshAccount) : Closeable {
         s.setConfig("StrictHostKeyChecking", "no")
         // KOReader's dropbear with "Login without password" takes any password; a key needs none.
         if (account.noPassword) s.setPassword("readync")
+        account.password?.let { s.setPassword(it) }
         s.setConfig("PreferredAuthentications", if (account.privateKey != null) "publickey,password,keyboard-interactive" else "password,keyboard-interactive")
         s.timeout = 15_000
         try {

@@ -81,7 +81,7 @@ internal object FirstRun {
     val trackers = listOf(
         "goodreads" to "Goodreads", "storygraph" to "StoryGraph", "hardcover" to "Hardcover", "fable" to "Fable",
         "pagebound" to "Pagebound", "seekquel" to "Seekquel", "literal" to "Literal", "bookwyrm" to "BookWyrm",
-        "openlibrary" to "Open Library", "librarything" to "LibraryThing", "googlebooks" to "Google Books",
+        "openlibrary" to "Open Library", "librarything" to "LibraryThing", "googlebooks" to "Google Books", "neodb" to "NeoDB", "popfeed" to "Popfeed", "understory" to "Understory", "oku" to "Oku",
     )
 
     fun simple(s: Snapshot) = s.extras[SIMPLE] == "1"

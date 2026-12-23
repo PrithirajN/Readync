@@ -928,7 +928,11 @@ private fun HighlightCard(item: Highlights.Item, modifier: Modifier, onOpen: () 
                 }
             }
             if (!isNote) {
-                Box {
+                // Highlighter: the passage marked line by line, as it was in the book.
+                if (io.github.prithirajn.readync.ui.theme.Look.hi) HiMarkedPassage(
+                    item.clip.text.trim(), (if (item.edited) c.accent else c.accent).copy(alpha = if (c.isDark) 0.34f else 0.3f), seed = item.clip.id.hashCode(),
+                    style = CpType.reading.copy(fontSize = 17.sp, lineHeight = 30.sp), color = c.text, modifier = Modifier.padding(top = 10.dp),
+                ) else Box {
                     Text("\u201C", style = CpType.reading.copy(fontSize = 54.sp, lineHeight = 54.sp), color = c.accent.copy(alpha = 0.28f), modifier = Modifier.offset(x = (-4).dp, y = (-6).dp))
                     Text(
                         item.clip.text.trim(),

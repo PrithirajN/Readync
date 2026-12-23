@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 850
-        versionName = "5.0.27"
+        versionCode = 920
+        versionName = "5.14.0"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -103,6 +103,8 @@ android {
             }
         }
         getByName("lite") { java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner"); java.srcDir("src/stubs/reels") }
+        // Tests of the private connections (Audible…): only where the private code is.
+        if (hasPrivate) getByName("testFull") { java.srcDir("src/private/test") }
     }
 
     buildTypes {

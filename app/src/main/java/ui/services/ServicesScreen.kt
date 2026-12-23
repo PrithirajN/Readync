@@ -198,15 +198,15 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                             Health.kindle(state)?.takeIf { full }?.let { "Kindle" to level(it) },
                             Health.libby(state)?.takeIf { full }?.let { "Libby" to level(it) },
                             Health.audible(state)?.takeIf { full }?.let { "Audible" to level(it) },
-                            Health.hoopla(state)?.takeIf { full }?.let { "hoopla" to level(it) },
+                            Health.hoopla(state)?.let { "hoopla" to level(it) },
                             Health.koSsh(state)?.let { "KOReader" to level(it) },
-                            Health.everand(state)?.takeIf { full }?.let { "Everand" to level(it) },
+                            Health.everand(state)?.let { "Everand" to level(it) },
                             (Health.mihon(state) ?: Health.anilist(state))?.let { "Manga" to level(it) },
                             Health.kosync(state)?.let { "KOSync" to level(it) },
                             Health.moon(state)?.let { "Moon+" to level(it) },
                         ) + linkedApps.map { trackerLight(it) },
-                        (listOf(state.sourceOkAt, state.kosyncOkAt, state.moonOkAt) +
-                            (if (full) listOf(state.kindleOkAt, state.libbyOkAt, state.audibleOkAt, state.hooplaOkAt, state.everandOkAt) else emptyList()) +
+                        (listOf(state.sourceOkAt, state.kosyncOkAt, state.moonOkAt, state.hooplaOkAt, state.everandOkAt) +
+                            (if (full) listOf(state.kindleOkAt, state.libbyOkAt, state.audibleOkAt) else emptyList()) +
                             linkedApps.map { state.service(it.id).lastSync }).max().takeIf { it > 0 }?.let { "Checked ${ago(it)}" } ?: "Not checked yet",
                     )
                     else -> Triple(
@@ -232,7 +232,11 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         }
                     }
                     openPost?.let { u -> UpcomingPostSheet(vm, state, u) { openPost = null } }
-                    ServicesMasthead(
+                    if (io.github.prithirajn.readync.ui.theme.Look.hi) HiSyncStatus(
+                        lights, onLabel.lowercase(), lastLine, state.running && servicesTab != 2,
+                        Modifier.padding(bottom = 14.dp).animateContentSize(),
+                        next = if (servicesTab == 2) nextPosts else emptyList(), onOpenPost = { openPost = it }, page = servicesTab,
+                    ) else ServicesMasthead(
                         lights,
                         label = onLabel.lowercase(),
                         lastLine = lastLine,
@@ -256,7 +260,16 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                 ) { tab -> Column(Modifier.fillMaxWidth()) {
                 when (tab) {
                     0 -> {
-                    if (linkedTrackers.isNotEmpty()) {
+                    if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+                        // Highlighter: the trackers as a grid of cards, the last cell adding one.
+                        VSpace(16)
+                        HiTrackerGrid(
+                            vm, state, linkedTrackers,
+                            onOpen = { settings = it }, onRelink = { signingIn = it },
+                            onAdd = if (moreTrackers.isNotEmpty()) { { addingApps = false; adding = true } } else null,
+                            addLabel = if (linkedTrackers.isEmpty()) "Link a book tracker" else "Add a tracker",
+                        )
+                    } else if (linkedTrackers.isNotEmpty()) {
                         VSpace(16)
                         RisoList {
                             linkedTrackers.forEachIndexed { i, t ->
@@ -266,7 +279,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         }
                     }
                         // Everything not linked yet waits in the Add sheet instead of a long list here.
-                        if (moreTrackers.isNotEmpty()) {
+                        if (moreTrackers.isNotEmpty() && !io.github.prithirajn.readync.ui.theme.Look.hi) {
                             VSpace(12)
                             AddServiceRow(if (linkedTrackers.isEmpty()) "Link a book tracker" else "Add a book tracker") { addingApps = false; adding = true }
                         }
@@ -278,10 +291,27 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         }
                     }
                     1 -> {
+                    val unsetSources = buildList {
+                        val full = io.github.prithirajn.readync.Edition.full
+                        if (full && state.kindle == null) add(Triple("kindle", "Amazon Kindle", "Your Kindle reading progress and highlights"))
+                        if (full && state.libby == null) add(Triple("libby", "Libby", "Library loans, or a Reading Journey export"))
+                        if (full && state.audible == null) add(Triple("audible", "Audible", "Audiobook listening progress"))
+                        if (state.hoopla == null) add(Triple("hoopla", "hoopla", "Borrowed ebooks and audiobooks"))
+                        if (state.everand == null) add(Triple("everand", "Everand", "Ebooks and audiobooks"))
+                        if (!(state.mihon != null || state.anilist != null || state.mal != null || state.mangaLinks.sendPair != null)) add(Triple("mihon", "Manga & comics", "Mihon on any device, AniList, MyAnimeList"))
+                        if (state.kosync == null) add(Triple("kosync", "KOSync server", "KOReader's progress sync"))
+                        if (state.moon == null) add(Triple("moon", "Moon+ Reader", "Its WebDAV sync"))
+                        if (io.github.prithirajn.readync.source.Librera.folder(state) == null) add(Triple("librera", "Librera", "Its sync folder"))
+                        if (!io.github.prithirajn.readync.source.KoboFile.on(state)) add(Triple("kobofile", "Kobo e-reader", "Every book on it, sideloaded ones too, with highlights"))
+                        if (io.github.prithirajn.readync.source.Arcs.linked(state).isEmpty()) add(Triple("arcs", "ARC reviews", "NetGalley, Edelweiss+, BookSirens, Booksprout"))
+                        if (!webFollowsOn(state)) add(Triple("webfollows", "Web novels you follow", "Royal Road, Novel Updates, Scribble Hub, AO3, Wattpad"))
+                    }
+                    // One way to add anything you read in: sources and reading apps alike, grouped, each with tags.
+                    val choices = sourceChoices(unsetSources, moreApps, onPage = { addingSource = false; page = it }, onApp = { addingSource = false; signingIn = it })
                     // Everything else as one short list of rows, each opening its own sheet, so the page
-                    // stays a glance instead of a long scroll.
+                    // stays a glance instead of a long scroll. Highlighter: a grid of cards, as Trackers.
                     VSpace(16)
-                    RisoList {
+                    RisoList(gridInHi = true) {
                         NavRow(
                             R.drawable.lucide_library_big, "CrossPoint", tile = "CrossPoint", tags = if (state.account == null) emptyList() else listOf("\u21C4 Two-way"),
                             summary = if (state.account == null) "Not signed in · for a CrossPoint reader" else listOfNotNull(state.account.username, state.sourceOkAt.takeIf { it > 0 }?.let { "reached ${ago(it)}" }).joinToString(" · ").ifEmpty { null },
@@ -322,7 +352,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 trailing = { Health.audible(state)?.let { h -> HealthLight(h) { vm.checkAudible() } } },
                             ) { page = "audible" }
                         }
-                        if (full && state.hoopla != null) { RowDivider()
+                        if (state.hoopla != null) { RowDivider()
                             NavRow(
                                 R.drawable.lucide_library_big, "hoopla", tile = "hoopla", tags = listOf("\u2190 Brings in"),
                                 summary = when {
@@ -333,7 +363,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 trailing = { Health.hoopla(state)?.let { h -> HealthLight(h) { vm.checkHoopla() } } },
                             ) { page = "hoopla" }
                         }
-                        if (full && state.everand != null) { RowDivider()
+                        if (state.everand != null) { RowDivider()
                             NavRow(
                                 R.drawable.lucide_headphones, "Everand", tile = "Everand", tags = listOf("\u2190 Brings in"),
                                 summary = when {
@@ -382,27 +412,43 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 summary = io.github.prithirajn.readync.source.Librera.error(state) ?: "Its sync folder",
                             ) { page = "librera" }
                         }
+                        io.github.prithirajn.readync.source.KoboFile.on(state).takeIf { it }?.let { RowDivider()
+                            NavRow(
+                                R.drawable.lucide_book_open, "Kobo e-reader", tile = "Kobo", tags = listOf("\u2190 Brings in", "Highlights"),
+                                summary = io.github.prithirajn.readync.source.KoboFile.error(state) ?: listOfNotNull(
+                                    io.github.prithirajn.readync.source.KoboFile.folder(state)?.let { "By cable or folder" },
+                                    io.github.prithirajn.readync.source.KoboFile.ssh(state)?.let { "Wi-Fi " + it.host },
+                                ).joinToString(" · "),
+                            ) { page = "kobofile" }
+                        }
+                        io.github.prithirajn.readync.source.Arcs.linked(state).takeIf { it.isNotEmpty() }?.let { sites -> RowDivider()
+                            val A = io.github.prithirajn.readync.source.Arcs
+                            val due = A.dueSoon(state, days = 7).size
+                            val out = sites.any { state.extras[A.outKey(it)] != null }
+                            NavRow(
+                                R.drawable.lucide_bookmark, "ARC reviews", tags = listOf("\u2190 Brings in", "Beta"),
+                                summary = when {
+                                    out -> "Needs you to sign in again"
+                                    else -> sites.joinToString(" + ") { it.title } + if (due > 0) " \u00B7 $due due soon" else ""
+                                },
+                                summaryWarn = out || due > 0,
+                            ) { page = "arcs" }
+                        }
+                        if (webFollowsOn(state)) { RowDivider()
+                            NavRow(
+                                R.drawable.lucide_book_open, "Web novels you follow", tile = "Royal Road", tags = listOf("\u21C4 Two-way"),
+                                summary = io.github.prithirajn.readync.source.WebFollows.Site.values().filter { io.github.prithirajn.readync.sync.WebSiteSync.on(state, it.key) }.joinToString(" + ") { it.title },
+                            ) { page = "webfollows" }
+                        }
                         // Reading apps and servers linked here, in the same list: one place for everything you read in.
                         linkedApps.forEachIndexed { i, t ->
                             RowDivider()
                             Box(Modifier.riseIn(i + 1)) { LinkedRow(vm, state, t, onOpen = { settings = t }, onRelink = { signingIn = t }, onRemove = { unlinking = t }) }
                         }
+                        // Highlighter: adding one is the grid's last cell.
+                        if (io.github.prithirajn.readync.ui.theme.Look.hi && choices.isNotEmpty()) AddServiceRow("Add a source") { addingSource = true }
                     }
-                    val unsetSources = buildList {
-                        val full = io.github.prithirajn.readync.Edition.full
-                        if (full && state.kindle == null) add(Triple("kindle", "Amazon Kindle", "Your Kindle reading progress and highlights"))
-                        if (full && state.libby == null) add(Triple("libby", "Libby", "Library loans, or a Reading Journey export"))
-                        if (full && state.audible == null) add(Triple("audible", "Audible", "Audiobook listening progress"))
-                        if (full && state.hoopla == null) add(Triple("hoopla", "hoopla", "Borrowed ebooks and audiobooks"))
-                        if (full && state.everand == null) add(Triple("everand", "Everand", "Ebooks and audiobooks"))
-                        if (!(state.mihon != null || state.anilist != null || state.mal != null || state.mangaLinks.sendPair != null)) add(Triple("mihon", "Manga & comics", "Mihon on any device, AniList, MyAnimeList"))
-                        if (state.kosync == null) add(Triple("kosync", "KOSync server", "KOReader's progress sync"))
-                        if (state.moon == null) add(Triple("moon", "Moon+ Reader", "Its WebDAV sync"))
-                        if (io.github.prithirajn.readync.source.Librera.folder(state) == null) add(Triple("librera", "Librera", "Its sync folder"))
-                    }
-                    // One way to add anything you read in: sources and reading apps alike, grouped, each with tags.
-                    val choices = sourceChoices(unsetSources, moreApps, onPage = { addingSource = false; page = it }, onApp = { addingSource = false; signingIn = it })
-                    if (choices.isNotEmpty()) {
+                    if (choices.isNotEmpty() && !io.github.prithirajn.readync.ui.theme.Look.hi) {
                         VSpace(12)
                         AddServiceRow("Add a source") { addingSource = true }
                     }
@@ -475,7 +521,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             }
             VSpace(24)
             Text(
-                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Fraunces, Literata, Lora, Inter, Caveat (OFL) · Icons: Lucide (ISC) · Requests based on ShelfSync (MIT)",
+                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Fraunces, Literata, Lora, Inter, Caveat, IBM Plex Sans, Kalam (OFL) · Icons: Lucide (ISC) · Requests based on ShelfSync (MIT)",
                 style = CpType.small,
                 color = c.faint,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -507,7 +553,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
         val socialPages = SocialNets.all().map { "social:${it.id}" }
         SettingsSheet(
             when (p) {
-                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "librera" -> "Librera"; "kohl" -> "KOReader highlights & bookmarks"
+                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "librera" -> "Librera"; "kobofile" -> "Kobo e-reader"; "kohl" -> "KOReader highlights & bookmarks"; "arcs" -> "ARC reviews"; "webfollows" -> "Web novels you follow"
                 "sync" -> "Sync settings"; "ai" -> "On-device AI"; "backup" -> "Backup & import"; "threads" -> "Threads"; "socials" -> "Post elsewhere"; in socialPages -> SocialNets.title(p.removePrefix("social:")); "exports" -> "Export highlights"; "readwise" -> "Readwise"; "notion" -> "Notion"; "obsidian" -> "Obsidian"; "storage" -> "Storage"; else -> "App update"
             },
             onClose = { page = null },
@@ -556,10 +602,13 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                 "exports" -> ExportsCard(vm, state)
                 "readwise", "notion", "obsidian" -> ExportPage(vm, state, p)
                 "librera" -> LibreraCard(vm, state, onRemoved = { page = null })
+                "kobofile" -> KoboFileCard(vm, state, onRemoved = { page = null })
                 "moon" -> MoonCard(vm, state, onAdd = { addingMoon = true }, onGuide = { moonGuide = true }, onRemove = { page = null; removingMoon = true })
                 "sync" -> SyncSettingsCard(vm, state)
                 "ai" -> OnDeviceAiCard(vm, state)
-                "backup" -> { AutoBackupCard(vm); VSpace(16); BackupCard(vm); VSpace(16); HistoryImportCard(vm); VSpace(16); WebFollowsCard(vm) }
+                "backup" -> { AutoBackupCard(vm); VSpace(16); BackupCard(vm); VSpace(16); HistoryImportCard(vm) }
+                "arcs" -> ArcSitesCard(vm, state)
+                "webfollows" -> WebFollowsCard(vm)
                 "storage" -> StorageCard(vm, onAi = { page = "ai" })
                 else -> AppUpdateCard(vm, state, appVersion)
             }
@@ -580,6 +629,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             SignInKind.SERVER -> ServerSignInSheet(vm, t) { signingIn = null }
             SignInKind.OAUTH -> OAuthSignInSheet(vm, t) { signingIn = null }
             SignInKind.GOOGLE -> GoogleSignInSheet(vm, t) { signingIn = null }
+            SignInKind.EMAIL_CODE -> EmailCodeSheet(vm, t) { signingIn = null }
         }
     }
     unlinking?.let { t ->
@@ -758,3 +808,8 @@ internal fun MoreFeaturesCard(vm: AppViewModel, state: Snapshot) {
         }
     }
 }
+
+
+/** Any web-novel site kept in step (Royal Road, Novel Updates, …): then it's listed under Sources, not under Add. */
+internal fun webFollowsOn(state: io.github.prithirajn.readync.data.Snapshot): Boolean =
+    io.github.prithirajn.readync.source.WebFollows.Site.values().any { io.github.prithirajn.readync.sync.WebSiteSync.on(state, it.key) }

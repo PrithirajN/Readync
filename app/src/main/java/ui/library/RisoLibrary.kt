@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -221,6 +222,7 @@ private fun Stamps(streak: Int, readToday: Boolean) {
 @Composable
 internal fun IndexHeading(subtitle: String, grid: Boolean, onGrid: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val c = Cp.colors
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) { HiIndexHeading(subtitle, { ViewSwitch(grid, onGrid) }, modifier); return }
     Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 28.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
             RegisteredText("Index", CpType.pageTitle.copy(fontSize = 44.sp, lineHeight = 46.sp))
@@ -279,6 +281,7 @@ internal fun ShelfStamps(
     highlightsOn: Boolean,
     onSelect: (ReadStatus) -> Unit,
 ) {
+    if (io.github.prithirajn.readync.ui.theme.Look.hi) { HiShelfTabs(current, counts, highlightsOn, onSelect); return }
     val c = Cp.colors
     val view = androidx.compose.ui.platform.LocalView.current
     Row(
@@ -332,6 +335,7 @@ internal fun IndexRow(
     book: Book, status: String?, lastRead: String, where: String?, held: Boolean, place: String?,
     modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
+    if (io.github.prithirajn.readync.ui.theme.Look.flat) { HiIndexRow(book, status, lastRead, where, held, place, modifier, onClick); return }
     val c = Cp.colors
     val ink = rememberBookInk(book.coverUrl)
     val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 8.dp, bottomEnd = 18.dp, bottomStart = 8.dp)
@@ -369,7 +373,7 @@ internal fun IndexRow(
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     // Literata's figures, outlined (as the ledger's): Bodoni's hairline 4 read as a 1.
-                    FigureText(book.percent.toString(), CpType.screenNumber.copy(fontSize = 30.sp, lineHeight = 30.sp), c.text)
+                    FigureText(book.shownPercent.toString(), CpType.screenNumber.copy(fontSize = 30.sp, lineHeight = 30.sp), c.text)
                     Text("%", style = CpType.small, color = c.accentText, modifier = Modifier.padding(start = 1.dp, bottom = 3.dp))
                 }
                 Text(lastRead, style = CpType.mono, color = c.quiet, maxLines = 1)
@@ -402,7 +406,7 @@ private fun SlipStamp(text: String, ink: androidx.compose.ui.graphics.Color, fil
 
 /** A row of the wall of covers: three books side by side, each over its own colour, with its progress under it. */
 @Composable
-internal fun CoverRow(books: List<Book>, modifier: Modifier = Modifier, onOpen: (String) -> Unit) {
+internal fun CoverRow(books: List<Book>, modifier: Modifier = Modifier, tags: Set<String> = emptySet(), onOpen: (String) -> Unit) {
     val c = Cp.colors
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         for (b in books) {
@@ -412,8 +416,15 @@ internal fun CoverRow(books: List<Book>, modifier: Modifier = Modifier, onOpen: 
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(2f / 3f)
-                        .drawBehind { drawRoundRect(ink, topLeft = Offset(3.dp.toPx(), 4.dp.toPx()), size = size, cornerRadius = CornerRadius(6.dp.toPx())) },
-                ) { BookCover(b.coverUrl, b.displayTitle, maxWidth, maxHeight) }
+                        .drawBehind { if (!io.github.prithirajn.readync.ui.theme.Look.flat) drawRoundRect(ink, topLeft = Offset(3.dp.toPx(), 4.dp.toPx()), size = size, cornerRadius = CornerRadius(6.dp.toPx())) },
+                ) {
+                    BookCover(b.coverUrl, b.displayTitle, maxWidth, maxHeight)
+                    // An ARC (22 Dec): a small tag on the cover's corner.
+                    if (b.document in tags) Text(
+                        "ARC", style = CpType.chip, color = Color(0xFF15172B),
+                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFFFFD43B)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 SegmentBar(b.shownPercentage.toFloat(), height = 3.dp, on = ink)
                 Spacer(Modifier.height(4.dp))

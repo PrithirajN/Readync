@@ -86,6 +86,20 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
     }
     val openBook: (String) -> Unit = { AppActions.pending.value = AppAction.OpenBook(it) }
     val listState = rememberLazyListState()
+    val hiLook = io.github.prithirajn.readync.ui.theme.Look.hi
+    val searchItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+            if (all.isNotEmpty()) {
+                item(key = "search") {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+                        val clear: (@Composable () -> Unit)? = if (query.isNotEmpty()) { { IconCircleButton(R.drawable.lucide_x, "Clear", { query = "" }) } } else null
+                        CpTextField(query, { query = it }, "Search highlights", placeholder = "A word, a note, a book or an author", trailing = clear)
+                    }
+                }
+                if (query.isNotBlank()) item(key = "count") {
+                    Quiet("${shown.size} match${if (shown.size == 1) "" else "es"}", Modifier.padding(start = 16.dp, top = 8.dp), color = c.accentText)
+                }
+            }
+    }
 
     // Pull past the top to sync now: new highlights come in with your books.
     val pullSync = rememberPullToAct { if (!state.running) vm.syncNow() }
@@ -103,6 +117,8 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
                     }
                 }
             }
+            // Highlighter: search first, under the title (Riso has it under today's passage).
+            if (hiLook) searchItems()
             // Waiting to be checked, else today's passage.
             if (all.isNotEmpty() && query.isBlank() && bookFilter == null) {
                 item(key = "daily") {
@@ -119,7 +135,17 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
                     )
                 }
                 // Today's review and what posts next, side by side as two quiet rows.
-                item(key = "extras") {
+                if (hiLook) item(key = "extras-hi") {
+                    // Highlighter: the day's review and the bookmarks as two tiles side by side.
+                    val allMarks = allBookmarks(state)
+                    val marks = allMarks.count { (bk, b) -> !bookmarkDone(state, bk.document, b) }
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HiTile(R.drawable.lucide_refresh_cw, "Daily review", if (reviewLeft > 0) "$reviewLeft to look back on" else "Done for today", reviewLeft > 0) { reviewing = true }
+                        if (allMarks.isNotEmpty()) HiTile(R.drawable.lucide_bookmark, "Bookmarks", if (marks > 0) "$marks to turn into highlights" else "All done", marks > 0) { bookmarks = true }
+                        if (nextPosts.isNotEmpty()) HiTile(R.drawable.lucide_calendar_days, "Going out next", nextPosts.first().let { (w, where, _) -> "$where $w" }, false) { AppActions.pending.value = AppAction.ServicePage("share") }
+                    }
+                }
+                if (!hiLook) item(key = "extras") {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                         ExtraRow(R.drawable.lucide_refresh_cw, "Daily review", if (reviewLeft > 0) "$reviewLeft passages to look back on today" else "Done for today", signal = reviewLeft > 0) { reviewing = true }
                         // The same bookmarks the list shows (ones whose book is gone aren't counted).
@@ -138,17 +164,7 @@ fun HighlightsScreen(vm: AppViewModel, state: Snapshot) {
                     }
                 }
             }
-            if (all.isNotEmpty()) {
-                item(key = "search") {
-                    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
-                        val clear: (@Composable () -> Unit)? = if (query.isNotEmpty()) { { IconCircleButton(R.drawable.lucide_x, "Clear", { query = "" }) } } else null
-                        CpTextField(query, { query = it }, "Search highlights", placeholder = "A word, a note, a book or an author", trailing = clear)
-                    }
-                }
-                if (query.isNotBlank()) item(key = "count") {
-                    Quiet("${shown.size} match${if (shown.size == 1) "" else "es"}", Modifier.padding(start = 16.dp, top = 8.dp), color = c.accentText)
-                }
-            }
+            if (!hiLook) searchItems()
             // Choosing: how many, and a Share for each book they're from (a set of cards is one book's).
             if (selecting) item(key = "choosing") {
                 val byBook = all.filter { it.clip.id in picked }.groupBy { it.clip.document }

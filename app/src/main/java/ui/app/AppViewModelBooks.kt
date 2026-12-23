@@ -487,6 +487,13 @@ internal fun AppViewModel.readPage(uri: android.net.Uri, photo: java.io.File, do
  * search itself didn't return.
  */
 internal fun AppViewModel.search(tracker: Tracker, query: String, title: String?, author: String?, done: (List<RemoteBook>?, String?) -> Unit) {
+    // A Goodreads book link or its number pasted (22 Dec): that book, without searching, so a bot
+    // check on Goodreads' search doesn't stop you linking it. Its details come with the next sync.
+    if (tracker.id == "goodreads") {
+        val id = Regex("""goodreads\.com/(?:[a-z]{2}/)?book/show/(\d+)""").find(query)?.groupValues?.get(1)
+            ?: query.trim().takeIf { it.matches(Regex("""\d{1,12}""")) }
+        if (id != null) { done(listOf(RemoteBook(id, title ?: "Goodreads book $id", author)), null); return }
+    }
     viewModelScope.launch {
         try {
             val results = io {
@@ -821,5 +828,13 @@ internal fun AppViewModel.checkSffSpoilers(
             io.github.prithirajn.readync.sync.SffArtifactAi.checkArticleSpoilers(cluster, bodyMarkdown, store.snapshot)
         }
         done(verdict, usedLlm)
+    }
+}
+
+/** How you're reading a book ("physical", "ebook", "audiobook"; null to not say), 20 Dec. */
+internal fun AppViewModel.setFormat(document: String, format: String?) {
+    store.update { s ->
+        val b = s.books[document] ?: return@update s
+        s.copy(books = s.books + (document to b.copy(format = format)))
     }
 }

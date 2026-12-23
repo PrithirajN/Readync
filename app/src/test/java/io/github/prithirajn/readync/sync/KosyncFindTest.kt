@@ -29,4 +29,31 @@ class KosyncFindTest {
         assertEquals("Mistborn: The Final Empire" to "Brandon Sanderson", KosyncFind.fromFileName("Mistborn_ The Final Empire - Brandon Sanderson.epub"))
         assertEquals("Piranesi" to null, KosyncFind.fromFileName("Piranesi.epub"))
     }
+
+    @Test fun aLowercaseTitleStillFindsItsCapitalisedFile() {
+        assertEquals("Sometimes I Lie", KosyncFind.titleCase("sometimes I lie"))
+        assertEquals("The Way of Kings", KosyncFind.titleCase("the way of kings"))
+        assertEquals("Alice Feeney", KosyncFind.titleCase("Alice feeney"))
+        val n = KosyncFind.namesFor("sometimes I lie", "Alice feeney")
+        assertEquals("sometimes I lie - Alice feeney.epub", n.first())
+        assertTrue("Sometimes I Lie - Alice Feeney.epub" in n.take(12))
+    }
+
+    @Test fun theTrackersTitleIsTriedToo() {
+        val n = KosyncFind.namesFor("dune", null, listOf("Dune" to "Frank Herbert"))
+        assertTrue("Dune - Frank Herbert.epub" in n.take(12))
+    }
+
+    @Test fun bookOrbitSeriesNamesAreTried() {
+        val names = KosyncFind.namesFor("Because I Killed Him", "Some Author", seriesNumber = "1")
+        assertTrue(names.contains("01.00 - Because I Killed Him.epub"))
+        assertTrue(names.indexOf("01.00 - Because I Killed Him.epub") < 20)
+        assertTrue(KosyncFind.namesFor("Half", null, seriesNumber = "2.5").contains("02.50 - Half.epub"))
+        assertTrue(KosyncFind.namesFor("No Series", null).none { it.startsWith("0") })
+    }
+
+    @Test fun seriesNumberInFrontIsNotAnAuthor() {
+        assertEquals("Because I Killed Him" to null, KosyncFind.fromFileName("01.00 - Because I Killed Him.epub"))
+        assertEquals("The Way of Kings" to "Brandon Sanderson", KosyncFind.fromFileName("The Way of Kings - Brandon Sanderson.epub"))
+    }
 }

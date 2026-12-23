@@ -1,5 +1,7 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
@@ -147,6 +149,95 @@ internal fun PasswordSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
                 VSpace(8)
                 Quiet("Signed up with Apple? Set a password for your email in ${t.name} first.")
             } else Quiet("Signed up with Google or Apple? Set a password for your email in ${t.name} first.")
+        }
+    }
+}
+
+/**
+ * A service with no password (Understory, 19 Dec): your email, then the code it emails you. The code
+ * is asked for off the main thread; the session it gives is linked like any other.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EmailCodeSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    // The address the last code went to; the code field stays up while this is set.
+    var sentTo by remember { mutableStateOf<String?>(null) }
+    // After a code is sent the email is locked until it's tapped.
+    var emailLocked by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var codeAsks by remember { mutableStateOf(0) }
+    val codeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val c = Cp.colors
+    val sent = sentTo != null
+    val sendCode: () -> Unit = {
+        val to = email.trim()
+        busy = true; error = null
+        scope.launch {
+            val e = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { t.requestSignInCode(to) }.exceptionOrNull()
+            }
+            busy = false
+            if (e == null) { sentTo = to; code = ""; emailLocked = true; codeAsks++ }
+            else error = e.message ?: "${t.name} didn't send a code"
+        }
+    }
+    // Each time a code goes out, put the cursor in the code field.
+    androidx.compose.runtime.LaunchedEffect(codeAsks) {
+        if (codeAsks > 0) { kotlinx.coroutines.delay(150); runCatching { codeFocus.requestFocus() } }
+    }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
+        ) {
+            Text("Link ${t.name}", style = CpType.section, color = c.text)
+            Quiet(if (!sent) "${t.name} has no password: it emails you a login code. Only the session it gives is kept, encrypted."
+                else "${t.name} sent a code to $sentTo. It can take a minute; check spam too.")
+            VSpace(16)
+            CpTextField(
+                email, { email = it; error = null }, "Email", keyboard = KeyboardType.Email,
+                readOnly = emailLocked,
+                fieldModifier = Modifier.onFocusChanged { if (it.isFocused && emailLocked) emailLocked = false },
+            )
+            if (sent) {
+                VSpace(12)
+                CpTextField(code, { code = it.trim(); error = null }, "Code from the email", keyboard = KeyboardType.Number,
+                    fieldModifier = Modifier.focusRequester(codeFocus))
+            }
+            error?.let { VSpace(10); Text(it, style = CpType.small, color = c.errorText) }
+            VSpace(16)
+            if (!sent) {
+                BigButton("Send code", onClick = sendCode, busy = busy, enabled = email.contains('@'))
+            } else {
+                val to = sentTo ?: ""
+                BigButton(
+                    "Link ${t.name}",
+                    onClick = {
+                        busy = true; error = null
+                        vm.linkTracker(t, { t.signInWithCode(to, code.trim()) }) { e ->
+                            busy = false
+                            if (e == null) onClose() else error = e
+                        }
+                    },
+                    busy = busy,
+                    enabled = code.isNotBlank(),
+                )
+                VSpace(8)
+                val changed = email.trim() != to
+                PillButton(if (changed) "Send a code to the new email" else "Send a new code", { if (email.contains('@') && !busy) sendCode() })
+            }
         }
     }
 }
@@ -314,6 +405,8 @@ internal fun WebSignIn(vm: AppViewModel, t: Tracker, onPassword: (() -> Unit)? =
                     Webs.make(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        // StoryGraph refuses sign-in from an app's page (20 Dec): Chrome's user agent, no app header.
+                        if (t.id == "storygraph") Webs.asBrowser(this)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) { loading = true }
