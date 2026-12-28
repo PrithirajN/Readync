@@ -287,7 +287,8 @@ internal fun ImportSummary(vm: AppViewModel, state: Snapshot, t: Tracker) {
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text("What came in", style = CpType.label, color = c.text)
         Quiet(
-            if (sum == null) "Not checked yet: it happens with the next sync."
+            if (t.libraryOnly && mine.isEmpty()) "No books from the Play Books app yet. Turn on the screen reader above and run the scan; books you already had in Readync stay as they were."
+            else if (sum == null) "Not checked yet: it happens with the next sync."
             else listOfNotNull(
                 "Last check ${ago(sum.optLong("at"))}: ${mine.size} book${if (mine.size == 1) "" else "s"} from ${t.name} in your Library",
                 sum.optInt("added").takeIf { it > 0 }?.let { "$it new" },

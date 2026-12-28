@@ -326,6 +326,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
         Toaster(vm, Modifier.align(Alignment.TopCenter), atTop = true)
         CrashReport()
         UpdatePopup()
+        PlayBooksMovedNotice(vm, state)
         DnfSceneOverlay()
         if (state.account != null) FinishCelebrationOverlay(vm, state)
     }

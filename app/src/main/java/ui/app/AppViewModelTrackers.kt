@@ -169,6 +169,23 @@ internal fun AppViewModel.linkTracker(tracker: Tracker, signIn: () -> SignInResu
     }
 }
 
+/** Play Books without Google's sign-in: on, reading what the Play Books app shows on this phone. */
+internal fun AppViewModel.linkPlayBooks(done: () -> Unit) {
+    val t = io.github.prithirajn.readync.trackers.GoogleBooksTracker
+    viewModelScope.launch {
+        io {
+            val l = t.localLink()
+            store.updateService(t.id) { it.copy(linked = true, enabled = true, credential = l.credential, account = l.account, needsReauth = false, lastError = null, importReading = true) }
+        }
+        done()
+    }
+}
+
+/** The notice that Google Books left the main download was read. */
+internal fun AppViewModel.playBooksMovedRead() {
+    viewModelScope.launch { io { store.update { s -> s.copy(extras = s.extras + (io.github.prithirajn.readync.sync.PlayBooksMove.TOLD to "1")) } } }
+}
+
 internal suspend fun AppViewModel.saveLink(tracker: Tracker, result: SignInResult) {
     io {
         store.updateService(tracker.id) {

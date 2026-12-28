@@ -43,7 +43,7 @@ Read on your e-reader, a reading app, audiobooks or paper. Readync marks your pr
 <td width="25%" valign="top">
 
 **▶️ Play Books, from the app itself**<br>
-<sub>Google stopped giving apps your place, so the <a href="#the-play-books-version">Play Books version</a> reads it from Play Books on your phone, if you allow it. Audiobooks to the second, and Send to Play Books moves a book to your page.</sub>
+<sub>Your books, audiobooks and progress, read from the Play Books app on your phone. Only in the <a href="#the-play-books-version">Play Books version</a>, which you get through Obtainium.</sub>
 
 </td>
 <td width="25%" valign="top">
@@ -110,7 +110,7 @@ Stats that tell you something, an animated **Wrapped** you can save as a video o
 | Stats, Wrapped and things to share | ✅ | — | — |
 | Free, no account of ours, sign-ins on your phone | ✅ | ✅ | varies |
 
-**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books · Readest · Embertale · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
+**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books ([through Obtainium only](#the-play-books-version)) · Readest · Embertale · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
 
 ## How it works
 
@@ -246,7 +246,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Send to CrossPoint** over your Wi-Fi (Sync › Devices): a book's copy, an EPUB from any app or catalog, or a web novel. **Find a web novel** on Royal Road, Scribble Hub or AO3 (search, a link, or Royal Road's lists by genre), download it as one EPUB with a cover, and **Update** / **Check all** / **Update all** add only new chapters, with your reading place and highlights kept.
 - **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Readwise Books, Storyteller, Spotify, Storytel, hoopla, Everand and Micro.blog.
 - **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue; trades, graphic novels and one-shots as books of their own, by your page in them), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved in Mihon's folder: within seconds) or automatically, sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
-- **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources: your library and highlights through Google's API, and your Google Books shelves kept too. Google stopped giving apps your progress, so it comes from the Play Books app on the same phone instead, through two optional permissions: a screen reader that only sees Play Books (progress from its library, a one-time scan, and Send to Play Books, which opens a book there and moves it to your page), and, for audiobooks, Notification access to follow Play Books' player to the second and jump straight to your spot. Google's sign-in shows "Google hasn't verified this app" for now: tap Go to Readync (unsafe) to carry on.
+- **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources, only in the [Play Books version](#the-play-books-version), which you get through Obtainium: your ebooks, audiobooks and progress are read from the Play Books app on the same phone through two optional permissions. A screen reader that only sees Play Books gives progress from its library, a one-time scan, and Send to Play Books, which opens a book there and moves it to your page. For audiobooks, Notification access follows Play Books' player to the second and jumps straight to your spot. There's no Google sign-in.
 
 <details>
 <summary>More on sources</summary>
@@ -405,6 +405,8 @@ Being built, not ready yet:
 4. Sign in to CrossPoint Sync (or pick "I don't use CrossPoint"), then add your sources and link your trackers under **Sync**.
    Moving from another phone? Pick **Carry on from another phone's backup** on the welcome screen instead.
 
+**Read in Google Play Books?** Get the [Play Books version](#the-play-books-version) through Obtainium instead: this one can't bring in Google books.
+
 Readync needs Android 8.0 or newer.
 
 **Mihon on a tablet or another phone?** Get [`Readync-Send.apk`](https://github.com/PrithirajN/Readync/releases/download/send/Readync-Send.apk) there (its own release, [Send to Readync](https://github.com/PrithirajN/Readync/releases/tag/send)), then pair it with Readync on your phone: **Sync › Sources › Manga & comics › On another device**. It checks for its own updates.
@@ -426,18 +428,37 @@ Either way, you stay signed in to all your trackers.
 
 ### The Play Books version
 
-Following your place in Google Play Books, and sending it there, needs a screen reader (it sees only the
-Play Books app) and Notification access (for audiobooks). In some countries Google Play Protect blocks
-apps with those permissions when they're downloaded in a browser, so `Readync.apk` leaves them out and
-`Readync-PlayBooks.apk` has them. It's the same app: either installs over the other, and your books and
-sign-ins stay.
+> [!IMPORTANT]
+> **Google Books and Google Play Books work only in the Play Books version of Readync, and you get that version only through [Obtainium](https://github.com/ImranR98/Obtainium).**
+> The normal `Readync.apk` can't bring in any Google books, and there's no Google sign-in to turn on.
 
-1. Install [Obtainium](https://github.com/ImranR98/Obtainium).
-2. On your phone, [set Obtainium up for the Play Books version](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.prithirajn.trackersync.lite%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPrithirajN%2FReadync%22%2C%22author%22%3A%22PrithirajN%22%2C%22name%22%3A%22Readync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22Play%20Books%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22PlayBooks%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9.%5D%2B-playbooks%5C%22%7D%22%7D), or use the button on the
-   Google Books page in Readync. If Obtainium already has Readync, let it overwrite that entry.
-3. In Obtainium, tap Readync, then Install or Update.
+Google doesn't tell other apps how far you are in a book, so Readync reads it from the Play Books app on your
+phone. That takes a screen reader (it sees only the Play Books app) and, for audiobooks, Notification access.
+In some countries Google Play Protect blocks apps with those permissions when they're downloaded in a browser,
+so `Readync.apk` leaves them out.
 
-Don't need Play Books progress? Stay with `Readync.apk`; everything else is the same.
+**Get it**
+
+1. Install [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest) on your phone (`app-release.apk`, under Assets).
+2. On the same phone, [set Obtainium up for the Play Books version](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.prithirajn.trackersync.lite%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPrithirajN%2FReadync%22%2C%22author%22%3A%22PrithirajN%22%2C%22name%22%3A%22Readync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22Play%20Books%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22PlayBooks%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9.%5D%2B-playbooks%5C%22%7D%22%7D) and tap Continue.
+   The same button is in Readync, under **Sync › Sources › Add a source › Google Books**. If Obtainium already has Readync, let it overwrite that entry.
+3. In Obtainium, tap the download button beside Readync. The first time, Android asks whether Obtainium may install apps: turn on Allow from this source and go back.
+
+It's the same app and installs over `Readync.apk`, so don't uninstall anything: your books, settings and sign-ins stay.
+
+**Turn it on**
+
+1. In Readync, open **Sync › Sources › Add a source**, tap Add next to Google Books, then Set up.
+2. Turn on the screen reader; Readync shows each step.
+3. Tap **Scan my library now** and leave the phone alone for about 20 seconds.
+4. For audiobooks to the second, also turn on **Exact audiobook progress**.
+
+**Good to know**
+
+- Play Books has to be on the same phone, in English. What you read on another device comes in the next time you open Play Books on this one.
+- Keep the Play Books library in **List view**: its grid views don't show how far you are, so Readync can't pick up progress from them between scans.
+- Highlights and notes made in Play Books don't come in.
+- Not using Play Books? Stay with `Readync.apk`; everything else is the same.
 
 ## Supported services
 
@@ -486,7 +507,7 @@ Don't need Play Books progress? Stay with `Readync.apk`; everything else is the 
 
 | Service | Your place | Highlights | Other |
 | --- | :---: | :---: | --- |
-| Google Play Books | both ways with the [Play Books version](#the-play-books-version), through the Play Books app on this phone (screen reader; audiobooks to the second with Notification access) | yours come here, with their page | Your Google Books shelves kept both ways |
+| Google Play Books | both ways, sent when you tap Send | — | **Only in the [Play Books version](#the-play-books-version), through Obtainium.** Reads the Play Books app on this phone (screen reader; audiobooks to the second with Notification access) |
 | Audiobookshelf | both ways | — | Ebook and audiobook kept in line, exact to the sentence |
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
 | Emby | both ways | — | Same as Jellyfin (beta) |
@@ -511,7 +532,7 @@ Don't need Play Books progress? Stay with `Readync.apk`; everything else is the 
 | Spotify audiobooks | read only | — | Listening ahead moves the book; Resume in Spotify |
 | Micro.blog | ✅ | ✅ | Currently reading and Finished reading shelves |
 
-**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Books and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Sources. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest, Google Books and BookOrbit bring those books' highlights and notes too.
+**Reading only in one of these?** Audiobookshelf, Jellyfin, Kavita, Komga, BookOrbit, Readest, Readwise Reader, Google Play Books (in the [Play Books version](#the-play-books-version), through Obtainium) and Spotify can also bring in the books you read or listen to only there (not on CrossPoint), with where you are and whether you've finished: turn on "Send my … reading to other trackers" on its page in Sync › Sources. Books you're reading go on to your other trackers once you confirm the matches; past ones come in held, until you pick them. Before an import you can see what would come in and leave some out (bring them back later); afterwards a short summary says what came in. A book read in two places under different titles can be matched by hand, and its history moves with it; likely duplicates are offered to merge or keep apart. Readest and BookOrbit bring those books' highlights and notes too.
 
 ### Highlight exports
 
@@ -729,8 +750,9 @@ install over the official app (or the other way round): uninstall one before ins
 
 ## A note on the trackers
 
-Hardcover, Seekquel, Literal, Open Library, Google Books and MyAnimeList have APIs. Goodreads, StoryGraph, Fable, Pagebound and BookWyrm don't, so
-Readync talks to them the way their own websites and apps do, using your sign-in, from your phone.
+Hardcover, Seekquel, Literal, Open Library and MyAnimeList have APIs. Goodreads, StoryGraph, Fable, Pagebound and BookWyrm don't, so
+Readync talks to them the way their own websites and apps do, using your sign-in, from your phone. Google Play Books is
+read from its app's screen, only in the Play Books version.
 That can break when they change things, and it's up to you to use it within their terms. Readync
 isn't affiliated with any of these services.
 

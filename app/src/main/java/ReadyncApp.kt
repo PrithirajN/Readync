@@ -213,6 +213,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             runCatching { fixLinksFromV010() }
             runCatching { resendFromV011() }
             runCatching { highlightsFromV012() }
+            runCatching { io.github.prithirajn.readync.sync.PlayBooksMove.run(store) }
             // The worker checks whether there's anything to sync; schedule it with the saved settings.
             runCatching { SyncWorker.schedule(this, store.snapshot.settings) }
             // 4.16.7: StoryGraph progress was held back with Only me, and a highlight resend could leave the bar

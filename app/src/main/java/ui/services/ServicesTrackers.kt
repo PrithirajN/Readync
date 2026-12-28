@@ -103,6 +103,7 @@ internal fun summary(state: Snapshot, t: Tracker): Pair<String, Boolean> {
         waiting > 0 -> "$waiting waiting to sync" + (if (review > 0) " · match needed: $which" else "") to false
         review > 0 -> "Match needed: $which" to false
         svc.lastSync > 0 -> "Up to date · ${ago(svc.lastSync)}" to false
+        t.libraryOnly -> "Reads the Play Books app on this phone" to false
         else -> "Linked as ${svc.account ?: "you"}" to false
     }
 }
@@ -224,7 +225,7 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                 HSpace(12)
                 Column(Modifier.weight(1f)) {
                     Text(t.name, style = CpType.section, color = c.text)
-                    Quiet("Linked as ${svc.account ?: "you"}", maxLines = 1)
+                    Quiet(if (t.libraryOnly) "Reads the Play Books app on this phone" else "Linked as ${svc.account ?: "you"}", maxLines = 1)
                 }
                 IconCircleButton(R.drawable.ic_ribbon_sync, "Sync ${t.name} now", { vm.syncTracker(t) }, busy = state.running)
             }
@@ -265,8 +266,11 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
             if (t.id == io.github.prithirajn.readync.trackers.GoogleBooksTracker.id) {
                 VSpace(16)
                 PlayBooksReaderRow(vm, t, state)
-                VSpace(12)
-                BigButton("Choose shelves for your Play Books books", { previewing = true }, filled = false)
+                // Without Google's sign-in the one-time scan sorts the books itself.
+                if (!t.libraryOnly) {
+                    VSpace(12)
+                    BigButton("Choose shelves for your Play Books books", { previewing = true }, filled = false)
+                }
             }
             // Without CrossPoint, what you read in this app is the point: offered first.
             if (state.account == null && t.readsLibrary && !svc.importReading && t.id != io.github.prithirajn.readync.trackers.GoogleBooksTracker.id) {

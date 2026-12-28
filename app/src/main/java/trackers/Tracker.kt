@@ -337,6 +337,9 @@ interface Tracker {
      */
     val writes: Boolean get() = true
 
+    /** True when only its library is read: books aren't matched there and nothing is sent (Play Books without Google's sign-in). */
+    val libraryOnly: Boolean get() = false
+
     /** False when it keeps statuses only (Micro.blog's shelves, Reader's archive): no progress is sent. */
     val takesProgress: Boolean get() = true
 

@@ -38,6 +38,31 @@ class PlayBooksScreenTest {
         assertEquals(listOf("Project Hail Mary" to 9, "Eternity Reborn 1" to 7), rows.map { it.title to it.percent })
     }
 
+    // Grid view (vivo, 28 Dec 2026): titles without progress, so nothing is taken from it.
+    @Test fun aGridIsNotRead() {
+        fun at(s: String, left: Int, top: Int, mark: Boolean = false) = PlayBooksSeen.Bit(s, mark, left, top, top + 37)
+        assertEquals(emptyList<PlayBooksSeen.Row>(), PlayBooksSeen.parse(listOf(
+            at("Downloaded", 204, 640, true), at("The Tea Shop Witch - FREE Audiobook", 37, 690), at("Thora Bluestone", 37, 736),
+            at("Downloaded", 462, 640, true), at("Project Hail Mary", 297, 690), at("Andy Weir", 297, 736),
+            at("Not downloaded", 691, 640, true), at("Eternity Reborn 1", 556, 690),
+        ), library = true))
+    }
+
+    @Test fun filtersThatAreOn() {
+        assertEquals(true, PlayBooksSeen.isJunk("Clear all"))
+        assertEquals("Format" to "Audiobooks", PlayBooksSeen.filterOn("Audiobooks, Format filter"))
+        assertEquals("Download status" to "Not downloaded", PlayBooksSeen.filterOn("Not downloaded, Download status filter"))
+        assertEquals(null, PlayBooksSeen.filterOn("Progress"))
+        assertEquals(null, PlayBooksSeen.filterOn("Library filters"))
+    }
+
+    // Home and the player show no author: the one from the Library tab stays.
+    @Test fun aKnownAuthorStays() {
+        assertEquals("Andy Weir", PlayBooksSeen.authorOf(null, "Andy Weir"))
+        assertEquals("Andy Weir", PlayBooksSeen.authorOf("Andy Weir", ""))
+        assertEquals("", PlayBooksSeen.authorOf(null, null))
+    }
+
     @Test fun statuses() {
         assertEquals("finished", PlayBooksSeen.statusOf(9, "Finished", null, null))
         assertEquals("finished", PlayBooksSeen.statusOf(9, null, "finished", 9))

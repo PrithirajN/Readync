@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * sync. Nothing else on screen is kept, and nothing leaves the phone except through the sync.
  *
  * The one-time scan (asked for in Readync) opens Play Books' Library, lists In progress and then
- * Finished, then Not started books by scrolling to the end of each, sets the filter back to All, and returns.
+ * Finished, then Not started books by scrolling to the end of each, and returns. Filters you had on
+ * (only Audiobooks, only Downloaded…) are cleared for it, since they hide books, and put back after.
  */
 class PlayBooksWatcher : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -167,16 +168,70 @@ class PlayBooksWatcher : AccessibilityService() {
             if (!already && !click(node { it.viewIdResourceName.orEmpty().endsWith("/bottom_library") || it.contentDescription?.toString() == "Library" })) {
                 finishScan("Couldn't find Play Books' Library tab"); return@step
             }
-            step(2000) { useFilter("In progress") { scrollAll(0) { useFilter("Finished") { scrollAll(0) { useFilter("Not started") { scrollAll(0) { useFilter("All") { finishScan(null) } } } } } } } }
+            step(2000) {
+                // Its Books tab (it can be on Shelves or Series).
+                click(node { it.text?.toString() == "Books" })
+                step(1200) { clearFilters {
+                    useFilter("In progress") { scrollAll(0) { useFilter("Finished") { scrollAll(0) { useFilter("Not started") { scrollAll(0) {
+                        scanStatus.value = "Putting Play Books back as it was…"
+                        pick("Progress", hadOn["Progress"] ?: "All") { putBack(hadOn.filter { (k, v) -> k != "Progress" && !(k == VIEW && v == LIST) }.toList()) { finishScan(null) } }
+                    } } } } } }
+                } }
+            }
         }
     }
 
+    /** The filters you had on before the scan: the chip's name to what it was set to. */
+    private val hadOn = LinkedHashMap<String, String>()
+
+    /**
+     * Notes the filters that are on ("Audiobooks, Format filter") along the whole row, then taps Play
+     * Books' own Clear all (there only when one is on), and goes to the list view: a grid has no titles to read.
+     */
+    private fun clearFilters(then: () -> Unit) {
+        hadOn.clear()
+        scanStatus.value = "Looking at Play Books' filters…"
+        toTop(0) { noteFilters(0) { clearAll(0) { putBack(if (hadOn[VIEW].let { it == null || it == LIST }) emptyList() else listOf(VIEW to LIST), then) } } }
+    }
+
+    private fun clearAll(round: Int, then: () -> Unit) {
+        val all = node { it.text?.toString() == "Clear all" }
+        if (all != null) { click(all); step(1800, then); return }
+        if (round >= 4) { then(); return }
+        node { it.contentDescription?.toString() == "Library filters" }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        step(450) { clearAll(round + 1, then) }
+    }
+
+    private fun noteFilters(round: Int, then: () -> Unit) {
+        val row = node { it.contentDescription?.toString() == "Library filters" }
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 12) return
+            PlayBooksSeen.filterOn(n.contentDescription?.toString().orEmpty())?.takeIf { it.first in CHIPS }?.let { (name, value) -> hadOn[name] = value }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(row, 0)
+        // Along to the right, then back to the left: a chip past the edge isn't there to see.
+        if (row == null || round >= 6) { then(); return }
+        row.performAction(if (round < 3) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        step(450) { noteFilters(round + 1, then) }
+    }
+
+    private fun putBack(left: List<Pair<String, String>>, then: () -> Unit) {
+        val (name, value) = left.firstOrNull() ?: run { then(); return }
+        pick(name, value) { putBack(left.drop(1), then) }
+    }
+
     private fun useFilter(name: String, then: () -> Unit) {
-        scanStatus.value = if (name == "All") "Putting Play Books back as it was…" else "Reading $name books…"
+        scanStatus.value = "Reading $name books…"
+        pick("Progress", name, then)
+    }
+
+    /** Sets one of the Library's filters ([chipName]: Progress, Format…) to [name]. */
+    private fun pick(chipName: String, name: String, then: () -> Unit) {
         // Back to the top first, so the filter row is on screen (one scroll at a time: several at once are dropped).
         toTop(0) {
-            findChip(0) { chip ->
-            if (!click(chip)) { finishScan("Couldn't find Play Books' Progress filter"); return@findChip }
+            findChip(chipName, 0) { chip ->
+            if (!click(chip)) { finishScan("Couldn't find Play Books' $chipName filter"); return@findChip }
             step(1200) {
                 if (!click(node { it.text?.toString() == name })) { finishScan("Couldn't pick $name in Play Books"); return@step }
                 step(1800) { readScreen(); then() }
@@ -194,17 +249,17 @@ class PlayBooksWatcher : AccessibilityService() {
     }
 
     /**
-     * Play Books' Progress chip: the filter row scrolls sideways and the chip can sit past the
+     * One of Play Books' filter chips: the filter row scrolls sideways and the chip can sit past the
      * edge (when a Format chip is showing, say), where it isn't on screen to find: the row is
      * scrolled along until it shows, then back the other way.
      */
-    private fun findChip(round: Int, then: (AccessibilityNodeInfo?) -> Unit) {
-        val chip = node { val d = it.contentDescription?.toString().orEmpty(); d == "Progress" || d.endsWith(", Progress filter") }
+    private fun findChip(name: String, round: Int, then: (AccessibilityNodeInfo?) -> Unit) {
+        val chip = node { val d = it.contentDescription?.toString().orEmpty(); d == name || d.endsWith(", $name filter") }
         if (chip != null || round >= 8) { then(chip); return }
         val row = node { it.contentDescription?.toString() == "Library filters" }
         val dir = if (round < 4) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         row?.performAction(dir)
-        step(500) { findChip(round + 1, then) }
+        step(500) { findChip(name, round + 1, then) }
     }
 
     private val passTitles = LinkedHashSet<String>()
@@ -593,6 +648,11 @@ class PlayBooksWatcher : AccessibilityService() {
     }
 
     companion object {
+        private const val VIEW = "View"
+        private const val LIST = "List view"
+        /** The chips that hide or change what's listed (not its sort order). */
+        private val CHIPS = setOf("Format", "Download status", "Progress", "Ownership", VIEW)
+
 
         @Volatile private var instance: PlayBooksWatcher? = null
         val on = MutableStateFlow(false)

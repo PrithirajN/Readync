@@ -82,7 +82,8 @@ internal object FirstRun {
         "goodreads" to "Goodreads", "storygraph" to "StoryGraph", "hardcover" to "Hardcover", "fable" to "Fable",
         "pagebound" to "Pagebound", "seekquel" to "Seekquel", "literal" to "Literal", "bookwyrm" to "BookWyrm",
         "openlibrary" to "Open Library", "librarything" to "LibraryThing", "googlebooks" to "Google Books", "neodb" to "NeoDB", "popfeed" to "Popfeed", "understory" to "Understory", "oku" to "Oku",
-    )
+        // The public versions send nothing to Google Books: it's a place you read, under Sources.
+    ).filter { it.first != "googlebooks" || io.github.prithirajn.readync.Edition.full }
 
     fun simple(s: Snapshot) = s.extras[SIMPLE] == "1"
     fun reads(s: Snapshot): List<String> = s.extras[READS]?.split(',')?.filter { it.isNotBlank() }.orEmpty()

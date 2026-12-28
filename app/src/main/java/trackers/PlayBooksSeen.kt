@@ -51,14 +51,23 @@ object PlayBooksSeen {
             val oldPct = old?.takeIf { it.has("p") }?.optInt("p")
             val oldStatus = old?.optString("s")
             val status = statusOf(r.percent, filter, oldStatus, oldPct)
-            if (old != null && oldPct == r.percent && oldStatus == status) continue
-            o.put(k, JSONObject().put("t", r.title).put("a", r.author ?: "").apply { r.percent?.let { put("p", it) } }.put("s", status).put("at", now))
+            val author = authorOf(r.author, old?.optString("a"))
+            if (old != null && oldPct == r.percent && oldStatus == status && author == old.optString("a")) continue
+            o.put(k, JSONObject().put("t", r.title).put("a", author).apply { r.percent?.let { put("p", it) } }.put("s", status)
+                // Only learning its author isn't reading: the time stays.
+                .put("at", if (old != null && oldPct == r.percent && oldStatus == status) old.optLong("at", now) else now))
             changed++
         }
         prefs(c).edit().putStringSet("samples", samples).apply()
         if (changed > 0) prefs(c).edit().putString(SEEN, o.toString()).apply()
         return changed
     }
+
+    /**
+     * The author read now, else the one known before: Play Books' Home and the audiobook player can
+     * show a book without one, which used to erase it, and trackers aren't matched without an author.
+     */
+    internal fun authorOf(now: String?, before: String?): String = now?.takeIf { it.isNotBlank() } ?: before.orEmpty()
 
     /** Finished stays finished (Play Books keeps the old percent) until the percent moves on: a reread. */
     internal fun statusOf(percent: Int?, filter: String?, oldStatus: String?, oldPercent: Int?): String = when {
@@ -110,7 +119,9 @@ object PlayBooksSeen {
     data class Bit(val text: String, val mark: Boolean, val left: Int = 0, val top: Int = 0, val bottom: Int = 0)
 
     /** Play Books' own words that are never a book (its tabs and menus). */
-    private val NOT_BOOKS = setOf("books", "your books", "shelves", "series", "upcoming", "hidden", "search play books", "ebooks", "audiobooks", "comics", "library", "home", "wishlist", "shop")
+    private val NOT_BOOKS = setOf("books", "your books", "shelves", "series", "upcoming", "hidden", "search play books", "ebooks", "audiobooks", "comics", "library", "home", "wishlist", "shop",
+        // The filter row's end and the page of an empty list ("Clear all" came in as a book, 28 Dec).
+        "clear all", "clear all filters", "no books match your filters", "clear your filters to see all your titles")
 
     /**
      * The rows on a Play Books screen, from its text in screen order. Each book ends at its download
@@ -121,6 +132,9 @@ object PlayBooksSeen {
      * continue-reading row it's title then percent.
      */
     fun parse(bits: List<Bit>, library: Boolean): List<Row> {
+        // A grid (download marks side by side) shows no progress: every book would look not started.
+        val marks = bits.filter { it.mark && it.left > 0 }.map { it.left }
+        if (library && marks.isNotEmpty() && marks.max() - marks.min() > 100) return emptyList()
         val pct = Regex("""(\d{1,3})% complete""")
         // A title's line is taller than an author's or a percent's: a lone line no taller than those is an author.
         // (Measured from every line on screen: authors are always there, percents not on the Not started list.)
@@ -159,6 +173,12 @@ object PlayBooksSeen {
             }
         }
         return out
+    }
+
+    /** A Library filter that's on, from its chip ("Audiobooks, Format filter"): Format to Audiobooks; null for one that's off ("Format"). */
+    fun filterOn(chip: String): Pair<String, String>? {
+        val name = chip.substringAfterLast(", ", "").removeSuffix(" filter")
+        return if (chip.endsWith(" filter") && name.isNotEmpty()) name to chip.substringBeforeLast(", ") else null
     }
 
     /** Titles that came from a misread screen (Play Books' tab names) and must go. */

@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.prithirajn.readync.Edition
 import io.github.prithirajn.readync.R
 import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.data.Visibility
@@ -100,6 +101,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     var signingIn by remember { mutableStateOf<Tracker?>(null) }
     var googleIntroRead by remember { mutableStateOf(false) }
     var pickingPlayBooks by remember { mutableStateOf<Tracker?>(null) }
+    var settingUpReader by remember { mutableStateOf<Tracker?>(null) }
     // StoryGraph: its email-and-password sign-in, instead of the web one.
     var byPassword by remember { mutableStateOf(false) }
     var unlinking by remember { mutableStateOf<Tracker?>(null) }
@@ -699,11 +701,17 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
             SignInKind.OAUTH -> OAuthSignInSheet(vm, t) { signingIn = null }
             // Google Books: what it can and can't do first (Google switched progress off), then
             // Google's sheet, then your Play Books library to put on shelves.
-            SignInKind.GOOGLE -> if (!googleIntroRead) GoogleBooksIntroSheet(onContinue = { googleIntroRead = true }, onClose = { signingIn = null })
+            // The public versions have no Google sign-in (5.28.2): the Play Books version reads the Play
+            // Books app; the main one says how to get that version.
+            SignInKind.GOOGLE -> if (t.libraryOnly) {
+                if (Edition.playBooks) PlayBooksSetupSheet(vm, onLinked = { settingUpReader = t }) { signingIn = null }
+                else PlayBooksVersionSheet { signingIn = null }
+            } else if (!googleIntroRead) GoogleBooksIntroSheet(onContinue = { googleIntroRead = true }, onClose = { signingIn = null })
                 else GoogleSignInSheet(vm, t, onLinked = { pickingPlayBooks = t }) { signingIn = null; googleIntroRead = false }
             SignInKind.EMAIL_CODE -> EmailCodeSheet(vm, t) { signingIn = null }
         }
     }
+    settingUpReader?.let { t -> PlayBooksReaderSheet(vm, t) { settingUpReader = null } }
     pickingPlayBooks?.let { t -> GooglePicksSheet(vm, state, t) { pickingPlayBooks = null } }
     unlinking?.let { t ->
         ConfirmSheet(

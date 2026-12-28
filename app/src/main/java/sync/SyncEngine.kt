@@ -853,6 +853,7 @@ class SyncEngine(internal val store: Store) {
 
     /** Brings one book up to date on one tracker. Returns a description, or null if nothing was sent. */
     internal fun process(tracker: Tracker, session: Session, p: Pending): String? {
+        if (tracker.libraryOnly) return null
         val book = store.snapshot.books[p.document] ?: return null
         // A book brought in from this tracker is already there; past reading waits for the user.
         if (io.github.prithirajn.readync.data.ownedByTracker(book, tracker.id) || book.held) return null
@@ -1936,6 +1937,7 @@ class SyncEngine(internal val store: Store) {
             }
             if (cover == null && title != null) {
                 cover = OpenLibrary.cover(title, book.author)
+                    ?: io.github.prithirajn.readync.source.GoodreadsCover.find(title, book.author, document)
             }
             val d = description
             val src = source

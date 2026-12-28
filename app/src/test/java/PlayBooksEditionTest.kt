@@ -11,12 +11,12 @@ class PlayBooksEditionTest {
 
     @Test fun obtainiumFindsOnlyThePlayBooksReleases() {
         val title = Regex(settings.getString("filterReleaseTitlesByRegEx"))
-        assertTrue(title.containsMatchIn("Readync 5.28.1 with Play Books"))
-        for (other in listOf("Readync 5.28.1", "Send to Readync 1.1.0", "Readync 5.14.0")) assertFalse(title.containsMatchIn(other))
+        assertTrue(title.containsMatchIn("Readync 5.28.2 with Play Books"))
+        for (other in listOf("Readync 5.28.2", "Send to Readync 1.1.0", "Readync 5.14.0")) assertFalse(title.containsMatchIn(other))
         assertTrue(Regex(settings.getString("apkFilterRegEx")).containsMatchIn("Readync-PlayBooks.apk"))
         assertFalse(Regex(settings.getString("apkFilterRegEx")).containsMatchIn("Readync.apk"))
         // Its tag gives exactly the version name the app reports.
-        assertEquals("5.28.1-playbooks", Regex(settings.getString("versionExtractionRegEx")).find("v5.28.1-playbooks")?.value)
+        assertEquals("5.28.2-playbooks", Regex(settings.getString("versionExtractionRegEx")).find("v5.28.2-playbooks")?.value)
         assertTrue(settings.getBoolean("includePrereleases") && settings.getBoolean("fallbackToOlderReleases"))
     }
 
@@ -30,7 +30,7 @@ class PlayBooksEditionTest {
     }
 
     @Test fun aNewerVersionIsSeenFromEither() {
-        assertTrue(AppUpdater.isNewer("5.28.2", "5.28.1-playbooks"))
-        assertFalse(AppUpdater.isNewer("5.28.1", "5.28.1-playbooks"))
+        assertTrue(AppUpdater.isNewer("5.28.3", "5.28.2-playbooks"))
+        assertFalse(AppUpdater.isNewer("5.28.2", "5.28.2-playbooks"))
     }
 }

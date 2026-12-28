@@ -1307,12 +1307,19 @@ internal fun SyncEngine.fillPastBooks() {
         if (System.currentTimeMillis() > deadline || timeUp()) return
         runCatching { loadDetails(store, b.document) }
     }
+    // Books looked up before Goodreads was asked for covers (5.28.2), a few at a time.
+    val gr = io.github.prithirajn.readync.source.GoodreadsCover
+    for (b in (rest + done).filter { it.coverUrl == null && it.detailsFetched && !it.author.isNullOrBlank() && store.snapshot.books[it.document]?.coverUrl == null && gr.due(it.document) }.take(PAST_BOOKS_PER_RUN)) {
+        if (System.currentTimeMillis() > deadline || timeUp()) return
+        val url = runCatching { gr.find(b.title!!, b.author, b.document) }.getOrNull()
+        if (url != null) store.update { s -> s.books[b.document]?.takeIf { it.coverUrl == null }?.let { s.copy(books = s.books + (b.document to it.copy(coverUrl = url))) } ?: s }
+    }
 }
 
 /** Asks the server to look up covers for a few books that have none, newest first. */
 internal fun SyncEngine.fillCovers(client: CrossPointClient) {
     val missing = store.snapshot.books.values
-        .filter { (it.origin == null || it.origin in setOf("kindle", "libby", "audible", "hoopla", "everand", "seekquel", "mihon", "anilist", "myanimelist", "logged") || it.origin.startsWith(HistoryImport.ORIGIN_PREFIX) == true) && it.coverUrl == null && it.title != null && !it.detailsFetched && it.document !in coverTried }
+        .filter { (it.origin == null || it.origin in setOf("kindle", "libby", "audible", "hoopla", "everand", "seekquel", "mihon", "anilist", "myanimelist", "logged", "googlebooks") || it.origin.startsWith(HistoryImport.ORIGIN_PREFIX) == true) && it.coverUrl == null && it.title != null && !it.detailsFetched && it.document !in coverTried }
         .sortedByDescending { it.timestamp }
         .take(COVER_LOOKUPS_PER_RUN)
     val sqSvc = store.snapshot.service("seekquel")
@@ -1323,6 +1330,7 @@ internal fun SyncEngine.fillCovers(client: CrossPointClient) {
         val url = (if (b.origin == null) runCatching { client.cover(b.document) }.getOrNull() else null)
             ?: sqSession?.let { runCatching { SeekquelTracker.details(it, store.snapshot.link("seekquel", b.document), title, b.author)?.coverUrl }.getOrNull() }
             ?: runCatching { OpenLibrary.cover(title, b.author) }.getOrNull()
+            ?: runCatching { io.github.prithirajn.readync.source.GoodreadsCover.find(title, b.author) }.getOrNull()
             ?: continue
         store.update { s -> s.books[b.document]?.let { s.copy(books = s.books + (b.document to it.copy(coverUrl = url))) } ?: s }
     }

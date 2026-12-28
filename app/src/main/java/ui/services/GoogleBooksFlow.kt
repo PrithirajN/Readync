@@ -46,7 +46,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /*
- * Google Books, since Google switched reading positions off for apps (26 Dec): first what it can and
+ * Google Books. The public versions have no Google sign-in (5.28.2): the Play Books version reads the
+ * Play Books app (PlayBooksSetupSheet), the main one says how to get it (PlayBooksVersionSheet). In the
+ * full app, since Google switched reading positions off for apps (26 Dec): first what it can and
  * can't do (read to the end and ticked before signing in), then your Play Books library to put on
  * shelves by hand, and the Play Books screen reader (PlayBooksWatcher) for progress on its own.
  */
@@ -107,18 +109,13 @@ fun GoogleBooksIntroSheet(onContinue: () -> Unit, onClose: () -> Unit) {
             ))
             VSpace(14)
             Text("So after you sign in, you'll see your whole library and pick a shelf for each book yourself. It's the old-fashioned way, courtesy of Google.", style = CpType.body, color = c.textMid)
-            if (!Edition.playBooks) {
-                Heading("Want progress anyway?")
-                Text("There's a Play Books version of Readync that reads it from the Play Books app on your phone. It installs over this one, and you stay signed in. You'll find it on this page after you sign in.", style = CpType.body, color = c.textMid)
-            } else {
-                Heading("Want progress anyway?")
-                Text("Google won't hand it over, but your phone can see it: the Play Books app shows \"7% complete\" right under each book. Readync can read that from the screen while you have Play Books open, using Android's screen-reading permission, limited to Play Books only. For audiobooks, Readync can also follow Play Books' player to the second. Both are optional, and you can set them up after signing in.", style = CpType.body, color = c.textMid)
-                VSpace(10)
-                Bullets(listOf(
-                    "Play Books has to be installed on this phone, the same one as Readync, signed in to the same Google account. Readync can only see what the Play Books app on this phone shows.",
-                    "Reading on another phone, a tablet or the web comes through the next time you open Play Books here.",
-                ))
-            }
+            Heading("Want progress anyway?")
+            Text("Google won't hand it over, but your phone can see it: the Play Books app shows \"7% complete\" right under each book. Readync can read that from the screen while you have Play Books open, using Android's screen-reading permission, limited to Play Books only. For audiobooks, Readync can also follow Play Books' player to the second. Both are optional, and you can set them up after signing in.", style = CpType.body, color = c.textMid)
+            VSpace(10)
+            Bullets(listOf(
+                "Play Books has to be installed on this phone, the same one as Readync, signed in to the same Google account. Readync can only see what the Play Books app on this phone shows.",
+                "Reading on another phone, a tablet or the web comes through the next time you open Play Books here.",
+            ))
             Heading("Heads-up: Google's scary screen")
             Text("When you sign in, Google will show \"Google hasn't verified this app\". That's because Readync is a one-person app that hasn't been through Google's long review, not because anything is wrong. You sign in on Google's own page, and Readync never sees your password.", style = CpType.body, color = c.textMid)
             VSpace(12)
@@ -145,7 +142,7 @@ fun GoogleBooksIntroSheet(onContinue: () -> Unit, onClose: () -> Unit) {
                     colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.quiet),
                 )
                 HSpace(4)
-                Text(if (Edition.playBooks) "Got it: Play Books progress only syncs if I set up the screen reader." else "Got it: my Play Books progress doesn't sync in this version.", style = CpType.body, color = if (readToEnd) c.text else c.faint)
+                Text("Got it: Play Books progress only syncs if I set up the screen reader.", style = CpType.body, color = if (readToEnd) c.text else c.faint)
             }
             VSpace(14)
             BigButton("Continue to Google sign-in", onContinue, enabled = readToEnd && ticked)
@@ -210,11 +207,10 @@ fun GooglePicksSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose: () 
                 CpCard {
                     Column(Modifier.padding(16.dp)) {
                         Text("Sync progress automatically", style = CpType.bodyStrong, color = c.text)
-                        Quiet(if (!Edition.playBooks) "That needs the Play Books version of Readync, which installs over this one."
-                            else if (PlayBooksSeen.enabled(context)) "On: Readync reads your progress from the Play Books app and sorts these books for you."
+                        Quiet(if (PlayBooksSeen.enabled(context)) "On: Readync reads your progress from the Play Books app and sorts these books for you."
                             else "Let Readync read your progress from the Play Books app, and sort these books for you.")
                         VSpace(12)
-                        BigButton(if (!Edition.playBooks) "Get the Play Books version" else if (PlayBooksSeen.enabled(context)) "Screen reader settings" else "Set up", { reader = true }, filled = false)
+                        BigButton(if (PlayBooksSeen.enabled(context)) "Screen reader settings" else "Set up", { reader = true }, filled = false)
                     }
                 }
                 VSpace(14)
@@ -350,50 +346,99 @@ fun PlayBooksReaderSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
     }
 }
 
-/** On Google Books' page in the main download, which can't have the Play Books features: where to get them. */
+/** In the Play Books version: what it reads and what it can't, then the screen reader. No Google sign-in. */
 @Composable
-private fun PlayBooksVersionCard() {
+internal fun PlayBooksSetupSheet(vm: AppViewModel, onLinked: () -> Unit, onClose: () -> Unit) {
     val c = Cp.colors
-    var open by remember { mutableStateOf(false) }
-    if (open) PlayBooksVersionSheet { open = false }
-    CpCard {
-        Column(Modifier.padding(16.dp)) {
-            Text("Progress from the Play Books app", style = CpType.bodyStrong, color = c.text)
-            Quiet("Following your place in Play Books, and sending it there, needs the Play Books version of Readync. Your library, shelves and highlights work here as they are.")
-            VSpace(12)
-            BigButton("Get the Play Books version", { open = true }, filled = false)
-        }
+    SettingsSheet("Google Play Books", onClose = onClose) {
+        Text("Readync reads your books from the Play Books app on this phone. There's no Google sign-in.", style = CpType.body, color = c.textMid)
+        Heading("What comes in")
+        Bullets(listOf(
+            "Your ebooks and audiobooks, with how far you are in each and which ones you've finished.",
+            "Audiobooks to the second, if you also turn on Notification access.",
+            "Send to Play Books: when you're further on elsewhere, Readync can move the book there to your page.",
+        ))
+        Heading("What to know")
+        Bullets(listOf(
+            "Play Books has to be on this phone, signed in to your account. Reading on another device comes in the next time you open Play Books here.",
+            "Keep your Play Books library in List view: its grid views don't show how far you are.",
+            "Highlights and notes you make in Play Books don't come in.",
+            "Play Books has to be in English for now: Readync looks for its English words, like \"7% complete\".",
+        ))
+        VSpace(10)
+        Quiet("Next: turn on the screen reader, then scan your library once.")
+        VSpace(16)
+        BigButton("Set up", { vm.linkPlayBooks { onLinked(); onClose() } })
+        VSpace(8)
+        BigButton("Not now", onClose, filled = false)
     }
 }
 
-/** Moving from the main download to the Play Books version, through Obtainium. */
+@Composable
+private fun Steps(items: List<String>) {
+    val c = Cp.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.forEachIndexed { i, t -> Row { Text("${i + 1}.", style = CpType.body, color = c.quiet); HSpace(8); Text(t, style = CpType.body, color = c.textMid) } }
+    }
+}
+
+/** In the main download, for whoever adds Google Books: it's only in the Play Books version, and how to get that through Obtainium. */
 @Composable
 internal fun PlayBooksVersionSheet(onClose: () -> Unit) {
     val c = Cp.colors
     val context = LocalContext.current
-    SettingsSheet("The Play Books version", onClose = onClose) {
-        Text("It's the same Readync with two extra permissions: a screen reader that sees only the Play Books app, and Notification access for audiobooks. Both stay off until you turn them on.", style = CpType.body, color = c.textMid)
-        VSpace(10)
-        Text("In some countries Google blocks apps with those permissions when they're downloaded in a browser, so this version comes through Obtainium, a free app that installs apps from GitHub.", style = CpType.body, color = c.textMid)
-        Heading("How to switch")
-        Bullets(listOf(
-            "Install Obtainium, if you don't have it.",
-            "Tap Set up in Obtainium below, then Continue. If Obtainium already has Readync, it says it will overwrite that entry: that's right.",
-            "In Obtainium, tap Readync, then Install or Update.",
+    SettingsSheet("Google Books needs the Play Books version", onClose = onClose) {
+        Text("This copy of Readync can't get any books from Google Books or Play Books. The Play Books version can, and it installs only through Obtainium, a free app that installs apps from GitHub.", style = CpType.body, color = c.textMid)
+        Heading("1. Get the Play Books version")
+        Steps(listOf(
+            "Tap Get Obtainium below. On its page, open Assets, download app-release.apk and install it. Skip this if you have it.",
+            "Come back here and tap Set up in Obtainium, then Continue. If Obtainium says it will overwrite its Readync entry, that's right.",
+            "In Obtainium, tap the download button beside Readync. The first time, Android asks whether Obtainium may install apps: turn on Allow from this source and go back.",
         ))
-        VSpace(10)
-        Quiet("It installs over this copy: your books, settings and sign-ins stay. Later updates come through Obtainium too.")
-        VSpace(16)
+        VSpace(8)
+        Quiet("It installs over this copy, so don't uninstall this one: your books, settings and sign-ins stay.")
+        VSpace(14)
         BigButton("Set up in Obtainium", { openObtainiumLink(context, io.github.prithirajn.readync.sync.AppUpdater.playBooksLink()) })
         VSpace(8)
         BigButton("Get Obtainium", { openLink(context, io.github.prithirajn.readync.sync.AppUpdater.OBTAINIUM_DOWNLOAD) }, filled = false)
+        Heading("2. Turn it on")
+        Steps(listOf(
+            "Open Readync again, go to Sync › Sources › Add a source and tap Add next to Google Books.",
+            "Turn on the screen reader. Readync shows each step.",
+            "Tap Scan my library now, and don't touch the phone for about 20 seconds.",
+            "For audiobooks to the second, also turn on Exact audiobook progress.",
+        ))
+        Heading("Why it's separate")
+        Text("Google doesn't tell other apps how far you are, so Readync reads it from the Play Books app on your phone. That takes a screen reader that sees only Play Books, and Notification access for audiobooks. In some countries Google blocks apps with those permissions when they're downloaded in a browser. Both stay off until you turn them on.", style = CpType.body, color = c.textMid)
+        VSpace(16)
+        BigButton("Close", onClose, filled = false)
     }
+}
+
+/** Once, for whoever had signed in to Google Books in the main download before 5.28.2. */
+@Composable
+internal fun PlayBooksMovedNotice(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val move = io.github.prithirajn.readync.sync.PlayBooksMove
+    var how by remember { mutableStateOf(false) }
+    if (how) PlayBooksVersionSheet { how = false }
+    if (Edition.playBooks || state.extras[move.MOVED] == null || state.extras[move.TOLD] != null) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { vm.playBooksMovedRead() },
+        containerColor = c.surface,
+        title = { Text("Google Books has moved", style = CpType.bodyStrong, color = c.text) },
+        text = {
+            Text("This version of Readync no longer signs in to Google, so it can't update your Google Books any more. The books already here stay. To carry on, get the Play Books version through Obtainium: it installs over this one and keeps everything.", style = CpType.small, color = c.textMid)
+        },
+        confirmButton = { androidx.compose.material3.TextButton({ vm.playBooksMovedRead(); how = true }) { Text("Show me how", color = c.accentText) } },
+        dismissButton = { androidx.compose.material3.TextButton({ vm.playBooksMovedRead() }) { Text("Not now", color = c.textMid) } },
+    )
 }
 
 /** On Google Books' page: the screen reader's state, and a nudge when Android turned it off. */
 @Composable
 fun PlayBooksReaderRow(vm: AppViewModel, t: Tracker, state: Snapshot) {
-    if (!Edition.playBooks) { PlayBooksVersionCard(); return }
+    if (!Edition.playBooks) return
     val c = Cp.colors
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
