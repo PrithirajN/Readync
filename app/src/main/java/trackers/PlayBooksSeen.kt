@@ -97,7 +97,7 @@ object PlayBooksSeen {
     // ---- the screen reader ----
 
     /** You turned the screen reader on in Readync (so Readync can tell you when Android turns it off). */
-    fun wanted(c: Context) = prefs(c).getBoolean("wanted", false)
+    fun wanted(c: Context) = io.github.prithirajn.readync.Edition.playBooks && prefs(c).getBoolean("wanted", false)
     fun setWanted(c: Context, on: Boolean) = prefs(c).edit().putBoolean("wanted", on).apply()
 
     /** Is Readync's Play Books screen reader switched on in Android's settings? */

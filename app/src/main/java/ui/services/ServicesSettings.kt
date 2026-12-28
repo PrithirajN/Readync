@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.prithirajn.readync.Edition
 import io.github.prithirajn.readync.R
 import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.data.Visibility
@@ -549,8 +550,10 @@ internal fun OnDeviceAiCard(vm: AppViewModel, state: Snapshot) {
 }
 
 /** Opens Obtainium ready to add this app's repo; if Obtainium isn't installed, its download page. */
-internal fun openObtainium(context: android.content.Context, repo: String) {
-    val add = Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.obtainiumLink(repo))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+internal fun openObtainium(context: android.content.Context, repo: String) = openObtainiumLink(context, AppUpdater.updateLink(repo))
+
+internal fun openObtainiumLink(context: android.content.Context, link: String) {
+    val add = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(add)
     } catch (e: android.content.ActivityNotFoundException) {
@@ -578,6 +581,10 @@ internal fun AppUpdateCard(vm: AppViewModel, state: Snapshot, appVersion: String
             Text("Current version: v$appVersion", style = CpType.bodyStrong, color = c.text)
             VSpace(4)
             Quiet("Updates install through Obtainium, a free app that installs and updates apps from GitHub releases. Add this app there once (Set up in Obtainium); it then notifies you and installs each new version.", color = c.faint)
+            if (Edition.playBooks && !Edition.full) {
+                VSpace(4)
+                Quiet("This is the Play Books version. Keep it updated from here or Obtainium: the main Readync.apk installs over it too, but without the Play Books features.", color = c.faint)
+            }
             VSpace(4)
             Quiet(if (state.settings.githubToken.isNullOrBlank()) "Check for update looks at your GitHub repository's releases (a private one needs a GitHub token)." else "Checking $repo with your GitHub token.")
             VSpace(12)
@@ -637,7 +644,7 @@ internal fun AppUpdateCard(vm: AppViewModel, state: Snapshot, appVersion: String
                         // install apps itself, which keeps Play Protect from flagging it.
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton("Update with Obtainium", { openObtainium(context, repo) }, outlined = false)
-                            PillButton("Release page", { openLink(context, AppUpdater.releasesPage(repo)) })
+                            PillButton("Release page", { openLink(context, AppUpdater.updatePage(repo)) })
                         }
                     }
                     is AppUpdater.CheckResult.UpToDate -> {

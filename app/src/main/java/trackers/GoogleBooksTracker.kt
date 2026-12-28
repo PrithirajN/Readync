@@ -57,7 +57,7 @@ object GoogleBooksTracker : Tracker {
     override val readsProgress = true
     override val bringsPositions = true
     override val statuses = setOf(ReadStatus.TO_READ, ReadStatus.READING, ReadStatus.FINISHED)
-    override val hint = "Your Play Books library and highlights; progress through the Play Books screen reader"
+    override val hint = "Your Play Books library and highlights" + (if (io.github.prithirajn.readync.Edition.playBooks) "; progress through the Play Books screen reader" else "")
     override val bringsHighlights = true
 
     const val SCOPE = "https://www.googleapis.com/auth/books"

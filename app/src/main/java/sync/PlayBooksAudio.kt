@@ -39,7 +39,7 @@ object PlayBooksAudio {
     }
 
     /** You turned it on from Readync (so Readync can say when Android turned it off). */
-    fun wanted(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wanted", false)
+    fun wanted(c: Context) = io.github.prithirajn.readync.Edition.playBooks && c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wanted", false)
     fun setWanted(c: Context, on: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wanted", on).apply()
 
     /** Play Books' player, when it's open and Readync may see it. */

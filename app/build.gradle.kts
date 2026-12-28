@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 993
-        versionName = "5.28.0"
+        versionCode = 994
+        versionName = "5.28.1"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -69,6 +69,7 @@ android {
             dimension = "edition"
             resValue("string", "app_name", "Readync")
             buildConfigField("boolean", "FULL", "true")
+            buildConfigField("boolean", "PLAY_BOOKS", "true")
             signingConfig = fullKey ?: signingConfigs.getByName("debug")
         }
         create("lite") {
@@ -76,6 +77,20 @@ android {
             applicationIdSuffix = ".lite"
             resValue("string", "app_name", "Readync")
             buildConfigField("boolean", "FULL", "false")
+            buildConfigField("boolean", "PLAY_BOOKS", "false")
+            signingConfig = sharedKey ?: signingConfigs.getByName("debug")
+        }
+        // The shared edition with the Play Books features (a screen reader and notification access),
+        // which Google Play Protect refuses in a browser download, so they're not in "lite" (its
+        // manifest takes them out). The same app: same ID, key and version code, so either installs
+        // over the other. Its version name tells Obtainium the two apart.
+        create("books") {
+            dimension = "edition"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-playbooks"
+            resValue("string", "app_name", "Readync")
+            buildConfigField("boolean", "FULL", "false")
+            buildConfigField("boolean", "PLAY_BOOKS", "true")
             signingConfig = sharedKey ?: signingConfigs.getByName("debug")
         }
     }
@@ -102,7 +117,10 @@ android {
                 manifest.srcFile("src/private/corner/AndroidManifest.xml")
             }
         }
-        getByName("lite") { java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner"); java.srcDir("src/stubs/reels") }
+        for (shared in listOf("lite", "books")) getByName(shared) {
+            java.srcDir("src/stubs/connectors"); java.srcDir("src/stubs/corner"); java.srcDir("src/stubs/reels")
+        }
+        getByName("books") { res.srcDir("src/lite/res") }
         // Tests of the private connections (Audible…): only where the private code is.
         if (hasPrivate) getByName("testFull") { java.srcDir("src/private/test") }
     }

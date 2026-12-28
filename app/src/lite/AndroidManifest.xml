@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The main public download leaves out the two Play Books services. Google Play Protect refuses an app
+     downloaded in a browser that so much as declares a screen reader or notification access (28 Dec:
+     5.28.0 was blocked in India), whether or not they're ever turned on. The "books" edition has them. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service android:name="io.github.prithirajn.readync.sync.PlayBooksWatcher" tools:node="remove" />
+        <service android:name="io.github.prithirajn.readync.sync.PlayBooksListener" tools:node="remove" />
+    </application>
+</manifest>

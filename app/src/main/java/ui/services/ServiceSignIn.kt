@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.prithirajn.readync.Edition
 import io.github.prithirajn.readync.R
 import io.github.prithirajn.readync.trackers.OAuthStart
 import io.github.prithirajn.readync.trackers.Tracker
@@ -279,7 +280,7 @@ fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onLinked: () -> Unit = {}, o
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             Text("Link ${t.name}", style = CpType.section, color = c.text)
-            Quiet("Google asks which account, and whether Readync may see your Google Books library. After that you'll see your Play Books books and choose a shelf for each; progress can come from the Play Books screen reader. No password passes through Readync.")
+            Quiet("Google asks which account, and whether Readync may see your Google Books library. After that you'll see your Play Books books and choose a shelf for each" + (if (Edition.playBooks) "; progress can come from the Play Books screen reader" else "") + ". No password passes through Readync.")
             error?.let { VSpace(10); Text(it, style = CpType.small, color = c.errorText) }
             if (needsSetup) {
                 val (pkg, sha1) = remember { googleIds(context) }

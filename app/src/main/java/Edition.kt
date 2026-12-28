@@ -6,5 +6,7 @@ package io.github.prithirajn.readync
  */
 object Edition {
     val full: Boolean = BuildConfig.FULL
+    /** Has the Play Books screen reader and audiobook progress (not in the main public download). */
+    val playBooks: Boolean = BuildConfig.PLAY_BOOKS
     const val name: String = "Readync"
 }

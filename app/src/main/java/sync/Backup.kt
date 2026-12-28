@@ -206,6 +206,36 @@ object AppUpdater {
      */
     fun obtainiumLink(repo: String): String = "obtainium://add/" + repoUrl(repo)
 
+    private const val PUBLIC_REPO = "PrithirajN/Readync"
+    private const val PUBLIC_APP = "io.github.prithirajn.trackersync.lite"
+
+    /**
+     * What Obtainium needs to follow the Play Books edition. Its releases are pre-releases beside the main
+     * ones, titled "… with Play Books", tagged v5.28.1-playbooks (as its version name). Older releases have
+     * to be allowed: Obtainium otherwise stops at the first title that doesn't fit.
+     */
+    fun playBooksConfig(): String = JSONObject()
+        .put("id", PUBLIC_APP).put("url", "https://github.com/$PUBLIC_REPO").put("author", "PrithirajN")
+        .put("name", "Readync").put("preferredApkIndex", 0)
+        .put("additionalSettings", JSONObject()
+            .put("includePrereleases", true).put("fallbackToOlderReleases", true)
+            .put("filterReleaseTitlesByRegEx", "Play Books").put("apkFilterRegEx", "PlayBooks")
+            .put("versionExtractionRegEx", "[0-9.]+-playbooks").toString())
+        .toString()
+
+    /** Sets Obtainium up for the Play Books edition, in place of its entry for Readync if it has one. */
+    fun playBooksLink(): String = "obtainium://app/" + java.net.URLEncoder.encode(playBooksConfig(), "UTF-8").replace("+", "%20")
+
+    /** The Play Books edition's own releases, to look at. */
+    const val PLAY_BOOKS_PAGE = "https://github.com/$PUBLIC_REPO/releases?q=playbooks&expanded=true"
+
+    /** The link that updates this copy: the Play Books edition must never be sent to the main download. */
+    fun updateLink(repo: String, books: Boolean = io.github.prithirajn.readync.Edition.playBooks && !io.github.prithirajn.readync.Edition.full): String =
+        if (books) playBooksLink() else obtainiumLink(repo)
+
+    fun updatePage(repo: String, books: Boolean = io.github.prithirajn.readync.Edition.playBooks && !io.github.prithirajn.readync.Edition.full): String =
+        if (books) PLAY_BOOKS_PAGE else releasesPage(repo)
+
     /** Where to get Obtainium when it isn't installed. */
     const val OBTAINIUM_DOWNLOAD = "https://github.com/ImranR98/Obtainium/releases/latest"
 }

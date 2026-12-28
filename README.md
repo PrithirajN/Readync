@@ -43,7 +43,7 @@ Read on your e-reader, a reading app, audiobooks or paper. Readync marks your pr
 <td width="25%" valign="top">
 
 **▶️ Play Books, from the app itself**<br>
-<sub>Google stopped giving apps your place, so Readync reads it from Play Books on your phone, if you allow it. Audiobooks to the second, and Send to Play Books moves a book to your page.</sub>
+<sub>Google stopped giving apps your place, so the <a href="#the-play-books-version">Play Books version</a> reads it from Play Books on your phone, if you allow it. Audiobooks to the second, and Send to Play Books moves a book to your page.</sub>
 
 </td>
 <td width="25%" valign="top">
@@ -424,6 +424,21 @@ and install it over your current copy.
 
 Either way, you stay signed in to all your trackers.
 
+### The Play Books version
+
+Following your place in Google Play Books, and sending it there, needs a screen reader (it sees only the
+Play Books app) and Notification access (for audiobooks). In some countries Google Play Protect blocks
+apps with those permissions when they're downloaded in a browser, so `Readync.apk` leaves them out and
+`Readync-PlayBooks.apk` has them. It's the same app: either installs over the other, and your books and
+sign-ins stay.
+
+1. Install [Obtainium](https://github.com/ImranR98/Obtainium).
+2. On your phone, [set Obtainium up for the Play Books version](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.prithirajn.trackersync.lite%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FPrithirajN%2FReadync%22%2C%22author%22%3A%22PrithirajN%22%2C%22name%22%3A%22Readync%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22Play%20Books%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22PlayBooks%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5B0-9.%5D%2B-playbooks%5C%22%7D%22%7D), or use the button on the
+   Google Books page in Readync. If Obtainium already has Readync, let it overwrite that entry.
+3. In Obtainium, tap Readync, then Install or Update.
+
+Don't need Play Books progress? Stay with `Readync.apk`; everything else is the same.
+
 ## Supported services
 
 ### Trackers
@@ -471,7 +486,7 @@ Either way, you stay signed in to all your trackers.
 
 | Service | Your place | Highlights | Other |
 | --- | :---: | :---: | --- |
-| Google Play Books | both ways, through the Play Books app on this phone (screen reader; audiobooks to the second with Notification access) | yours come here, with their page | Your Google Books shelves kept both ways |
+| Google Play Books | both ways with the [Play Books version](#the-play-books-version), through the Play Books app on this phone (screen reader; audiobooks to the second with Notification access) | yours come here, with their page | Your Google Books shelves kept both ways |
 | Audiobookshelf | both ways | — | Ebook and audiobook kept in line, exact to the sentence |
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
 | Emby | both ways | — | Same as Jellyfin (beta) |

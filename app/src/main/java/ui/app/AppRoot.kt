@@ -498,9 +498,9 @@ private fun UpdatePopup() {
                 // Obtainium when it's there (it installs updates), else the release page.
                 val up = io.github.prithirajn.readync.sync.AppUpdater
                 try {
-                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(up.obtainiumLink(repo))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(up.updateLink(repo))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (e: Exception) {
-                    openLink(context, up.releasesPage(repo))
+                    openLink(context, up.updatePage(repo))
                 }
                 un.dismiss(context, f.version); found = null
             }) { Text("Update", color = c.accentText) }
