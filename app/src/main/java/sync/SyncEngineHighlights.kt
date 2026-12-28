@@ -247,7 +247,9 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                 if (linkNow.externalId == null || linkNow.source == LinkSource.NONE || !linkNow.confirmed) continue
                 val book = store.snapshot.books[doc]
                 val name = book?.displayTitle ?: doc
-                val pct = book?.percent ?: 0
+                // A finished book's place is the end (25 Dec: "back to your place (99%)" went to Goodreads
+                // for a book already Finished at 99.4%, and the Finished was then held back).
+                val pct = book?.shownPercent ?: 0
                 val link = linkNow
                 // Each highlight at its own place in the book (26%, 28%…), never past where you are.
                 // Trackers other than Hardcover and Seekquel get them a few at a time, a little apart.

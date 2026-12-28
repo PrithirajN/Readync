@@ -131,7 +131,7 @@ object HighlightPlaces {
     fun of(document: String, clip: io.github.prithirajn.readync.source.Clipping): Pair<String, String>? = runCatching { lookup?.invoke(document, clip) }.getOrNull()
 }
 
-/** A page bookmark on a service ([Tracker.syncsBookmarks]): its id there, its place (a KOReader XPointer), a label, and when made (unix seconds). */
+/** A page bookmark on a service ([Tracker.syncsBookmarks]): its id there, its place (a KOReader XPointer; empty when it can't be worked out, so it isn't taken for deleted), a label, and when made (unix seconds). */
 data class RemoteBookmark(val id: String, val xpath: String, val title: String?, val createdAt: Long)
 
 /** "https://" added when missing, trailing slashes dropped. */
@@ -357,6 +357,18 @@ interface Tracker {
 
     /** True when [state] returns the remote percentage (enables never-go-backwards). */
     val readsProgress: Boolean
+
+    /**
+     * For a tracker that isn't [readsProgress]: [state] may still say how far you are there (null when it
+     * couldn't be read). A place further along than what was last sent isn't moved back.
+     */
+    val seesFurther: Boolean get() = false
+
+    /**
+     * A place further along there counts even when it's older than the book's own here: listened or read
+     * ahead there before the reader last synced (crosspoint-sync e069b6f, 5a1ee49).
+     */
+    val furthestWins: Boolean get() = false
     val statuses: Set<ReadStatus>
 
     /** For WEBVIEW sign-in: the page to open, and the cookie that proves the user is signed in. */

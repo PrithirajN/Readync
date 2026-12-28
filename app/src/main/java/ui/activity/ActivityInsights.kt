@@ -55,69 +55,111 @@ import java.util.Locale
 
 private fun openBook(document: String) { AppActions.pending.value = AppAction.OpenBook(document) }
 
-/** The reading half of the Activity page, as list items. */
-internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, recapOpen: Boolean, onRecapOpened: () -> Unit, views: ReadingViewsData? = null, onReviewClosed: () -> Unit) {
+/** The views at the top of Stats (24 Dec), named Pulse · Patterns · Pages: what you open daily, how you read, the big picture. */
+internal object StatsView {
+    const val KEY = "stats.view"
+    const val NOW = "now"
+    const val PATTERNS = "patterns"
+    const val YEAR = "year"
+    fun of(state: Snapshot) = state.extras[KEY]?.takeIf { it == PATTERNS || it == YEAR } ?: NOW
+}
+
+/** The reading half of the Stats page, as list items, for one of its three views ([StatsView]). */
+internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, data: ActivityData?, recapOpen: Boolean, onRecapOpened: () -> Unit, views: ReadingViewsData? = null, view: String = StatsView.NOW, onReviewClosed: () -> Unit) {
     // Worked out in the background (a moment, the first time only): until then just the header.
     if (data == null) return
     val m = data.more
-    // Sections folded away (tap a section's name), remembered with the library.
-    val folded = state.extras["stats.folded"]?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty()
-    fun toggle(k: String) = vm.setExtra("stats.folded", (if (k in folded) folded - k else folded + k).joinToString(",").ifEmpty { null })
-    fun LazyListScope.section(k: String, title: String, line: String) = item(key = "s-$k", contentType = "section") { StatsSection(title, line, k in folded) { toggle(k) } }
-    // ---- Now: today and this week, when your books will be done, the week's recap, this day in other years.
     val hi = io.github.prithirajn.readync.ui.theme.Look.hi
-    item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { if (hi) HiTodayCard(data) else TodayPanel(data) } } }
-    // Today hour by hour, and the timeline of days (from your reading days and your CrossPoint's sessions).
-    if (views != null && views.today.isNotEmpty()) item(key = "today-hours", contentType = "today-hours") { TodayHoursCard(views) }
-    if (views != null && views.timeline.isNotEmpty()) item(key = "timeline", contentType = "timeline") { TimelineCard(views) }
-    // Highlighter: your numbers first, the quibs after them (Riso has them at the very top).
-    if (hi) item(key = "play", contentType = "play") { PlayStrip(state) }
-    if (m.forecasts.isNotEmpty()) item(key = "forecasts", contentType = "forecasts") { ForecastsCard(vm, m.forecasts) }
-    item(key = "recap", contentType = "recap") { RecapCard(vm, state, m.recap, recapOpen, onRecapOpened) }
-    if (m.onThisDay.isNotEmpty()) item(key = "onthisday", contentType = "onthisday") { OnThisDayCard(m.onThisDay) }
-    // ---- Patterns: how and when you read.
-    section("patterns", "Patterns", "How, when and how fast you read")
-    if ("patterns" !in folded) {
-    item(key = "months", contentType = "months") { MonthCompareCard(m.months) }
-    data.rhythm?.let { r -> item(key = "rhythm", contentType = "rhythm") { DebugTimed("rhythm") { RhythmCard(r) } } }
-    // When in the day you read, from your CrossPoint device's measured sessions.
-    io.github.prithirajn.readync.sync.ReadingSessions.fromJson(state.extras[io.github.prithirajn.readync.sync.ReadingSessions.KEY])?.takeIf { it.count > 0 }?.let { w ->
-        item(key = "when", contentType = "when") { DebugTimed("when") { WhenCard(state, w) } }
-    }
-    item(key = "heat", contentType = "heat") { DebugTimed("heat") { HeatmapCard(state, data) } }
-    if (views != null && views.timeline.isNotEmpty()) item(key = "calendar", contentType = "calendar") { MonthCalendarCard(views) }
-    m.speed?.let { item(key = "speed", contentType = "speed") { SpeedCard(it) } }
-    }
-    // ---- You: your taste, your stars against others', where you stop.
-    val arcsHere = io.github.prithirajn.readync.source.Arcs.all(state).isNotEmpty()
-    if (m.drift != null || m.crowd != null || m.dnf != null || views?.ratings != null || arcsHere || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
-        section("you", "You", "Your taste, your stars, where you stop")
-        if ("you" !in folded) {
-        if (views?.ratings != null) item(key = "ratings", contentType = "ratings") { RatingsCard(views) }
-        m.drift?.let { item(key = "drift", contentType = "drift") { DriftCard(it) } }
-        m.crowd?.let { item(key = "crowd", contentType = "crowd") { CrowdCard(it) } }
-        if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
-        m.dnf?.let { item(key = "dnf", contentType = "dnf") { DnfCard(it) } }
-        if (arcsHere) item(key = "arcs", contentType = "arcs") { ArcStatsCard(state) }
+    when (view) {
+        StatsView.NOW -> {
+            // This week (today's hours just under it), the year's goal in a line, what's next, the last days, last week.
+            item(key = "today", contentType = "today") { DebugTimed("today") { Box(Modifier.riseIn(0)) { if (hi) HiTodayCard(data) else TodayPanel(data) } } }
+            if (views != null && views.today.isNotEmpty()) item(key = "today-hours", contentType = "today-hours") { TodayHoursCard(views) }
+            if (data.year.goal > 0 || data.year.count > 0) item(key = "goal-strip", contentType = "goal-strip") { GoalStrip(data.year) { vm.setExtra(StatsView.KEY, StatsView.YEAR) } }
+            if (m.forecasts.isNotEmpty() || m.series.isNotEmpty() || m.pile != null) {
+                item(key = "s-next", contentType = "section") { StatsSection("Next up", "When your books will be done, and what comes after them") }
+                if (m.forecasts.isNotEmpty()) item(key = "forecasts", contentType = "forecasts") { ForecastsCard(vm, m.forecasts) }
+                if (m.series.isNotEmpty()) item(key = "series", contentType = "series") { SeriesCard(m.series) }
+                m.pile?.let { item(key = "pile", contentType = "pile") { PileCard(it) } }
+            }
+            if (views != null && views.timeline.isNotEmpty()) item(key = "timeline", contentType = "timeline") { TimelineCard(views) }
+            item(key = "recap", contentType = "recap") { RecapCard(vm, state, m.recap, recapOpen, onRecapOpened) }
+            if (m.onThisDay.isNotEmpty()) item(key = "onthisday", contentType = "onthisday") { OnThisDayCard(m.onThisDay) }
+        }
+        StatsView.PATTERNS -> {
+            // How and when you read, then your taste.
+            item(key = "months", contentType = "months") { MonthCompareCard(m.months) }
+            data.rhythm?.let { r -> item(key = "rhythm", contentType = "rhythm") { DebugTimed("rhythm") { RhythmCard(r) } } }
+            io.github.prithirajn.readync.sync.ReadingSessions.fromJson(state.extras[io.github.prithirajn.readync.sync.ReadingSessions.KEY])?.takeIf { it.count > 0 }?.let { w ->
+                item(key = "when", contentType = "when") { DebugTimed("when") { WhenCard(state, w) } }
+            }
+            // Reading days: the grid of weeks or the month's calendar, one card with a switch.
+            item(key = "days", contentType = "days") { ReadingDaysCard(vm, state, data, views) }
+            m.speed?.let { item(key = "speed", contentType = "speed") { SpeedCard(it) } }
+            val arcsHere = io.github.prithirajn.readync.source.Arcs.all(state).isNotEmpty()
+            if (m.drift != null || m.crowd != null || m.dnf != null || views?.ratings != null || arcsHere || (state.rubric.isNotEmpty() && data.gut.size >= 2)) {
+                item(key = "s-you", contentType = "section") { StatsSection("Your taste", "What you read, your stars against others', where you stop") }
+                m.drift?.let { item(key = "drift", contentType = "drift") { DriftCard(it) } }
+                if (views?.ratings != null) item(key = "ratings", contentType = "ratings") { RatingsCard(views) }
+                m.crowd?.let { item(key = "crowd", contentType = "crowd") { CrowdCard(it) } }
+                if (state.rubric.isNotEmpty() && data.gut.size >= 2) item(key = "gut-rubric", contentType = "gut-rubric") { DebugTimed("gut") { GutVsRubricCard(data.gut) } }
+                m.dnf?.let { item(key = "dnf", contentType = "dnf") { DnfCard(it) } }
+                if (arcsHere) item(key = "arcs", contentType = "arcs") { ArcStatsCard(state) }
+            }
+        }
+        else -> {
+            // The goal and what it needs, your pages made physical, stamps, and what to make of the year.
+            item(key = "year", contentType = "year") { DebugTimed("year") { YearCard(vm, state, data.year) } }
+            m.pace?.let { item(key = "pace", contentType = "pace") { Box(Modifier.padding(top = 10.dp)) { GoalPaceCard(it) } } }
+            m.scale?.let { item(key = "scale", contentType = "scale") { FunScaleCard(it) } }
+            item(key = "stamps", contentType = "stamps") { StampsCard(vm, state, m.stamps) }
+            item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
         }
     }
-    // ---- Up next: your series and your to-read pile.
-    if (m.series.isNotEmpty() || m.pile != null) {
-        section("next", "Up next", "Your series and your to-read pile")
-        if ("next" !in folded) {
-        if (m.series.isNotEmpty()) item(key = "series", contentType = "series") { SeriesCard(m.series) }
-        m.pile?.let { item(key = "pile", contentType = "pile") { PileCard(it) } }
-        }
+}
+
+/** The three views' switch, under the Stats title. */
+@Composable
+internal fun StatsViewSwitch(vm: AppViewModel, state: Snapshot) {
+    Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)) {
+        Segmented(
+            listOf(StatsView.NOW, StatsView.PATTERNS, StatsView.YEAR), StatsView.of(state),
+            { when (it) { StatsView.PATTERNS -> "Patterns"; StatsView.YEAR -> "Pages"; else -> "Pulse" } },
+            { vm.setExtra(StatsView.KEY, it.takeIf { v -> v != StatsView.NOW }) }, Modifier.fillMaxWidth(),
+        )
     }
-    // ---- Your year: the goal, what it needs, your pages made physical, stamps, and Wrapped.
-    section("year", "Your year", "The goal, your stamps, and your year to share")
-    if ("year" !in folded) {
-    item(key = "year", contentType = "year") { DebugTimed("year") { YearCard(vm, state, data.year) } }
-    m.pace?.let { item(key = "pace", contentType = "pace") { Box(Modifier.padding(top = 10.dp)) { GoalPaceCard(it) } } }
-    m.scale?.let { item(key = "scale", contentType = "scale") { FunScaleCard(it) } }
-    item(key = "stamps", contentType = "stamps") { StampsCard(vm, state, m.stamps) }
-    // The things made from your reading: Wrapped and the pictures.
-    item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
+}
+
+/** The year's goal in one line on Now ("7 of 52 · 44 behind ›"); tap for the Year view. */
+@Composable
+private fun GoalStrip(y: Insights.Year, onOpen: () -> Unit) {
+    val c = Cp.colors
+    val ahead = y.ahead
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).clip(CpShapes.control)
+            .bouncyClickable(CpShapes.control, pressedScale = 0.98f, onClickLabel = "Pages: your year") { onOpen() }
+            .background(c.surface).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${y.year}", style = CpType.small, color = c.quiet)
+        HSpace(10)
+        Text(if (y.goal > 0) "${y.count} of ${y.goal} books" else "${y.count} book${if (y.count == 1) "" else "s"} read", style = CpType.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+        ahead?.let { a -> Text(when { a > 0 -> "$a ahead"; a < 0 -> "${-a} behind"; else -> "on pace" }, style = CpType.small, color = if (a < 0) c.warn else c.accentText) }
+        HSpace(4)
+        LucideIcon(R.drawable.lucide_chevron_right, Modifier.size(14.dp), c.quiet)
+    }
+}
+
+/** Reading days as one card: the grid of weeks (with its months) or a month's calendar, switched at the top. */
+@Composable
+private fun ReadingDaysCard(vm: AppViewModel, state: Snapshot, data: ActivityData, views: ReadingViewsData?) {
+    val month = state.extras["stats.days"] == "month" && views != null && views.timeline.isNotEmpty()
+    androidx.compose.foundation.layout.Column {
+        if (views != null && views.timeline.isNotEmpty()) Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
+            Segmented(listOf("grid", "month"), if (month) "month" else "grid", { if (it == "month") "Month" else "Weeks" },
+                { vm.setExtra("stats.days", it.takeIf { v -> v == "month" }) }, Modifier.fillMaxWidth())
+        }
+        if (month) MonthCalendarCard(views!!) else DebugTimed("heat") { HeatmapCard(state, data) }
     }
 }
 

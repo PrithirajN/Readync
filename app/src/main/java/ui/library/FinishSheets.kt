@@ -675,7 +675,7 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book) {
+fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book, onSnap: (() -> Unit)? = null) {
     val c = Cp.colors
     val items = remember(state.cpClips, state.paperClips, state.kindleClips, state.libbyClips, state.hooplaClips, state.everandClips, state.moonClips, state.historyClips, state.koClips, state.clipEdits, state.sentClippings, state.resend, state.clipHidden, book.document) {
         Highlights.forBook(state, book.document)
@@ -728,7 +728,8 @@ fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book) {
                 Column(horizontalAlignment = Alignment.End) {
                     DeviceLabel("$withNotes with notes", color = c.screenDim)
                     VSpace(4)
-                    DeviceLabel(if (unsent.isEmpty()) "All sent" else "${unsent.maxOf { it.second }} not sent", color = if (unsent.isEmpty()) c.screenDim else c.accent)
+                    // Nothing waiting isn't the same as sent: with no tracker taking them, none has gone anywhere.
+                    DeviceLabel(if (unsent.isNotEmpty()) "${unsent.maxOf { it.second }} not sent" else if (items.all { it.sentTo.isEmpty() }) "Not sent" else "All sent", color = if (unsent.isEmpty()) c.screenDim else c.accent)
                 }
             }
             VSpace(10)
@@ -743,6 +744,8 @@ fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book) {
         VSpace(10)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (toCheck > 0) PillButton("Check $toCheck before sending", { checking = true }, outlined = false)
+            // A new one from a photo of the page.
+            onSnap?.let { PillButton("Snap a page", it) }
             if (unsent.isNotEmpty()) PillButton("Send to trackers", { sending = true }, outlined = false)
             // Several at once, as cards or on one sheet, to X, Threads or anywhere.
             // Share or export: pictures (cards or one sheet) or text, of all of them or the ones you pick.
@@ -788,16 +791,25 @@ fun HighlightsSection(vm: AppViewModel, state: Snapshot, book: Book) {
             PillButton("Share ${picked.size}", { if (picked.isNotEmpty()) sharingMany = true }, outlined = false)
         }
     }
+    // Cards or the notebook (like KOReader's Annotations Viewer); your choice is kept.
+    VSpace(16)
+    val notebook = state.extras[NotebookPrefs.VIEW] == "notebook"
+    Segmented(listOf("cards", "notebook"), if (notebook) "notebook" else "cards", { if (it == "notebook") "Notebook" else "Cards" },
+        { vm.setExtra(NotebookPrefs.VIEW, it.takeIf { v -> v == "notebook" }) }, Modifier.fillMaxWidth())
+    if (notebook) {
+        VSpace(14)
+        HighlightsNotebook(vm, state, items, onOpen = { open = it }, onShare = { sharing = it })
+    }
     // Every highlight in full, in order through the book; a web novel's under their chapter's name,
     // which opens that chapter on the story's site.
-    VSpace(18)
+    if (!notebook) VSpace(18)
     val web = state.webNovels[book.document]
     val chapterOf = remember(items, web) {
         if (web == null) emptyMap() else items.associate { it.clip.id to io.github.prithirajn.readync.source.WebChapters.forClip(web, it.clip) }
     }
     val perChapter = remember(chapterOf) { chapterOf.values.filterNotNull().groupingBy { it.url }.eachCount() }
     var lastChapter: String? = null
-    items.forEachIndexed { i, item ->
+    if (!notebook) items.forEachIndexed { i, item ->
         chapterOf[item.clip.id]?.let { ch ->
             if (ch.url != lastChapter) {
                 lastChapter = ch.url
@@ -928,8 +940,12 @@ private fun HighlightCard(item: Highlights.Item, modifier: Modifier, onOpen: () 
                 }
             }
             if (!isNote) {
-                // Highlighter: the passage marked line by line, as it was in the book.
-                if (io.github.prithirajn.readync.ui.theme.Look.hi) HiMarkedPassage(
+                // As the reader drew it, when it says; else (Highlighter) marked line by line.
+                val look = rememberClipLook(item.clip)
+                if (hasLook(look)) StyledPassage(
+                    item.clip.text.trim(), look, item.clip.id.hashCode(),
+                    CpType.reading.copy(fontSize = 17.sp, lineHeight = 30.sp), c.text, modifier = Modifier.padding(top = 10.dp),
+                ) else if (io.github.prithirajn.readync.ui.theme.Look.hi) HiMarkedPassage(
                     item.clip.text.trim(), (if (item.edited) c.accent else c.accent).copy(alpha = if (c.isDark) 0.34f else 0.3f), seed = item.clip.id.hashCode(),
                     style = CpType.reading.copy(fontSize = 17.sp, lineHeight = 30.sp), color = c.text, modifier = Modifier.padding(top = 10.dp),
                 ) else Box {
@@ -942,6 +958,9 @@ private fun HighlightCard(item: Highlights.Item, modifier: Modifier, onOpen: () 
                     )
                 }
             }
+            ClipPicture(item.clip, Modifier.padding(top = 10.dp))
+            ClipSticker(item.clip, Modifier.padding(top = 8.dp))
+            ClipTag(item.clip, c.accent, Modifier.padding(top = 8.dp))
             item.clip.note?.takeIf { it.isNotBlank() }?.let { note ->
                 VSpace(if (isNote) 10 else 12)
                 // Your note, in your hand, on a tinted slip with a pen mark.
@@ -1028,6 +1047,8 @@ fun EditHighlightSheet(vm: AppViewModel, state: Snapshot, item: Highlights.Item,
         MultiLineField(text, { text = it }, "Passage", "The highlighted text", minHeight = 90)
         VSpace(10)
         MultiLineField(note, { note = it }, "Your note (optional)", "Why it stood out", minHeight = 60)
+        // Its colour, style, label and sticker (kept here; saved as you tap).
+        if (!io.github.prithirajn.readync.sync.KoHighlightSync.isNote(item.clip.id)) HighlightLookEditor(vm, state, item.clip)
         // With an on-device model: a quick note written out as a fuller journal entry, to edit.
         if (aiReady && note.isNotBlank()) {
             VSpace(8)
@@ -1229,7 +1250,7 @@ fun SeekquelProgressCard(
     val c = Cp.colors
     val from = io.github.prithirajn.readync.sync.Primary.name(ask.source)
     // A jump back from the book's main source: the furthest position was kept.
-    val back = ask.fraction < book.percentage
+    val back = ask.fraction < book.shownPercentage
     CpCard(modifier) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1241,8 +1262,8 @@ fun SeekquelProgressCard(
                     Eyebrow(if (back) "$from went back to ${ask.percent}%" else "$from has a different position")
                     if (showBook) Text(book.displayTitle, style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val theirs = "${ask.percent}%" + (ask.status?.takeIf { it != book.status }?.let { " · ${it.label}" } ?: "")
-                    Quiet("$from $theirs · here ${book.percent}%", maxLines = 1)
-                    if (back) Quiet("Kept at ${book.percent}%, the furthest you've read. Your trackers stay there unless you use the new position.", color = c.faint)
+                    Quiet("$from $theirs · here ${book.shownPercent}%", maxLines = 1)
+                    if (back) Quiet("Kept at ${book.shownPercent}%, the furthest you've read. Your trackers stay there unless you use the new position.", color = c.faint)
                     else Quiet("Nothing goes to your trackers for this book until you choose." +
                         (if (book.origin == null && ask.source != "crosspoint") " Updating also updates CrossPoint" + (if (kosyncOn && ask.source != "kosync") " and KOSync" else "") + "." else ""),
                         color = c.faint)
@@ -1251,7 +1272,7 @@ fun SeekquelProgressCard(
             VSpace(10)
             // Wraps on narrow phones: keep, take the new one, or set that source back to this one.
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Keep ${book.percent}%", onKeep)
+                PillButton("Keep ${book.shownPercent}%", onKeep)
                 PillButton(if (back) "Use this position (${ask.percent}%)" else "Update to ${ask.percent}%", onUse, outlined = false)
                 if (onMoveBack != null && io.github.prithirajn.readync.sync.Primary.canMoveBack(ask.source))
                     PillButton(if (back) "Set $from to ${book.percent}%" else "Move $from back to ${book.percent}%", onMoveBack)

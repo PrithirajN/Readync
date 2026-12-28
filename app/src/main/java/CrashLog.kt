@@ -56,7 +56,7 @@ object CrashLog {
      * background); a native crash's or ANR's details are kept as the report offered on opening.
      * The first time, the closes Android still remembers (several days' worth) come in too.
      */
-    fun recordExits(context: Context, log: (String) -> Unit) {
+    fun recordExits(context: Context, wasRunning: String? = null, log: (String) -> Unit) {
         if (Build.VERSION.SDK_INT < 30) return
         val am = context.getSystemService(android.app.ActivityManager::class.java) ?: return
         val prefs = context.getSharedPreferences("crashlog", Context.MODE_PRIVATE)
@@ -66,6 +66,8 @@ object CrashLog {
         if (exits.isEmpty()) return
         prefs.edit().putLong("exitSeen", exits.maxOf { it.timestamp }).apply()
         val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm")
+        // The latest close for working too hard: the one told what was running.
+        val lastHeavy = exits.lastOrNull { it.reason == android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE && it.processName?.endsWith(":sim") != true }
         for (e in exits) {
             // The reading sim's process (pro) is Godot's: it ends its own process on purpose.
             if (e.processName?.endsWith(":sim") == true) continue
@@ -87,7 +89,10 @@ object CrashLog {
             val mem = if (e.rss > 0) " · memory ${e.rss / 1024} MB" else ""
             // Which part: the app itself, or the browser process its web pages run in.
             val part = if (e.processName?.contains("sandboxed_process") == true || e.processName?.contains("webview", ignoreCase = true) == true) " (its web pages)" else ""
-            log("Readync closed unexpectedly$part ($whenText, $where): $why" + (e.description?.takeIf { it.isNotBlank() }?.let { " · ${it.take(140)}" } ?: "") + mem)
+            // For the latest close: what Readync had going then (or that nothing it started was).
+            val doing = if (e === lastHeavy)
+                " · " + (wasRunning?.let { "running then: $it" } ?: "nothing Readync started was running") else ""
+            log("Readync closed unexpectedly$part ($whenText, $where): $why" + (e.description?.takeIf { it.isNotBlank() }?.let { " · ${it.take(140)}" } ?: "") + mem + doing)
             if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE || e.reason == android.app.ApplicationExitInfo.REASON_ANR) runCatching {
                 val trace = e.traceInputStream?.use { s ->
                     val buf = java.io.ByteArrayOutputStream(); val chunk = ByteArray(16_384)

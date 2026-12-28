@@ -22,4 +22,7 @@
     <string name="share_find_books">Find the books</string>
     <string name="share_send_crosspoint">Send to CrossPoint</string>
     <string name="share_mihon_backup">Bring in Mihon progress</string>
+    <string name="playbooks_watcher_label">Readync: Play Books progress</string>
+    <string name="playbooks_watcher_description" formatted="false">Reads the titles and progress (like \"7% complete\") shown in the Google Play Books app, so Readync can sync your Play Books reading. When you tap Send to Play Books in Readync, it also opens that book and moves it to your page or your spot in an audiobook (by tapping, like you would). It only works in Play Books, and keeps only titles and progress, on this phone.</string>
+    <string name="playbooks_audio_label">Readync: Play Books audiobook progress</string>
 </resources>

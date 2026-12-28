@@ -40,11 +40,12 @@ object LiveUpdates {
     private const val DOWNLOAD_BASE = 4200
 
     // The app's riso inks: red, yellow, teal, pink.
-    private const val RED = 0xFFFF4152.toInt()
-    private const val YELLOW = 0xFFFFB511.toInt()
-    private const val TEAL = 0xFF19C2B2.toInt()
-    private const val PINK = 0xFFFF6FB5.toInt()
-    private val INKS = intArrayOf(RED, YELLOW, TEAL, PINK)
+    // The bar's inks follow the look (24 Dec): Riso's printing inks, or the Highlighter's markers.
+    private val RED get() = if (io.github.prithirajn.readync.ui.theme.Look.hi) 0xFFFF5C7A.toInt() else 0xFFFF4152.toInt()
+    private val YELLOW get() = if (io.github.prithirajn.readync.ui.theme.Look.hi) 0xFFFFD43B.toInt() else 0xFFFFB511.toInt()
+    private val TEAL get() = if (io.github.prithirajn.readync.ui.theme.Look.hi) 0xFF63E6A6.toInt() else 0xFF19C2B2.toInt()
+    private val PINK get() = if (io.github.prithirajn.readync.ui.theme.Look.hi) 0xFF7CC4FF.toInt() else 0xFFFF6FB5.toInt()
+    private val INKS get() = intArrayOf(RED, YELLOW, TEAL, PINK)
 
     // Android 16's keys, also set as extras for builders that lack the calls.
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
@@ -132,7 +133,7 @@ object LiveUpdates {
     @RequiresApi(36)
     private fun modern(context: Context, l: Live): Notification {
         val b = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
             .setContentTitle(l.title)
             .setContentText(l.text)
             .setOngoing(true)
@@ -162,7 +163,7 @@ object LiveUpdates {
     /** Before Android 16: the same as an ordinary notification with a plain bar. */
     private fun compat(context: Context, l: Live): Notification {
         val b = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
             .setContentTitle(l.title)
             .setContentText(l.text)
             .setOngoing(true)
@@ -260,7 +261,7 @@ object LiveUpdates {
         channel(context)
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         val b = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
             .setContentTitle("Downloaded")
             .setContentText(name)
             .setSilent(true)

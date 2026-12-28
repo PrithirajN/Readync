@@ -286,8 +286,20 @@ object UnderstoryTracker : Tracker {
     override fun setReview(session: Session, link: Link, rating: Double?, text: String?) {
         val e = entry(session, isbn(link)) ?: return
         val b = JSONObject()
-        rating?.takeIf { it > 0 }?.let { b.put("rating", (Math.round(it * 4) / 4.0).coerceIn(0.25, 5.0)) }
+        // Understory's rating is a whole number (25 Dec, a user's report and the log: 3.5 was refused with
+        // "A valid integer is required"), and the app rates in half stars: so it's half stars, 1–10
+        // (4★ = 8). If Understory says its most is 5 instead, whole stars are sent and that's kept.
+        val whole = session.data.optString("rating5") == "1"
+        rating?.takeIf { it > 0 }?.let { r -> b.put("rating", if (whole) Math.round(r).toInt().coerceIn(1, 5) else Math.round(r * 2).toInt().coerceIn(1, 10)) }
         text?.trim()?.takeIf { it.isNotEmpty() }?.let { b.put("review", it) }
-        if (b.length() > 0) send(session, "PATCH", "/booklistentry/${e.id}/", b)
+        if (b.length() == 0) return
+        try {
+            send(session, "PATCH", "/booklistentry/${e.id}/", b)
+        } catch (x: ServiceException) {
+            val r = rating?.takeIf { it > 0 }
+            if (whole || r == null || !Regex("less than or equal to 5", RegexOption.IGNORE_CASE).containsMatchIn(x.message.orEmpty())) throw x
+            session.put("rating5", "1")
+            send(session, "PATCH", "/booklistentry/${e.id}/", b.put("rating", Math.round(r).toInt().coerceIn(1, 5)))
+        }
     }
 }

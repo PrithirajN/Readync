@@ -37,6 +37,7 @@ object ReadwiseReaderTracker : Tracker {
     override val tokenUrl = "https://readwise.io/access_token"
     override val tokenLabel = "Access token"
     override val bringsPositions = true
+    override val furthestWins = true
     override val highlights = HighlightSupport.PRIVATE_JOURNAL
     override val highlightsNote = "As highlights on the book's document in Reader"
     override val oneEntryPerHighlight = true
@@ -49,8 +50,47 @@ object ReadwiseReaderTracker : Tracker {
     private fun lastWritten(id: String): Pair<Double, Long>? =
         written()?.getString("w:$id", null)?.split('|')?.let { p -> p.getOrNull(0)?.toDoubleOrNull()?.let { it to (p.getOrNull(1)?.toLongOrNull() ?: 0L) } }
 
-    private fun rememberWritten(id: String, progress: Double) {
-        written()?.edit()?.putString("w:$id", "$progress|${System.currentTimeMillis()}")?.apply()
+    private fun rememberWritten(id: String, progress: Double, percent: Int) {
+        written()?.edit()?.putString("w:$id", "$progress|${System.currentTimeMillis()}|$percent")?.apply()
+    }
+
+    /** The percentage here that the place last written to [id] stood for. */
+    private fun writtenPercent(id: String): Int? = written()?.getString("w:$id", null)?.split('|')?.getOrNull(2)?.toIntOrNull()
+
+    // ---- Reader counts a book by its words, chapter by chapter; readers by its files or characters ----
+    // The same percentage is another page there, so places go through the chapters of Reader's own copy
+    // (crosspoint-sync 059cdc3). Its chapter lengths are kept, so the book is downloaded once.
+
+    private fun lengths(id: String, d: JSONObject): EpubCfi.Lengths? {
+        val kept = written() ?: return null
+        kept.getString("m:$id", null)?.let { v ->
+            if (!v.startsWith("none|")) return decodeLengths(v)
+            if (System.currentTimeMillis() - (v.removePrefix("none|").toLongOrNull() ?: 0L) < 86_400_000L) return null
+        }
+        if (d.str("category") != "epub") return null
+        val url = d.str("raw_source_url") ?: return null
+        // The link is Readwise's own, signed; it never gets your token.
+        val at = runCatching { java.net.URL(url) }.getOrNull()
+        if (at?.protocol != "https" || !at.host.endsWith(".amazonaws.com")) return null
+        val got = runCatching { Http.bytes(url, 80_000_000, timeoutMs = 60_000)?.let { EpubCfi.lengths(EpubCfi.open(it)) } }.getOrNull()
+            ?.takeIf { it.bytes.sum() > 0 && it.words.sum() > 0 }
+        kept.edit().putString("m:$id", got?.let { encodeLengths(it) } ?: "none|${System.currentTimeMillis()}").apply()
+        return got
+    }
+
+    internal fun encodeLengths(l: EpubCfi.Lengths): String = listOf(l.bytes, l.chars, l.words).joinToString(";") { it.joinToString(",") }
+    internal fun decodeLengths(v: String): EpubCfi.Lengths? = v.split(';').map { p -> p.split(',').mapNotNull { it.toLongOrNull() } }
+        .takeIf { it.size == 3 && it[0].isNotEmpty() && it[0].size == it[1].size && it[1].size == it[2].size }?.let { EpubCfi.Lengths(it[0], it[1], it[2]) }
+
+    /** How the reader of [document] counts: CrossPoint by the chapters' file sizes, others by their text. */
+    private fun mine(document: String, l: EpubCfi.Lengths) = if (Anchors.onCrossPoint?.invoke(document) == true) l.bytes else l.chars
+
+    /** Reader's share [p] as your reader's; as it is at the end, or without Reader's copy. */
+    private fun fromReader(link: Link, d: JSONObject, p: Double): Double {
+        if (p <= 0.0 || p >= 0.98) return p
+        val l = lengths(link.externalId ?: return p, d) ?: return p
+        // Under the finish line: only Reader's own 98% ends a book.
+        return EpubCfi.reweigh(p, l.words, mine(link.document, l))?.coerceAtMost(0.979) ?: p
     }
 
     /** Reader still holds what Readync wrote: only its updated_at moved (an edit there, not reading). */
@@ -106,7 +146,7 @@ object ReadwiseReaderTracker : Tracker {
 
     private fun doc(session: Session, link: Link): JSONObject? {
         val id = link.externalId ?: return null
-        val r = Http.request("GET", "$BASE/list/?id=${Http.enc(id)}&withHtmlContent=false", headers(session))
+        val r = Http.request("GET", "$BASE/list/?id=${Http.enc(id)}&withHtmlContent=false&withRawSourceUrl=true", headers(session))
         checkAnswer(r, name)
         return jsonOrNull(r.body)?.arr("results")?.optJSONObject(0)
     }
@@ -114,7 +154,9 @@ object ReadwiseReaderTracker : Tracker {
     override fun state(session: Session, link: Link): RemoteState {
         val d = doc(session, link) ?: return RemoteState(null, null)
         val p = fraction(d.num("reading_progress"))
-        return RemoteState(if (d.str("location") == "archive") ReadStatus.FINISHED else ReadStatus.READING, pct(p))
+        val id = link.externalId
+        val percent = if (p == null || id == null) pct(p) else if (ours(id, p)) writtenPercent(id) ?: pct(p) else pct(fromReader(link, d, p))
+        return RemoteState(if (d.str("location") == "archive") ReadStatus.FINISHED else ReadStatus.READING, percent)
     }
 
     override fun peekPercent(session: Session, link: Link): Int? = runCatching { state(session, link).percent }.getOrNull()
@@ -125,7 +167,7 @@ object ReadwiseReaderTracker : Tracker {
         // Still the place Readync wrote: nothing read there since (an edit only moved updated_at).
         link.externalId?.let { if (ours(it, p)) return null }
         val at = isoSeconds(d.opt("updated_at")).takeIf { it > 0 } ?: return null
-        return RemotePosition(p, d.str("location") == "archive" && p >= 0.98, at)
+        return RemotePosition(fromReader(link, d, p), d.str("location") == "archive" && p >= 0.98, at)
     }
 
     /** Your place, as Reader's reading_progress (0–1). A PDF there takes none. */
@@ -133,12 +175,17 @@ object ReadwiseReaderTracker : Tracker {
         val id = link.externalId ?: return
         val d = doc(session, link) ?: throw SkipException("This document is gone from Readwise Reader")
         if (d.str("category") == "pdf") return
-        val value = percent.coerceIn(0, 100) / 100.0
+        val whole = percent.coerceIn(0, 100) / 100.0
+        val value = if (percent !in 1..97) whole else lengths(id, d)?.let { l ->
+            // CrossPoint's exact share when it has one for this place, else the whole percent.
+            val f = ExactPositions.of(link.document)?.second?.takeIf { kotlin.math.abs(it - whole) <= 0.011 } ?: whole
+            EpubCfi.reweigh(f, mine(link.document, l), l.words)?.coerceAtMost(0.979)
+        } ?: whole
         val update = JSONObject().put("id", id).put("reading_progress", value)
         val r = Http.request("PATCH", "$BASE/bulk_update/", headers(session), JSONObject().put("updates", JSONArray().put(update)).toString())
         if (r.code == 207) throw ServiceException("Readwise Reader didn't take the position; will try again")
         checkAnswer(r, name)
-        rememberWritten(id, value)
+        rememberWritten(id, value, percent.coerceIn(0, 100))
     }
 
     /** One highlight (and its note) on the book's document in Reader; returns its id there. */

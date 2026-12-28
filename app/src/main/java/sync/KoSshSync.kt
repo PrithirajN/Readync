@@ -78,12 +78,12 @@ object KoSshSync {
         )
     }
 
-    data class Scan(val sidecars: List<String>, val annotationFiles: List<String>, val epubs: List<String>)
+    data class Scan(val sidecars: List<String>, val annotationFiles: List<String>, val epubs: List<String>, val pencil: List<String> = emptyList(), val presets: List<String> = emptyList())
 
     /** KOReader's book settings files, waiting annotation files, and the EPUBs, under the device's book folders. */
     fun scan(c: KoSshClient, d: Device): Scan {
         val roots = (d.roots + d.koDir).distinct().joinToString(" ") { KoSshClient.q(it) }
-        val wanted = "\\( -name 'metadata.*.lua' -o -name '*.annotations.lua' -o -name '*.epub' -o -name '*.EPUB' -o -name '*.Epub' \\)"
+        val wanted = "\\( -name 'metadata.*.lua' -o -name '*.annotations.lua' -o -name '*.epub' -o -name '*.EPUB' -o -name '*.Epub' -o -name '${io.github.prithirajn.readync.source.KoPencil.FILE}' -o -name '${io.github.prithirajn.readync.source.KoPencil.KOFILE}' -o -path '*konnotation*/presets/*.json' \\)"
         var (out, code) = c.exec(
             "find $roots \\( -name '.Trash*' -o -name 'system' -o -name '.kobo' -o -name 'cache' \\) -prune -o $wanted -print 2>/dev/null",
             timeoutMs = 120_000,
@@ -95,6 +95,8 @@ object KoSshSync {
             sidecars = all.filter { it.substringAfterLast('/').let { n -> n.startsWith("metadata.") && n.endsWith(".lua") } && it.contains(".sdr/") },
             annotationFiles = all.filter { it.endsWith(".annotations.lua") },
             epubs = all.filter { it.lowercase().endsWith(".epub") && !it.contains(".sdr/") },
+            pencil = all.filter { p -> io.github.prithirajn.readync.source.KoPencil.FILES.any { p.endsWith("/$it") } && p.contains(".sdr/") },
+            presets = all.filter { io.github.prithirajn.readync.source.KoLabels.isPresetFile(it) },
         )
     }
 

@@ -230,6 +230,16 @@ object PageboundTracker : Tracker, GoogleViaWeb {
         return "${c.get(Calendar.MONTH) + 1}/${c.get(Calendar.DAY_OF_MONTH)}/${c.get(Calendar.YEAR)}"
     }
 
+    /**
+     * The reading goal a finished book counts in: the year it was finished, when Readync is the one finishing
+     * it (ShelfSync 1.9.0; it was left out of the goal before). One already finished there keeps what it has,
+     * also when that's none: you may have taken it out.
+     */
+    internal fun goalYear(wasFinished: Boolean, has: Any?, finished: java.time.LocalDate?): Any? {
+        val year = has?.takeIf { it != JSONObject.NULL }
+        return if (wasFinished) year else finished?.year ?: year
+    }
+
     private fun formDay(d: java.time.LocalDate) = "${d.monthValue}/${d.dayOfMonth}/${d.year}"
 
     /** "12/13/2026" as a day, to compare; null when it isn't one. */
@@ -616,7 +626,7 @@ object PageboundTracker : Tracker, GoogleViaWeb {
             .put("started_reading_at", started)
             .put("finished_reading_at", finished)
             // Pagebound's own form sends a reading-challenge year only with Finished (null for DNF and the rest).
-            .put("challenge_year", if (status == ReadStatus.FINISHED) existing?.opt("challenge_year") ?: JSONObject.NULL else JSONObject.NULL)
+            .put("challenge_year", if (status == ReadStatus.FINISHED) goalYear(wasFinished, existing?.opt("challenge_year"), dayOf(finished)) ?: JSONObject.NULL else JSONObject.NULL)
             .put("format", existing?.str("format") ?: "print")
             .put("tracking_mode", existing?.str("tracking_mode") ?: "pages")
             .put("total_page_count", "")

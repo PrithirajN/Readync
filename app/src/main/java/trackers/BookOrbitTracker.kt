@@ -191,23 +191,34 @@ object BookOrbitTracker : Tracker {
         }
     }
 
+    /** The files picked, by book. "files" held the ones picked before 5.27.4, some of them read-alongs: looked up again. */
+    private const val FILES = "epubs"
+
+    /**
+     * A read-along EPUB carries its audio (often too big to be the one): only when there's nothing else.
+     * Then the primary file, else the smallest (crosspoint-sync 525ccbb). BookOrbit describes the overlay
+     * of every EPUB it has looked into, {"available": false} too, so only an available one counts (ba846cc).
+     */
+    internal fun pickEpub(epubs: List<JSONObject>): JSONObject? {
+        val plain = epubs.filter {
+            it.opt("mediaOverlay") != true && it.optJSONObject("mediaOverlay")?.optBoolean("available") != true &&
+                !(it.str("filename") ?: "").lowercase().endsWith(".readaloud.epub")
+        }
+        val pool = plain.ifEmpty { epubs }
+        return pool.firstOrNull { it.str("role") == "primary" } ?: pool.minByOrNull { it.optLong("sizeBytes", Long.MAX_VALUE) }
+    }
+
     /** The book's EPUB file (progress is kept per file there): its main one first. Remembered. */
     private fun fileId(session: Session, link: Link): String? {
         val bookId = link.externalId ?: return null
-        val files = session.data.optJSONObject("files") ?: JSONObject()
+        val files = session.data.optJSONObject(FILES) ?: JSONObject()
         files.str(bookId)?.let { return it }
         val r = call(session, "GET", "/books/${Http.enc(bookId)}")
         if (r.code == 404) return null
         check(r)
         val epubs = jsonOrNull(r.body)?.arr("files")?.objects()?.filter { it.str("format").equals("epub", true) && it.idString("id") != null }.orEmpty()
-        // A read-along EPUB carries its audio (often too big to be the one): only when there's nothing
-        // else. Then the primary file, else the smallest (crosspoint-sync 525ccbb).
-        val plain = epubs.filter { !it.has("mediaOverlay") || it.isNull("mediaOverlay") || it.opt("mediaOverlay") == false }
-            .filter { !(it.str("filename") ?: "").lowercase().endsWith(".readaloud.epub") }
-        val pool = plain.ifEmpty { epubs }
-        val chosen = (pool.firstOrNull { it.str("role") == "primary" }
-            ?: pool.minByOrNull { it.optLong("sizeBytes", Long.MAX_VALUE) })?.idString("id") ?: return null
-        session.put("files", files.put(bookId, chosen))
+        val chosen = pickEpub(epubs)?.idString("id") ?: return null
+        session.put(FILES, files.put(bookId, chosen))
         return chosen
     }
 
@@ -241,7 +252,7 @@ object BookOrbitTracker : Tracker {
         val gone = first.exceptionOrNull()?.message?.contains("404") == true
         if (!gone) return file to first.getOrThrow()
         val bookId = link.externalId ?: return null
-        session.put("files", (session.data.optJSONObject("files") ?: JSONObject()).apply { remove(bookId) })
+        session.put(FILES, (session.data.optJSONObject(FILES) ?: JSONObject()).apply { remove(bookId) })
         val again = fileId(session, link) ?: return null
         if (again == file) first.getOrThrow()
         return again to fileProgress(session, again)
@@ -320,6 +331,59 @@ object BookOrbitTracker : Tracker {
         val r = call(session, "POST", path, body)
         check(r)
         return jsonOrNull(r.body)?.idString("id")
+    }
+
+    // ---- page bookmarks, both ways (crosspoint-sync 180cfa9) ----
+
+    override val syncsBookmarks = true
+
+    /** Places worked out before, so a book isn't downloaded again to read its bookmarks. "-": couldn't be. */
+    private fun places() = io.github.prithirajn.readync.source.BookCopies.appContext?.getSharedPreferences("bookorbit-places", android.content.Context.MODE_PRIVATE)
+
+    override fun bookmarks(session: Session, link: Link): List<RemoteBookmark> {
+        // Failures throw rather than look like "no bookmarks", which would read as all of them deleted.
+        val bookId = link.externalId ?: throw SkipException("Book isn't linked")
+        val r = call(session, "GET", "/books/${Http.enc(bookId)}/bookmarks")
+        check(r)
+        val list = jsonArrayOrNull(r.body)?.objects() ?: throw ServiceException("BookOrbit sent bookmarks it couldn't read")
+        if (list.isEmpty()) return emptyList()
+        val file = fileId(session, link) ?: throw SkipException("This book has no EPUB in BookOrbit")
+        val kept = places()
+        return list.mapNotNull { b ->
+            val id = b.idString("id") ?: return@mapNotNull null
+            val cfi = b.str("cfi")
+            // PDF pages have no CFI, and another edition's points somewhere else in this file: listed without a place.
+            val here = b.idString("bookFileId").let { it == null || it == file }
+            val xpath = if (cfi == null || !here) "" else {
+                val key = "${api(session)}|$file|$cfi"
+                (kept?.getString(key, null) ?: run {
+                    val book = epub(session, file)
+                    val x = try { EpubCfi.xpath(book, cfi).takeIf { it.length <= 512 } ?: "-" } catch (e: EpubCfi.EpubException) { "-" }
+                    kept?.edit()?.putString(key, x)?.apply()
+                    x
+                }).takeIf { it != "-" } ?: ""
+            }
+            RemoteBookmark(id, xpath, b.str("title"), isoSeconds(b.opt("createdAt")))
+        }
+    }
+
+    override fun addBookmark(session: Session, link: Link, xpath: String, title: String?): String? {
+        val bookId = link.externalId ?: return null
+        val file = fileId(session, link) ?: throw SkipException("This book has no EPUB in BookOrbit")
+        val cfi = try { EpubCfi.position(epub(session, file), xpath).cfi } catch (e: EpubCfi.EpubException) {
+            throw SkipException("Couldn't place this bookmark in BookOrbit's copy of the book")
+        }
+        val body = JSONObject().put("bookFileId", file.toLongOrNull() ?: file).put("cfi", cfi)
+            .put("title", title?.trim()?.takeIf { it.isNotEmpty() }?.take(200) ?: "Bookmark")
+        val r = call(session, "POST", "/books/${Http.enc(bookId)}/bookmarks", body)
+        check(r)
+        return jsonOrNull(r.body)?.idString("id")
+    }
+
+    override fun deleteBookmark(session: Session, link: Link, remoteId: String) {
+        val bookId = link.externalId ?: return
+        val r = call(session, "DELETE", "/books/${Http.enc(bookId)}/bookmarks/${Http.enc(remoteId)}")
+        if (r.code != 404) check(r)
     }
 
     override fun setStatus(session: Session, link: Link, status: ReadStatus) {

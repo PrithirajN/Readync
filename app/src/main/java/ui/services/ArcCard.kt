@@ -42,17 +42,17 @@ import org.json.JSONTokener
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun ArcSitesCard(vm: AppViewModel, state: Snapshot) {
+internal fun ArcSitesCard(vm: AppViewModel, state: Snapshot, only: Arcs.Site? = null) {
     val c = Cp.colors
     val scope = rememberSafeScope()
     var site by remember { mutableStateOf<Arcs.Site?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text("ARC reviews", style = CpType.label, color = c.text)
+            Text(only?.title ?: "ARC reviews", style = CpType.label, color = c.text)
             Quiet("The review copies you're approved for come in as books, with when your review is due or when they archive. Sign in on the site's own page here (your password goes only to them). Readync only reads your shelf; it never sends anything to these sites. (Beta: built without an account on them.)")
             result?.let { VSpace(8); Quiet(it, color = c.faint) }
-            for (s in Arcs.Site.entries) {
+            for (s in (only?.let { listOf(it) } ?: Arcs.Site.entries)) {
                 val on = state.extras[Arcs.onKey(s)] == "1"
                 val out = on && state.extras[Arcs.outKey(s)] != null
                 val count = Arcs.all(state).count { it.value.site == s }
@@ -85,7 +85,7 @@ internal fun ArcSitesCard(vm: AppViewModel, state: Snapshot) {
                 }
             }
             // What's due, soonest first.
-            val due = Arcs.dueSoon(state, days = 30)
+            val due = Arcs.dueSoon(state, days = 30).filter { only == null || it.second.site == only }
             if (due.isNotEmpty()) {
                 VSpace(14)
                 RowDivider()

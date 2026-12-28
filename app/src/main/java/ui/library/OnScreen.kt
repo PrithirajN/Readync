@@ -23,10 +23,24 @@ import io.github.prithirajn.readync.ui.theme.CpType
  * story's there for comparing.
  */
 @Composable
-internal fun OnScreenCard(state: Snapshot, book: Book) {
+internal fun OnScreenCard(state: Snapshot, book: Book, bare: Boolean = false) {
     val c = Cp.colors
+    val item = remember(state.sffItems, book.document) { onScreenItem(state, book) } ?: return
+    val read = book.status == ReadStatus.FINISHED
+    val inner: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().clickable { AppActions.pending.value = AppAction.Sff(item.id) }.padding(14.dp)) {
+            Text(if (read) "On screen: you've read it" else "On screen: read it before you watch", style = CpType.bodyStrong, color = c.accentText)
+            Text(item.aiHeadline ?: item.title, style = CpType.body, color = c.text, maxLines = if (bare) 2 else 3, overflow = TextOverflow.Ellipsis)
+            Quiet(item.source.substringBefore(" ·") + " ›", color = c.faint)
+        }
+    }
+    if (bare) { RowDivider(); inner() } else { VSpace(14); CpCard { inner() } }
+}
+
+/** The newest SFF news item saying this book (or its series) is going to the screen, if any. */
+internal fun onScreenItem(state: Snapshot, book: Book): io.github.prithirajn.readync.data.SffFeedItem? {
     val series = state.facts[book.document]?.series
-    val item = remember(state.sffItems, book.document) {
+    return run {
         val names = listOfNotNull(book.title?.let { Matcher.baseTitle(it) }, series?.let { Matcher.baseTitle(it) })
             .filter { it.length >= 6 || it.split(' ').size >= 2 }
         if (names.isEmpty()) null else state.sffItems.filter { i ->
@@ -34,14 +48,5 @@ internal fun OnScreenCard(state: Snapshot, book: Book) {
             (io.github.prithirajn.readync.sync.SffFeed.SCREEN_TITLE.containsMatchIn(text) || i.tags.any { it.equals("Film & TV", true) || it.equals("Adaptation", true) }) &&
                 names.any { n -> Matcher.baseTitle(text).contains(n) }
         }.maxByOrNull { it.publishedAt }
-    } ?: return
-    val read = book.status == ReadStatus.FINISHED
-    VSpace(14)
-    CpCard {
-        Column(Modifier.fillMaxWidth().clickable { AppActions.pending.value = AppAction.Sff(item.id) }.padding(14.dp)) {
-            Text(if (read) "On screen: you've read it" else "On screen: read it before you watch", style = CpType.bodyStrong, color = c.accentText)
-            Text(item.aiHeadline ?: item.title, style = CpType.body, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Quiet(item.source.substringBefore(" ·") + " ›", color = c.faint)
-        }
     }
 }

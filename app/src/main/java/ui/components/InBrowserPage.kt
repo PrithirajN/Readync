@@ -79,6 +79,12 @@ object InBrowserPage {
         needsCheck.value = null
     }
 
+    /** A tracker's check that didn't clear unseen (Goodreads): asked of you with its own browser's user agent. */
+    fun askFor(context: Context, origin: String, userAgent: String?) {
+        if (!userAgent.isNullOrBlank()) agents[origin] = userAgent
+        ask(context, origin)
+    }
+
     private fun ask(context: Context, origin: String) {
         val p = prefs(context)
         if (System.currentTimeMillis() - p.getLong("later.$origin", 0L) < 6 * 3600_000L) return

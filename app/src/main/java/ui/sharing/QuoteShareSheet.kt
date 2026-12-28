@@ -115,6 +115,12 @@ fun QuoteShareSheet(
     }
     // Your note goes on the card by default (most looks give it its own place); one tap takes it off.
     var withNote by remember { mutableStateOf(!note.isNullOrBlank()) }
+    // A KOnnotation sticker on the note: on the picture or not (as you chose in KOReader plugins), and where.
+    val stickerFile = remember(clip.sticker) { clip.sticker?.let { io.github.prithirajn.readync.source.KoStickers.file(it) }?.takeIf { it.isFile } }
+    val stickerVm = LocalToasts.current
+    val stickerExtras = stickerVm?.state?.value?.extras ?: emptyMap()
+    var withSticker by remember { mutableStateOf(stickerFile != null && io.github.prithirajn.readync.source.KoPluginPrefs.stickerCards(stickerExtras)) }
+    var stickerAt by remember { mutableStateOf(QuoteCard.StickerAt.entries.firstOrNull { it.name == stickerExtras["koplug.stickerAt"] } ?: QuoteCard.StickerAt.BOTTOM_RIGHT) }
     // The note as it goes on the picture: yours to reword here (the highlight keeps its own).
     var noteDraft by remember(clip.id) { mutableStateOf(if (standalone) (note?.takeIf { it.isNotBlank() } ?: text) else note.orEmpty()) }
     var editingNote by remember { mutableStateOf(false) }
@@ -168,7 +174,7 @@ fun QuoteShareSheet(
         val found = if (standalone) null else page?.let { io.github.prithirajn.readync.sync.PageContext.find(it, text) }
         if (found != null) sc.copy(before = found.before, after = found.after) else sc
     }
-    LaunchedEffect(content, look, size, showMark, studio, page, group, preset, dark, source) {
+    LaunchedEffect(content, look, size, showMark, studio, page, group, preset, dark, source, withSticker, stickerAt) {
         if (studio) return@LaunchedEffect
         BookShot.setMark(context, showMark)
         // A moment's pause, so typing a note or flicking through looks draws only the one you stop on.
@@ -182,6 +188,9 @@ fun QuoteShareSheet(
                     if (group != "Classic" && pr != null) BookShot.render(context, shotContent.copy(coverColor = seed), pr.apply(studioBase, dark, source).copy(format = formatOf(size)), mark = showMark)
                     else if (look == QuoteCard.Look.PAGE) BookShot.render(context, shotContent.copy(coverColor = seed), BookShot.saved(context), mark = showMark)
                     else QuoteCard.render(context, content, look, cover, seed, mark = showMark, size = size)
+                }.let { card ->
+                    val st = if (withSticker) stickerFile?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it.path) }.getOrNull() } else null
+                    if (st == null) card else QuoteCard.withSticker(card, st, stickerAt).also { st.recycle() }
                 }
             }
         }
@@ -393,6 +402,18 @@ fun QuoteShareSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${io.github.prithirajn.readync.Edition.name} mark", style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
                 CpToggle(showMark, { showMark = it }, "${io.github.prithirajn.readync.Edition.name} mark")
+            }
+            // The note's sticker, from KOnnotation: on the picture or not, and which corner.
+            if (stickerFile != null) {
+                VSpace(4)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sticker", style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
+                    CpToggle(withSticker, { withSticker = it }, "Sticker on the picture")
+                }
+                if (withSticker) {
+                    VSpace(6)
+                    Segmented(QuoteCard.StickerAt.entries.toList(), stickerAt, { it.label }, { stickerAt = it; stickerVm?.setExtra("koplug.stickerAt", it.name) }, Modifier.fillMaxWidth())
+                }
             }
             // Your note: on or off, and reworded for the picture if you like (the highlight keeps its own).
             VSpace(4)

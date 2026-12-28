@@ -17,7 +17,15 @@ private val RX_2 = Regex("[0-9a-fA-F]{32}")
 object KoSidecar {
 
     /** One sidecar file read: where it is (a stable id) and its text. */
-    data class Raw(val path: String, val text: String, val modified: Long = 0L)
+    data class Raw(val path: String, val text: String, val modified: Long = 0L, val pencil: String? = null)
+
+    /** KOnnotation's preset files and default preset found on the last walk of the folder (see [KoLabels]). */
+    @Volatile var presets: List<String> = emptyList()
+    @Volatile var defaultPreset: String? = null
+
+    /** KOnnotation's sticker pictures found on the last walk ("pack/name" key -> document id), and a document's bytes. */
+    @Volatile var stickerDocs: Map<String, String> = emptyMap()
+    @Volatile var docBytes: ((tree: String, id: String) -> ByteArray?)? = null
 
     /**
      * Lists the sidecar files under the picked folder [tree] and reads the ones whose "last
@@ -101,6 +109,7 @@ object KoSidecar {
             // KOReader's book status page: its stars and review ("summary" = { rating = 4, note = "…" }).
             rating = ((root["summary"] as? Map<*, *>)?.get("rating") as? Double)?.takeIf { it in 1.0..5.0 },
             review = ((root["summary"] as? Map<*, *>)?.get("note") as? String)?.trim()?.takeIf { it.isNotEmpty() },
+            labelPreset = (root[KoLabels.KEY_BOOK] as? String)?.takeIf { it.isNotBlank() },
             // The book file: the ".sdr" folder's name plus the extension in "metadata.<ext>.lua".
             fileName = fromFolder?.let { stem ->
                 path.substringAfterLast('/').removePrefix("metadata.").removeSuffix(".lua").takeIf { it.isNotEmpty() && !it.contains('/') }?.let { "$stem.$it" }

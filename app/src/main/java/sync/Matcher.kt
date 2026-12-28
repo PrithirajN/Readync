@@ -111,11 +111,20 @@ object Matcher {
         if (pa.after.isEmpty() || pb.after.isEmpty()) pairs += pa.full to pb.full
         var best = 0.0
         for ((x, y) in pairs) {
-            val nx = normalizeText(x); val ny = normalizeText(y)
-            if (nx.isNotEmpty() && ny.isNotEmpty()) best = maxOf(best, overlap(nx, ny))
+            val nx = normalizeText(x.replace(APOSTROPHE, "")); val ny = normalizeText(y.replace(APOSTROPHE, ""))
+            if (nx.isEmpty() || ny.isEmpty()) continue
+            // Each has a word the other lacks ("Monster Hunter Vendetta", "… International"): most often two books
+            // of one series. Still listed to pick from, never taken as the same title (crosspoint-sync e5dce3f).
+            val wx = nx.split(' ').toSet(); val wy = ny.split(' ').toSet()
+            val o = overlap(nx, ny)
+            best = maxOf(best, if (wx.containsAll(wy) || wy.containsAll(wx)) o else minOf(o, DIFFERENT_TITLES))
         }
         return best
     }
+
+    private val APOSTROPHE = Regex("['\u2019]")
+    /** The most alike two titles are when each has a word of its own: under what [titleAgrees] takes. */
+    private const val DIFFERENT_TITLES = 0.7
 
     private val bracketed = Regex("\\s*[\\[(][^\\])]*[\\])]")
 

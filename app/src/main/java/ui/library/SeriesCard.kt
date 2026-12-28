@@ -1,5 +1,15 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.ui.theme.CpShapes
+import io.github.prithirajn.readync.R
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,49 +63,72 @@ internal fun SeriesCard(vm: AppViewModel, state: Snapshot, book: Book) {
     val standing = remember(guide) { SeriesGuide.standing(guide) }
     val yours = remember(guide, state.books) { SeriesGuide.yours(state, guide) }
     var open by remember(book.document) { mutableStateOf(false) }
+    val read = guide.entries.count { SeriesGuide.read(yours[it.position]) }
+    val between = guide.entries.count { !it.main }
     VSpace(14)
     CpCard {
-        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(14.dp)) {
-            Text(name, style = CpType.bodyStrong, color = c.text)
-            Text(standing.line, style = CpType.small, color = if (standing.stalled) c.errorText else c.quiet)
-            val read = guide.entries.count { SeriesGuide.read(yours[it.position]) }
-            val between = guide.entries.count { !it.main }
-            Quiet(
-                "You've read $read of ${guide.entries.size}" + (if (between > 0) " (with $between novella${if (between == 1) "" else "s"} or stories between the books)" else "") +
-                    if (open) "" else " · Reading order ›",
-                color = c.faint,
+        Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Hide the reading order" else "Show the reading order") { open = !open }.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            // The series, how much of it you've read, and a dot per entry (read, reading, this book, not yet).
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = CpType.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("$read/${guide.entries.size} read", style = CpType.small, color = c.quiet)
+                HSpace(4)
+                LucideIcon(if (open) R.drawable.lucide_chevron_down else R.drawable.lucide_chevron_right, Modifier.size(14.dp), c.quiet)
+            }
+            VSpace(6)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (e in guide.entries.take(24)) {
+                    val mine = yours[e.position]
+                    val here = mine?.document == book.document
+                    val done = SeriesGuide.read(mine)
+                    val reading = !done && mine != null && mine.percent > 0
+                    val d = if (e.main) 18.dp else 10.dp
+                    Box(
+                        Modifier.size(d).clip(CircleShape)
+                            .background(if (done) c.accent else if (reading || here) c.accent.copy(alpha = 0.28f) else c.track)
+                            .then(if (here) Modifier.border(1.5.dp, c.accentText, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (e.main) Text(e.label.filter { it.isDigit() || it == '.' }.take(3), style = CpType.small.copy(fontSize = 9.sp, lineHeight = 10.sp), color = if (done) c.page else c.textMid, maxLines = 1)
+                    }
+                }
+                if (guide.entries.size > 24) Text("+${guide.entries.size - 24}", style = CpType.small, color = c.faint)
+            }
+            VSpace(6)
+            Text(
+                standing.line + if (between > 0) " · $between between the books" else "",
+                style = CpType.small, color = if (standing.stalled) c.errorText else c.faint, maxLines = 2,
             )
             if (open) {
-                VSpace(10)
+                VSpace(6)
                 for (e in guide.entries) {
                     val mine = yours[e.position]
                     val here = mine?.document == book.document
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            when {
-                                SeriesGuide.read(mine) -> "✓"
-                                mine != null && mine.percent > 0 -> "▶"
-                                else -> "·"
-                            },
-                            style = CpType.bodyStrong, color = if (SeriesGuide.read(mine)) c.accentText else c.faint, modifier = Modifier.width(22.dp),
+                            when { SeriesGuide.read(mine) -> "✓"; mine != null && mine.percent > 0 -> "▸"; else -> e.label.filter { it.isDigit() || it == '.' }.ifEmpty { "·" } },
+                            style = CpType.small, color = if (SeriesGuide.read(mine)) c.accentText else c.faint, modifier = Modifier.width(26.dp),
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(e.title, style = if (here) CpType.bodyStrong else CpType.body, color = if (e.main) c.text else c.textMid, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Quiet(
-                                listOfNotNull(
-                                    e.label + if (!e.main) " · novella or story" else "",
-                                    e.date?.let { d -> if (d > System.currentTimeMillis() / 1000) "out ${day(d)}" else localDay(d).year.toString() },
-                                    if (here) "this book" else mine?.status?.label,
-                                ).joinToString(" · "),
-                                color = c.faint, maxLines = 1,
-                            )
-                        }
-                        if (mine == null) PillButton("Want", {
-                            vm.addPostBooks(listOf(io.github.prithirajn.readync.source.PostBooks.Found(e.title, book.author, e.cover, null, null, "series"))) { vm.notify(it, null) }
-                        })
+                        Text(
+                            e.title, style = if (here) CpType.label else CpType.small, color = if (here) c.text else if (e.main) c.textMid else c.quiet,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            listOfNotNull(
+                                if (here) "this book" else mine?.status?.label,
+                                e.date?.let { d -> if (d > System.currentTimeMillis() / 1000) "out ${day(d)}" else localDay(d).year.toString() },
+                            ).joinToString(" · "),
+                            style = CpType.small, color = c.faint, maxLines = 1,
+                        )
+                        if (mine == null) Text(
+                            "+ Want", style = CpType.small, color = c.accentText,
+                            modifier = Modifier.padding(start = 8.dp).clip(CpShapes.pill).clickable(onClickLabel = "Add ${e.title} to Want to Read") {
+                                vm.addPostBooks(listOf(io.github.prithirajn.readync.source.PostBooks.Found(e.title, book.author, e.cover, null, null, "series"))) { vm.notify(it, null) }
+                            }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
                     }
                 }
-                Quiet("From ${guide.source}.", Modifier.padding(top = 6.dp), color = c.faint)
+                Text("From ${guide.source}.", style = CpType.small, color = c.faint, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

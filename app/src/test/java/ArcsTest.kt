@@ -44,9 +44,14 @@ class ArcsTest {
     }
 
     @Test fun shelfHistory() {
-        val shelf = """<nav><a href="/bookshelf/feedback-sent">Feedback Sent (104)</a> <a href="/bookshelf/not-active">Not Active</a> <a href="/bookshelf/give-feedback">Give Feedback</a></nav>"""
-        val parts = Arcs.parts(Arcs.Site.NETGALLEY, shelf)
-        assertEquals(listOf("https://www.netgalley.com/bookshelf/feedback-sent" to Arcs.Part.SENT, "https://www.netgalley.com/bookshelf/not-active" to Arcs.Part.SET_ASIDE), parts)
+        // NetGalley's shelf as seen signed in, 25 Dec 2026.
+        val parts = Arcs.parts(Arcs.Site.NETGALLEY, """<a href="/member/shelf/feedback_sent">Feedback Sent</a>""")
+        assertEquals(listOf(
+            "https://www.netgalley.com/member/shelf/read" to Arcs.Part.WAITING,
+            "https://www.netgalley.com/member/shelf/feedback_sent" to Arcs.Part.SENT,
+            "https://www.netgalley.com/member/shelf/inactive/no_feedback" to Arcs.Part.SET_ASIDE_ALL,
+        ), parts)
+        assertEquals("https://www.netgalley.com/member/shelf", Arcs.Site.NETGALLEY.shelf)
         val notActive = """<div><a href="/catalog/book/1">Pending One</a> <span>Pending</span></div>
             <div><a href="/catalog/book/2">Left Aside</a> <span>Will Not Give Feedback</span></div>"""
         val items = Arcs.inPart(Arcs.parse(Arcs.Site.NETGALLEY, notActive).items, Arcs.Part.SET_ASIDE, notActive)
@@ -54,5 +59,37 @@ class ArcsTest {
         assertTrue(items[0].past && items[0].dnf)
         val sent = Arcs.inPart(Arcs.parse(Arcs.Site.NETGALLEY, notActive).items, Arcs.Part.SENT, notActive)
         assertTrue(sent.all { it.past && it.feedback })
+    }
+
+    /** NetGalley's shelf table names its dates only in the header (25 Dec 2026). */
+    @Test fun netGalleyTableDates() {
+        val html = """<table><thead><tr><th>Title</th><th>Pub Date</th><th>Archive Date</th><th>Downloaded on</th><th></th></tr></thead>
+            <tbody><tr><td><a href="/catalog/book/123456"><img src="https://x/c.jpg"></a><a href="/catalog/book/123456">A Test Book</a> Some Author</td>
+            <td nowrap>Sep 1 2026</td><td nowrap>Dec 21 2026</td><td nowrap>Dec 18 2026</td><td nowrap><a href="/member/book/123456/review">Give Feedback</a></td></tr></tbody></table>"""
+        val s = Arcs.parse(Arcs.Site.NETGALLEY, html)
+        assertEquals(1, s.items.size)
+        assertEquals("A Test Book", s.items[0].title)
+        assertEquals(LocalDate.of(2026, 9, 1).toEpochDay(), s.items[0].pub)
+        assertEquals(LocalDate.of(2026, 12, 21).toEpochDay(), s.items[0].archive)
+        assertTrue(!s.items[0].feedback)
+        val sent = """<table><tr><th>Title</th><th>Pub Date</th><th>Opinions on</th><th>Reviewed on</th><th>Social Sharing</th></tr>
+            <tr><td><a href="/catalog/book/9">Sent One</a></td><td>Mar 16 2027</td><td>Aug 2 2026</td><td>Aug 2 2026</td><td></td></tr></table>"""
+        val t = Arcs.parse(Arcs.Site.NETGALLEY, sent).items.single()
+        assertEquals(LocalDate.of(2027, 3, 16).toEpochDay(), t.pub)
+        assertTrue(t.feedback)
+    }
+
+    /** A NetGalley shelf row as it really is (25 Dec 2026): cover link with "book cover for …" alt, title link, format, author. */
+    @Test fun netGalleyRowTitleAuthorFormat() {
+        val html = """<table><thead><tr><th>Title</th><th>Pub Date</th><th>Archive Date</th><th>Downloaded on</th><th></th></tr></thead><tbody><tr>
+            <td><div class="row"><div class="col-auto verify-title-image"><a href="/catalog/book/894565"><img alt="book cover for Death And The Taxman" src="https://covers.bksh.co/cover894565-micro.png"></a></div>
+            <div class="col ps-0"><a href="/catalog/book/894565">Death And The Taxman</a><br><span class="gray fs-6"><i>Audiobook</i></span><br>David Hankins</div></div></td>
+            <td nowrap>Sep 1 2026</td><td nowrap>Dec 21 2026</td><td nowrap>Dec 18 2026</td><td nowrap><a href="/member/book/894565/review">Give Feedback</a></td></tr></tbody></table>"""
+        val it = Arcs.parse(Arcs.Site.NETGALLEY, html).items.single()
+        assertEquals("Death And The Taxman", it.title)
+        assertEquals("David Hankins", it.author)
+        assertTrue(it.audio)
+        assertEquals("https://covers.bksh.co/cover894565-large.png", it.cover)
+        assertEquals(LocalDate.of(2026, 12, 21).toEpochDay(), it.archive)
     }
 }

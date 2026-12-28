@@ -93,7 +93,7 @@ private fun ImportChoice(title: String, line: String, onClick: () -> Unit) {
  * pages the open page links to and tracks each. Its sign-in stays in the app's web pages, not read.
  */
 /** Lets the shop pages be inspected from a computer while open (testing only; off in releases to him). */
-private const val SHOP_PAGE_INSPECT = true
+private const val SHOP_PAGE_INSPECT = false
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

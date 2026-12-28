@@ -350,7 +350,10 @@ class Store(private val file: File, private val secrets: Secrets) {
                 a.put(JSONObject().put("id", c.id).put("document", c.document).put("text", c.text)
                     .put("note", c.note ?: JSONObject.NULL).put("chapter", c.chapter ?: JSONObject.NULL).put("createdAt", c.createdAt)
                     .put("spine", c.spine ?: JSONObject.NULL).put("percent", c.percent ?: JSONObject.NULL)
-                    .put("page", c.page ?: JSONObject.NULL))
+                    .put("page", c.page ?: JSONObject.NULL).apply {
+                        c.tag?.let { put("tag", it) }; c.sticker?.let { put("sticker", it) }
+                        c.drawer?.let { put("drawer", it) }; c.color?.let { put("color", it) }; c.mask?.let { put("mask", it) }; c.mark?.let { put("mark", it) }
+                    })
             }
         }
         o.put("cpClips", clips(s.cpClips))
@@ -624,6 +627,9 @@ class Store(private val file: File, private val secrets: Secrets) {
                     spine = c.int("spine"),
                     percent = c.optDouble("percent").takeIf { !it.isNaN() },
                     page = c.int("page"),
+                    tag = c.str("tag"),
+                    sticker = c.str("sticker"),
+                    drawer = c.str("drawer"), color = c.str("color"), mask = c.str("mask"), mark = c.str("mark"),
                 )
             },
             moonOkAt = o.long("moonOkAt") ?: 0L,
@@ -770,6 +776,9 @@ class Store(private val file: File, private val secrets: Secrets) {
                     spine = c.int("spine"),
                     percent = c.optDouble("percent").takeIf { !it.isNaN() },
                     page = c.int("page"),
+                    tag = c.str("tag"),
+                    sticker = c.str("sticker"),
+                    drawer = c.str("drawer"), color = c.str("color"), mask = c.str("mask"), mark = c.str("mark"),
                 )
             },
             readingDays = o.obj("readingDays")?.let { r ->

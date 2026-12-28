@@ -570,18 +570,56 @@ internal fun SyncEngine.readKoSsh(
                 books[p] = "$stamp|$id"
             }
             val read = ArrayList<io.github.prithirajn.readync.source.KoFile>()
+            // KOPencil's file before Pencil's when a book has both.
+            val inked = scan.pencil.sortedBy { if (it.endsWith("/" + io.github.prithirajn.readync.source.KoPencil.KOFILE)) 0 else 1 }
+                .groupBy { it.substringBeforeLast('/') }.mapValues { it.value.first() }
             for (p in scan.sidecars) {
                 val st = c.stat(p) ?: continue
                 val key = "ssh:$p"
+                // Pencil's handwriting beside it, when there is some.
+                val ink = inked[p.substringBeforeLast('/')]
+                val inkSt = ink?.let { c.stat(it) }
                 // Its time and size together (a time alone can stay put); every file on a full read.
-                val stamp = "${st.first}|${st.second}"
+                val stamp = "${st.first}|${st.second}" + (inkSt?.let { "|p${it.first}|${it.second}" } ?: "")
                 stamps[key] = stamp
                 if (!full && store.snapshot.koHlMods[key] == stamp) continue
                 val text = c.readOrNull(p)?.toString(Charsets.UTF_8) ?: continue
-                io.github.prithirajn.readync.source.KoSidecar.parse(key, text)?.let { read += it }
+                val inkText = ink?.let { c.readOrNull(it)?.toString(Charsets.UTF_8) }
+                if (ink != null && inkText != null) {
+                    for (n in io.github.prithirajn.readync.source.KoPencil.parse(inkText)) {
+                        val id = io.github.prithirajn.readync.source.KoPencil.clipId(key, n.id)
+                        if (n.image == null || io.github.prithirajn.readync.source.KoPencil.hasImage(id)) continue
+                        c.readOrNull(ink.substringBeforeLast('/') + "/" + io.github.prithirajn.readync.source.KoPencil.IMAGES + "/" + n.image)
+                            ?.takeIf { it.size < 3_000_000 }?.let { io.github.prithirajn.readync.source.KoPencil.keep(id, it) }
+                    }
+                }
+                io.github.prithirajn.readync.source.KoSidecar.parse(key, text)?.withPencil(inkText)?.let { read += it }
                 io.github.prithirajn.readync.source.KoSidecar.position(key, text, st.first * 1000)?.let { positions += it.copy(device = "KOReader on ${d.deviceName}") }
             }
             files += read
+            // KOnnotation's presets on the device (the plugin's first, then yours), and the default one.
+            val presets = scan.presets.sortedBy { if (it.contains(".koplugin/")) 0 else 1 }
+                .mapNotNull { c.readOrNull(it)?.takeIf { b -> b.size < 200_000 }?.toString(Charsets.UTF_8) }
+            val default = c.readOrNull("${d.koDir}/settings.reader.lua")?.toString(Charsets.UTF_8)?.let { io.github.prithirajn.readync.source.KoLabels.defaultFrom(it) }
+            keepLabelPresets(presets, default)
+            // KOnnotation's stickers the notes use, copied here once (one search of its sticker folders).
+            val wanted = missingStickers(read, store.snapshot.historyClips)
+            val wholePacks = io.github.prithirajn.readync.source.KoPluginPrefs.allPacks(store.snapshot.extras) && packsDue()
+            if (wanted.isNotEmpty() || wholePacks) {
+                val dirs = io.github.prithirajn.readync.source.KoStickers.folders(d.koDir).joinToString(" ") { io.github.prithirajn.readync.source.KoSshClient.q(it) }
+                val found = c.exec("find $dirs -type f 2>/dev/null", timeoutMs = 60_000).first.lines().map { it.trim() }.filter { it.startsWith("/") }
+                val byKey = HashMap<String, String>()
+                for (p in io.github.prithirajn.readync.source.KoStickers.mineFirst(found)) io.github.prithirajn.readync.source.KoStickers.keyOfFile(p)?.let { byKey.putIfAbsent(it, p) }
+                for (ref in wanted) byKey[io.github.prithirajn.readync.source.KoStickers.keyOf(ref)]
+                    ?.let { c.readOrNull(it) }?.takeIf { it.size < 2_000_000 }?.let { io.github.prithirajn.readync.source.KoStickers.keep(ref, it) }
+                // Every pack on the reader, for adding stickers here (the ones not kept yet, a few hundred a sync at most).
+                if (wholePacks) {
+                    for ((key, path) in byKey.entries.filter { !io.github.prithirajn.readync.source.KoStickers.has(it.key) }.take(300)) {
+                        c.readOrNull(path)?.takeIf { it.size < 2_000_000 }?.let { io.github.prithirajn.readync.source.KoStickers.keep(key, it) }
+                    }
+                    packsCopied()
+                }
+            }
             // Each book's title and author from its settings, for matching it.
             val titles = HashMap(store.snapshot.koTitles)
             for (f in read) {
@@ -722,11 +760,19 @@ internal fun SyncEngine.copyBooksFromKoSsh(onlyDoc: String? = null): Int {
 }
 
 /**
- * Your CrossPoint bookmarks: for books read lately (and [also]), what changed since they were
- * last read, kept by book. A new one becomes a highlight of its page when that's switched on.
+ * What was already sent, brought or paired for a book's bookmarks. Kept for the book it's matched to there:
+ * after a new match the old pairs mean nothing, and their bookmarks mustn't look deleted.
  */
+internal fun marksDone(kept: String?, book: String): MutableSet<String> {
+    val lines = kept.orEmpty().split('\n').filter { it.isNotBlank() }
+    val was = lines.firstOrNull { it.startsWith("book:") }?.removePrefix("book:")
+    return if (was != null && was != book) mutableSetOf() else lines.filterNot { it.startsWith("book:") }.toMutableSet()
+}
+
+internal fun marksKept(done: Collection<String>, book: String): String = (done.toList().takeLast(400) + "book:$book").joinToString("\n")
+
 /**
- * Page bookmarks with services that keep them (Kavita): your CrossPoint bookmarks go there, and
+ * Page bookmarks with services that keep them (Kavita, BookOrbit): your CrossPoint bookmarks go there, and
  * ones made there come to CrossPoint (and so to the device and KOReader), each once. One isn't
  * added where the other side has a bookmark within a short way of it (the same page).
  */
@@ -741,7 +787,8 @@ internal fun SyncEngine.syncTrackerBookmarks() {
         val s0 = store.snapshot
         val links = s0.links.values
             .filter { it.service == t.id && it.externalId != null && it.confirmed && it.source != LinkSource.NONE }
-            .filter { l -> s0.books[l.document]?.let { it.origin == null && !it.held } == true }
+            // Not where your CrossPoint server is linked to it too: the server keeps these in step itself.
+            .filter { l -> s0.books[l.document]?.let { it.origin == null && !it.held && !serverSends(t.id, it) } == true }
             .sortedByDescending { s0.books[it.document]?.timestamp ?: 0L }
             .take(POSITIONS_PER_SYNC)
         var sent = 0; var came = 0; var gone = 0
@@ -758,7 +805,7 @@ internal fun SyncEngine.syncTrackerBookmarks() {
             val mine = all.filter { !it.deleted && it.xpath != null }
             val theirs = try { tr { t.bookmarks(session, link) } } catch (e: TrackerAuth) { throw e } catch (e: NetworkException) { break } catch (e: Exception) { continue }
             val key = "tbm:${t.id}:$doc"
-            val done = store.snapshot.extras[key].orEmpty().split('\n').filter { it.isNotBlank() }.toMutableSet()
+            val done = marksDone(store.snapshot.extras[key], link.externalId.orEmpty())
             fun pair(cpId: String, remoteId: String) { done += "pair:$cpId|$remoteId" }
             // The same element (a text node, a character offset or a "[1]" aside), or both at the
             // chapter's start: the same page near enough.
@@ -778,7 +825,12 @@ internal fun SyncEngine.syncTrackerBookmarks() {
                 val there = theirs.any { it.id == remoteId }
                 try {
                     when {
-                        cp?.deleted == true && there -> { tr { t.deleteBookmark(session, link, remoteId) }; dropRemote += remoteId; done -= p; gone++ }
+                        cp?.deleted == true && there -> {
+                            // Two of yours on one page share a single one there: it goes with the last of them (crosspoint-sync a5ccfed).
+                            val shared = done.any { o -> o != p && o.startsWith("pair:") && o.substringAfter('|') == remoteId && mine.any { it.id == o.removePrefix("pair:").substringBefore('|') } }
+                            if (!shared) { tr { t.deleteBookmark(session, link, remoteId) }; dropRemote += remoteId; gone++ }
+                            done -= p
+                        }
                         cp != null && !cp.deleted && !there -> { client.deleteBookmark(doc, cpId); dropCp += cpId; done -= p; gone++ }
                         cp?.deleted == true || (cp == null && !there) -> done -= p
                     }
@@ -798,6 +850,7 @@ internal fun SyncEngine.syncTrackerBookmarks() {
             // Theirs to CrossPoint (unless they came from here).
             for (rb in theirsNow) {
                 if ("t:${rb.id}" in done) continue
+                if (rb.xpath.isBlank()) continue // there, but its place couldn't be worked out
                 mineNow.firstOrNull { near(it.xpath!!, rb.xpath) }?.let { done += "t:${rb.id}"; pair(it.id, rb.id); continue }
                 val spine = io.github.prithirajn.readync.trackers.KavitaTracker.docFragment(rb.xpath)
                 val pct = runCatching {
@@ -812,7 +865,7 @@ internal fun SyncEngine.syncTrackerBookmarks() {
                     done += "t:${rb.id}"; if (cpId.isNotBlank()) pair(cpId, rb.id); came++
                 } catch (e: AuthException) { throw e } catch (e: NetworkException) { throw NetStop() } catch (e: Exception) { }
             }
-            store.update { st -> st.copy(extras = st.extras + (key to done.toList().takeLast(400).joinToString("\n"))) }
+            store.update { st -> st.copy(extras = st.extras + (key to marksKept(done, link.externalId.orEmpty()))) }
         }
         } catch (e: NetStop) {
             return
@@ -828,6 +881,10 @@ internal fun SyncEngine.syncTrackerBookmarks() {
     }
 }
 
+/**
+ * Your CrossPoint bookmarks: for books read lately (and [also]), what changed since they were
+ * last read, kept by book. A new one becomes a highlight of its page when that's switched on.
+ */
 internal fun SyncEngine.pullCpBookmarks(also: Collection<String> = emptyList(), full: Boolean = false) {
     val s0 = store.snapshot
     val account = s0.account ?: return
@@ -977,6 +1034,9 @@ internal fun SyncEngine.highlightBookmarkPage(doc: String, b: CrossPointClient.B
  * KOReader highlights from its sync plugins' files on WebDAV storage (Koofr…). Problems only
  * turn its light red; the rest of the sync carries on.
  */
+/** Set once every KOReader file has been read again for its plugins' labels, stickers and handwriting. */
+private const val KO_PLUGINS_READ = "koplug.read2"
+
 internal fun SyncEngine.pullKoHighlights() {
     val stamps = HashMap<String, String>()
     val files = ArrayList<io.github.prithirajn.readync.source.KoFile>()
@@ -985,8 +1045,11 @@ internal fun SyncEngine.pullKoHighlights() {
     val modsBefore = store.snapshot.koHlMods
     // Every file read again whatever its date, size or tag say: every 6 h, on Check now, and on every sync
     // for a week after the storage was caught not reporting a change (11 Dec).
-    val full = fullReadDue(FULL_KOHL)
+    // Once after KOReader plugins' labels, stickers and handwriting came in (5.15): every file read again for them.
+    val pluginsOnce = store.snapshot.extras[KO_PLUGINS_READ] == null
+    val full = fullReadDue(FULL_KOHL) || pluginsOnce
     val known = if (full) emptyMap() else store.snapshot.koHlMods
+    if (pluginsOnce) store.update { it.copy(extras = it.extras + (KO_PLUGINS_READ to "1")) }
     // The sync plugins' files on WebDAV (Koofr…).
     store.snapshot.koHl?.let { account ->
         val client = io.github.prithirajn.readync.source.KoHighlightsClient(account)
@@ -1042,7 +1105,19 @@ internal fun SyncEngine.pullKoHighlights() {
         try {
             val read = io.github.prithirajn.readync.source.KoSidecar.reader ?: throw IllegalStateException("Folder access isn't available")
             val raws = read(tree, known, stamps)
-            files += raws.mapNotNull { io.github.prithirajn.readync.source.KoSidecar.parse(it.path, it.text) }
+            files += raws.mapNotNull { r -> io.github.prithirajn.readync.source.KoSidecar.parse(r.path, r.text)?.withPencil(r.pencil) }
+            keepLabelPresets(io.github.prithirajn.readync.source.KoSidecar.presets, io.github.prithirajn.readync.source.KoSidecar.defaultPreset)
+            // KOnnotation's stickers the notes use, copied here once.
+            io.github.prithirajn.readync.source.KoSidecar.docBytes?.let { bytes ->
+                val docs = io.github.prithirajn.readync.source.KoSidecar.stickerDocs
+                for (ref in missingStickers(files, store.snapshot.historyClips)) docs[io.github.prithirajn.readync.source.KoStickers.keyOf(ref)]
+                    ?.let { bytes(tree, it) }?.let { io.github.prithirajn.readync.source.KoStickers.keep(ref, it) }
+                if (io.github.prithirajn.readync.source.KoPluginPrefs.allPacks(store.snapshot.extras)) {
+                    for ((key, id) in docs.entries.filter { !io.github.prithirajn.readync.source.KoStickers.has(it.key) }.take(300)) {
+                        bytes(tree, id)?.let { io.github.prithirajn.readync.source.KoStickers.keep(key, it) }
+                    }
+                }
+            }
             // Where KOReader on this device is in each book (when it isn't syncing that anywhere).
             positions += raws.mapNotNull { io.github.prithirajn.readync.source.KoSidecar.position(it.path, it.text, it.modified) }
             // The EPUBs next to them, by KOReader document ID, for putting highlights on their exact words.
@@ -1117,6 +1192,8 @@ internal fun SyncEngine.pullKoHighlights() {
         // Files that matched no book are read again next time (a book or its title may have arrived).
         res.snapshot.copy(koHlMods = s.koHlMods + stamps - res.unmatchedPaths.toSet() - moved.unmatchedPaths.toSet())
     }
+    // Pencil's handwritten notes: their words read off their pictures (a few each sync).
+    readPencilWords()
     // KOReader's exact places, for placing audiobooks at the sentence.
     m?.let { mv -> runCatching { io.github.prithirajn.readync.source.KoReadingPlaces.remember(mv.places, files = mv.placeFiles) } }
     // Highlights read before their book's page count was known: their files are read again next time, to place them.
@@ -1211,3 +1288,61 @@ internal fun SyncEngine.pullKoboFile() {
     if (res.added > 0) store.log(null, "Brought in ${res.added} book${if (res.added == 1) "" else "s"} you're reading on your Kobo")
     if (res.highlights > 0) store.log(null, "${res.highlights} new highlight${if (res.highlights == 1) "" else "s"} from your Kobo")
 }
+
+/** A sidecar's file with Pencil's handwritten notes from [ink] ("pencil_strokes.lua"), when there are some. */
+internal fun io.github.prithirajn.readync.source.KoFile.withPencil(ink: String?): io.github.prithirajn.readync.source.KoFile =
+    if (ink.isNullOrBlank()) this else copy(pencil = io.github.prithirajn.readync.source.KoPencil.parse(ink))
+
+/** Keeps KOnnotation's presets and default preset (when any were found), for naming highlights. */
+internal fun SyncEngine.keepLabelPresets(presets: List<String>, default: String?) {
+    if (presets.isEmpty() && default == null) return
+    store.update { s ->
+        val extras = io.github.prithirajn.readync.source.KoLabels.intoExtras(s.extras, presets, default)
+        if (extras == s.extras) s else s.copy(extras = extras)
+    }
+}
+
+/**
+ * The words of Pencil's handwritten notes, read off their pictures on the phone (text recognition),
+ * a few each sync. Each is read once: what came out (or nothing) is kept, and shown in place of
+ * "Handwritten note". You can correct it, and mark it to send, like any highlight.
+ */
+internal fun SyncEngine.readPencilWords(max: Int = 6) {
+    val read = io.github.prithirajn.readync.source.KoPencil.ocr ?: return
+    val s = store.snapshot
+    val todo = s.koClips.filter {
+        io.github.prithirajn.readync.source.KoPencil.isNote(it.id) && !s.extras.containsKey("pencil.text.${it.id}") &&
+            io.github.prithirajn.readync.source.KoPencil.hasImage(it.id)
+    }.take(max)
+    if (todo.isEmpty()) return
+    val words = todo.associate { c ->
+        val f = io.github.prithirajn.readync.source.KoPencil.imageFile(c.id)
+        c.id to (f?.let { runCatching { read(it) }.getOrNull() }?.trim().orEmpty())
+    }
+    store.update { st ->
+        st.copy(
+            extras = st.extras + words.mapKeys { "pencil.text.${it.key}" },
+            koClips = st.koClips.map { c -> words[c.id]?.takeIf { it.isNotBlank() }?.let { c.copy(text = it) } ?: c },
+            // Set to send handwriting: one held only until its words were read goes out now.
+            clipChecked = if (st.extras[io.github.prithirajn.readync.source.KoPluginPrefs.PENCIL] != "send") st.clipChecked
+                else st.clipChecked - words.filter { it.value.isNotBlank() && st.extras["pencil.held.${it.key}"] == "auto" && st.clipChecked[it.key] == "skip" }.keys,
+        )
+    }
+}
+
+/** Whole packs are looked for over SSH once a day (one search of the sticker folders). */
+private const val PACKS_AT = "koplug.packsAt"
+internal fun SyncEngine.packsDue(): Boolean =
+    System.currentTimeMillis() / 1000 - (store.snapshot.extras[PACKS_AT]?.toLongOrNull() ?: 0L) > 86_400
+internal fun SyncEngine.packsCopied() {
+    store.update { it.copy(extras = it.extras + (PACKS_AT to (System.currentTimeMillis() / 1000).toString())) }
+}
+
+/** The stickers [files]' notes use that aren't kept here yet (a few dozen at most a sync). */
+internal fun missingStickers(
+    files: List<io.github.prithirajn.readync.source.KoFile>,
+    /** Highlights from elsewhere (BookOrbit…) whose notes carried a sticker. */
+    others: List<io.github.prithirajn.readync.source.Clipping> = emptyList(),
+): List<String> =
+    (files.asSequence().flatMap { it.annotations.asSequence() }.mapNotNull { it.sticker } + others.asSequence().mapNotNull { it.sticker }).distinct()
+        .filter { !io.github.prithirajn.readync.source.KoStickers.has(it) }.take(40).toList()

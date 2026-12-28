@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -138,36 +140,16 @@ internal fun MarkerBar(fraction: Float, color: Color, height: androidx.compose.u
     }
 }
 
-/** The shelves as plain tabs, the chosen one underlined in marker. */
+/** The shelves as tabs on their own strip, the chosen one marked (see [HiTabStrip]). */
 @Composable
 internal fun HiShelfTabs(current: ReadStatus, counts: Map<ReadStatus, Int>, highlightsOn: Boolean, onSelect: (ReadStatus) -> Unit) {
-    val c = Cp.colors
-    val view = androidx.compose.ui.platform.LocalView.current
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            for (t in Shelves.tabs) {
-                val on = t == current && !highlightsOn
-                val fg by animateColorAsState(if (on) c.text else c.quiet, label = "hiTab")
-                val line by animateColorAsState(if (on) c.accent else Color.Transparent, label = "hiTabLine")
-                val n = counts[t] ?: 0
-                Column(
-                    Modifier
-                        .clickable(role = Role.Tab, onClickLabel = t.label) { Haptics.tick(view); onSelect(t) }
-                        .padding(top = 10.dp),
-                ) {
-                    Text(
-                        (if (t == ReadStatus.DNF) "Did not finish" else t.label) + if (on && n > 0) " $n" else "",
-                        style = CpType.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = fg, maxLines = 1,
-                    )
-                    Box(Modifier.padding(top = 8.dp).width(28.dp).height(3.dp).clip(CpShapes.pill).background(line))
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+    val tabs = Shelves.tabs
+    val labels = tabs.map { t ->
+        val n = counts[t] ?: 0
+        (if (t == ReadStatus.DNF) "Did not finish" else t.label) + if (t == current && !highlightsOn && n > 0) " $n" else ""
     }
+    val sel = if (highlightsOn) -1 else tabs.indexOf(current)
+    HiTabStrip(labels, sel, { onSelect(tabs[it]) }, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
 }
 
 /** One book in the list: its cover, title and author, a marker stroke for where you are, and the figures at the right. */
@@ -183,8 +165,9 @@ internal fun HiIndexRow(
             Modifier.fillMaxWidth().clickable(onClickLabel = book.displayTitle, onClick = onClick).padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))) { BookCover(book.coverUrl, book.displayTitle, 42.dp, 62.dp) }
-            Spacer(Modifier.width(14.dp))
+            // The cover a size up (24 Dec), resting on a stroke of marker in its own ink.
+            HiMarkedCover(book, ink, 56.dp, 84.dp)
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(book.displayTitle, style = CpType.label.copy(fontSize = 15.sp, lineHeight = 20.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -198,7 +181,7 @@ internal fun HiIndexRow(
                 val sub = listOfNotNull(book.author, place ?: where, if (held) "not sent yet" else null).joinToString(" \u00B7 ")
                 if (sub.isNotEmpty()) Text(sub, style = CpType.small, color = c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
                 Box(Modifier.padding(top = 8.dp)) {
-                    MarkerBar(book.percentage.toFloat().coerceIn(0f, 1f), ink, 10.dp)
+                    MarkerBar(book.shownPercentage.toFloat().coerceIn(0f, 1f), ink, 10.dp)
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -221,5 +204,25 @@ internal fun HiIndexHeading(subtitle: String, switch: @Composable () -> Unit, mo
             Text(subtitle, style = CpType.small, color = c.quiet)
         }
         switch()
+    }
+}
+
+/**
+ * A cover on a stroke of marker in the book's ink (Highlighter): the stroke runs across behind its
+ * lower half and past both sides, a little tilted, never twice alike between books.
+ */
+@Composable
+internal fun HiMarkedCover(book: Book, ink: Color, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
+    val c = Cp.colors
+    val pass = remember(book.document) { MarkerPass(kotlin.random.Random(book.document.hashCode())).also { it.t = 1f } }
+    Box(
+        Modifier.size(width + 12.dp, height + 4.dp).drawBehind {
+            drawMarkerBand(ink.copy(alpha = if (c.isDark) 0.4f else 0.32f), top = size.height * 0.64f, height = size.height * 0.24f, pass = pass, radius = 4.dp.toPx())
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.graphicsLayer { rotationZ = pass.tiltDeg * 0.6f; shadowElevation = 4.dp.toPx(); shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp); clip = true }) {
+            BookCover(book.coverUrl, book.displayTitle, width, height)
+        }
     }
 }

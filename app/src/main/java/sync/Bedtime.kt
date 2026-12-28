@@ -49,7 +49,7 @@ class BedtimeWorker(context: Context, params: androidx.work.WorkerParameters) : 
         androidx.core.app.NotificationManagerCompat.from(ctx).notify(
             7_800,
             androidx.core.app.NotificationCompat.Builder(ctx, "bedtime")
-                .setSmallIcon(io.github.prithirajn.readync.R.drawable.lucide_book_open)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(io.github.prithirajn.readync.R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("Wind down with ${book.displayTitle}?")
                 .setContentText("You're on $where. A few pages before sleep beats the scroll.")
                 .setContentIntent(Notices.openApp(ctx, io.github.prithirajn.readync.MainActivity.ACTION_OPEN_BOOK, book.document, 78))

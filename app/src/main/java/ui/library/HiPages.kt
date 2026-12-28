@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -203,28 +204,48 @@ internal fun HiMarkedTitle(text: String, marker: Color, modifier: Modifier = Mod
     }
 }
 
-/** Tabs as words on a ruled line, the chosen one underlined in the tab's marker (Highlighter's PageTabs). */
+/** Highlighter's PageTabs: the strip of tabs, the chosen one marked (see [HiTabStrip]). */
 @Composable
-internal fun HiUnderlineTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun HiUnderlineTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) =
+    HiTabStrip(tabs, selected, onSelect, modifier)
+
+/**
+ * Tabs that are easy to find (24 Dec: "I am missing them every time"): the words on a strip of
+ * their own, a bit larger, and the chosen one bold over a soft stroke of marker across its lower
+ * half that sweeps in when picked (24 Dec: a full stroke was too loud). [fill]: the tabs share the width (few, short ones);
+ * otherwise the strip scrolls.
+ */
+@Composable
+internal fun HiTabStrip(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     val c = Cp.colors
     val view = androidx.compose.ui.platform.LocalView.current
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            tabs.forEachIndexed { i, t ->
-                val on = i == selected
-                val fg by animateColorAsState(if (on) c.text else c.quiet, label = "hiTab")
-                val line by animateColorAsState(if (on) c.accent else Color.Transparent, label = "hiTabLine")
-                Column(
-                    Modifier
-                        .clickable(role = Role.Tab, onClickLabel = t) { if (!on) Haptics.tick(view); onSelect(i) }
-                        .padding(top = 8.dp),
-                ) {
-                    Text(t, style = CpType.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = fg, maxLines = 1)
-                    Box(Modifier.padding(top = 8.dp).width(28.dp).height(3.dp).clip(CpShapes.pill).background(line))
-                }
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.fillMaxWidth().clip(shape).background(c.surface)
+            .border(1.dp, c.divider, shape)
+            .then(if (fill) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+            .padding(4.dp),
+        horizontalArrangement = if (fill) Arrangement.SpaceEvenly else Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { i, t ->
+            val on = i == selected
+            val pass = remember(t) { MarkerPass(kotlin.random.Random(t.hashCode())) }
+            val sweep by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(if (on) 320 else 160), label = "hiTabSweep")
+            pass.t = sweep
+            val fg by animateColorAsState(if (on) c.text else c.textMid, label = "hiTab")
+            Box(
+                Modifier
+                    .then(if (fill) Modifier.weight(1f) else Modifier)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Tab, onClickLabel = t) { if (!on) Haptics.tick(view); onSelect(i) }
+                    .drawBehind { if (sweep > 0f) drawMarkerBand(c.accent.copy(alpha = if (c.isDark) 0.6f else 0.55f), top = size.height * 0.66f, height = size.height * 0.2f, pass = pass, radius = 4.dp.toPx()) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(t, style = CpType.bodyStrong.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), color = fg, maxLines = 1)
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
     }
 }
 

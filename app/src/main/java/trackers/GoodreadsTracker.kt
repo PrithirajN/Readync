@@ -128,6 +128,13 @@ object GoodreadsTracker : Tracker {
             val r = Http.retryGateway(!repeatable, send)
             if (jar.absorb(r)) session.put("cookies", jar.header())
             if (isBotCheck(r)) {
+                // Passed by you in the app since (SiteCheck): its cookies, and the same request again.
+                io.github.prithirajn.readync.net.BotCheck.takePassed(java.net.URL(BASE).host)?.let { fresh ->
+                    jar = CookieJar.parse(jar.header() + "; " + fresh)
+                    session.put("cookies", jar.header())
+                    session.put("botCheckFailedAt", "0")
+                    return@repeat
+                }
                 // The bot check isn't a sign-out: the session is usually still good. Cleared unseen
                 // once (at most every 20 minutes) and the same request tried again with its cookie;
                 // still blocked, the update is kept and Goodreads is left alone for an hour.
@@ -146,7 +153,9 @@ object GoodreadsTracker : Tracker {
                         return@repeat
                     }
                 }
-                throw io.github.prithirajn.readync.net.BusyException("Goodreads' bot check is in the way right now; will try again later", 3600)
+                // Not cleared unseen: you're asked to pass it in the app (not more than every six hours if you say Later).
+                io.github.prithirajn.readync.net.BotCheck.ask("$BASE/", session.data.str("userAgent"))
+                throw io.github.prithirajn.readync.net.BusyException("Goodreads' bot check is in the way right now; open Readync to pass it, or it's tried again later", 3600)
             }
             val location = r.header("location")
             if (r.isRedirect && location != null) {

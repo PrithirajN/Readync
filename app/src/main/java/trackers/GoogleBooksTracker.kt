@@ -32,9 +32,10 @@ private val RX_3 = Regex("""[A-Za-z0-9_-]{12}""")
 
 /**
  * Google Books / Google Play Books, through Google's Books API (developers.google.com/books,
- * /mylibrary): your place both ways (Play Books keeps it as a page, "GBS.PA9"; never moved back from
- * here), the highlights and notes you make in Play Books brought here with their page, and the
- * Google Books shelves (To read, Reading now, Have read) both ways. Books are matched in your Play
+ * /mylibrary): your Play Books library, the highlights and notes you make in Play Books brought here
+ * with their page, and the Google Books shelves (To read, Reading now, Have read) both ways. Your
+ * place in a book went: Google answers "501 Not Implemented" for reading positions since late 2026,
+ * so progress comes from the Play Books screen reader (PlayBooksWatcher) or the shelves you pick. Books are matched in your Play
  * Books library first (bought and uploaded ones), or by a Play Books link pasted when matching.
  *
  * Signed in through Google's own sheet on the phone (Play services' authorization, the Books
@@ -56,7 +57,7 @@ object GoogleBooksTracker : Tracker {
     override val readsProgress = true
     override val bringsPositions = true
     override val statuses = setOf(ReadStatus.TO_READ, ReadStatus.READING, ReadStatus.FINISHED)
-    override val hint = "Your Play Books place both ways and its highlights brought here; Google Books shelves both ways"
+    override val hint = "Your Play Books library and highlights; progress through the Play Books screen reader"
     override val bringsHighlights = true
 
     const val SCOPE = "https://www.googleapis.com/auth/books"
@@ -273,6 +274,8 @@ object GoogleBooksTracker : Tracker {
         if (page <= now) return
         val at = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         val r = call("POST", "/mylibrary/readingpositions/${Http.enc(vol)}/setPosition?position=${Http.enc("GBS.PA$page")}&timestamp=${Http.enc(at)}&action=next-page")
+        // Google switched reading positions off for apps (26 Dec): nothing to send; the shelf still goes.
+        if (r.code == 501) return
         if (r.code == 404 || r.code == 400) throw SkipException("Play Books doesn't keep a place for this book (only for ones in your Play Books library)")
         checkAnswer(r, name, "place", authOn403 = false)
     }
@@ -327,54 +330,99 @@ object GoogleBooksTracker : Tracker {
     override val readsLibrary = true
     override val highlightsForOwnBooks = true
 
-    /**
-     * Your Google Books reading: the Reading now and Have read shelves, and books in your Play Books
-     * library with a saved place (the newer Play Books app doesn't use the shelves), each with the
-     * page you're on.
-     */
-    override fun library(session: Session): List<LibraryBook> {
-        fun shelf(n: Int, max: Int = 200): List<JSONObject> {
-            val out = ArrayList<JSONObject>()
-            var start = 0
-            while (out.size < max) {
-                val r = call("GET", "/mylibrary/bookshelves/$n/volumes?maxResults=40&startIndex=$start")
-                if (!r.ok) break
-                val items = jsonOrNull(r.body)?.optJSONArray("items").objs()
-                out += items
-                if (items.size < 40) break
-                start += 40
-            }
-            return out
+    /** A book in your Play Books library, for choosing its shelf (GooglePicksSheet). */
+    data class PlayBook(
+        val id: String, val title: String, val author: String?, val coverUrl: String?, val isbn: String?,
+        val sample: Boolean, val googleShelf: ReadStatus?, val pageCount: Int?, val updatedAt: Long,
+        /** A file you uploaded to Play Books: Google gives its cover only to you, so the API's cover is a grey "no image". */
+        val uploaded: Boolean = false,
+    )
+
+    private fun shelfItems(n: Int, max: Int = 400): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        var start = 0
+        while (out.size < max) {
+            val r = call("GET", "/mylibrary/bookshelves/$n/volumes?maxResults=40&startIndex=$start")
+            if (!r.ok) break
+            val items = jsonOrNull(r.body)?.optJSONArray("items").objs()
+            out += items
+            if (items.size < 40) break
+            start += 40
         }
-        val reading = shelf(3); val read = shelf(4)
-        val onShelves = (reading + read).mapNotNull { it.textOf("id") }.toSet()
-        val mine = shelf(7).filter { it.textOf("id") !in onShelves }.take(40)
-        val out = ArrayList<LibraryBook>()
-        fun book(v: JSONObject, status0: ReadStatus?): LibraryBook? {
-            val id = v.textOf("id") ?: return null
-            val info = v.optJSONObject("volumeInfo") ?: return null
-            val title = info.textOf("title") ?: return null
-            val place = if (status0 == ReadStatus.FINISHED) null else runCatching { place(session, id) }.getOrNull()
-            val f = place?.let { (page, total, _) -> (page.toDouble() / total).coerceIn(0.0, 1.0) }
-            val status = status0 ?: when {
-                place == null || place.first <= 0 -> return null
-                place.first >= place.second - 1 -> ReadStatus.FINISHED
-                else -> ReadStatus.READING
-            }
-            val at = place?.third?.takeIf { it > 0 } ?: isoSeconds(v.optJSONObject("userInfo")?.opt("updated"))
-            val isbn = info.optJSONArray("industryIdentifiers").objs().firstOrNull { it.textOf("type") == "ISBN_13" }?.textOf("identifier")
-            return LibraryBook(
-                id = id, title = title, author = info.optJSONArray("authors")?.optString(0)?.takeIf { it.isNotBlank() },
-                coverUrl = info.optJSONObject("imageLinks")?.textOf("thumbnail")?.replace("http://", "https://"),
-                status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else f, updatedAt = at,
-                keys = setOfNotNull("gbooks:$id", isbn?.let { "isbn:$it" }),
-                finishedAt = if (status == ReadStatus.FINISHED) at.takeIf { it > 0 } else null,
-                pageCount = (info.optInt("pageCount").takeIf { it > 0 }), mediaKind = "ebook",
+        return out
+    }
+
+    /** Every book in your Play Books library (and on Google's Reading now / Have read / To read shelves). */
+    fun playLibrary(): List<PlayBook> {
+        val on = HashMap<String, ReadStatus>()
+        for ((n, st) in listOf(2 to ReadStatus.TO_READ, 3 to ReadStatus.READING, 4 to ReadStatus.FINISHED)) for (v in shelfItems(n)) v.textOf("id")?.let { on[it] = st }
+        val seen = HashSet<String>()
+        val out = ArrayList<PlayBook>()
+        val all = shelfItems(7) + listOf(3, 4).flatMap { shelfItems(it) }
+        for (v in all) {
+            val id = v.textOf("id") ?: continue
+            if (!seen.add(id)) continue
+            val info = v.optJSONObject("volumeInfo") ?: continue
+            val title = info.textOf("title") ?: continue
+            val user = v.optJSONObject("userInfo")
+            out += PlayBook(
+                id = id, title = title,
+                author = info.optJSONArray("authors")?.let { a -> (0 until a.length()).joinToString(", ") { a.optString(it) } }?.ifBlank { null },
+                // Not for uploads: without your sign-in Google answers with a grey placeholder (27 Dec).
+                coverUrl = info.optJSONObject("imageLinks")?.textOf("thumbnail")?.replace("http://", "https://")?.takeIf { user?.optBoolean("isUploaded") != true },
+                uploaded = user?.optBoolean("isUploaded") == true,
+                isbn = info.optJSONArray("industryIdentifiers").objs().firstOrNull { it.textOf("type") == "ISBN_13" }?.textOf("identifier"),
+                // Samples and free previews: in the list, but not yours (no copy of your own).
+                sample = user == null || !user.optBoolean("isPurchased") && !user.optBoolean("isUploaded"),
+                googleShelf = on[id], pageCount = info.optInt("pageCount").takeIf { it > 0 },
+                updatedAt = isoSeconds(user?.opt("updated")),
             )
         }
-        reading.forEach { v -> book(v, ReadStatus.READING)?.let { out += it } }
-        read.forEach { v -> book(v, ReadStatus.FINISHED)?.let { out += it } }
-        mine.forEach { v -> book(v, null)?.let { out += it } }
+        return out
+    }
+
+    /** How many highlights and notes you made in this book in Play Books (for the shelf list). */
+    fun highlightCount(vol: String): Int = runCatching {
+        val r = call("GET", "/mylibrary/annotations?volumeId=${Http.enc(vol)}&maxResults=40")
+        jsonOrNull(r.body)?.optJSONArray("items").objs().count { !it.optBoolean("deleted") && !it.optString("selectedText").isNullOrBlank() }
+    }.getOrDefault(0)
+
+    /**
+     * Your Play Books reading, as far as Readync can know it: Google's API gives no progress any
+     * more ("501 Not Implemented", 26 Dec), so each book's shelf comes from what the Play Books
+     * screen reader saw in the Play Books app (with its percent), else the shelf you picked for it
+     * after signing in, else Google's own Reading now / Have read shelves.
+     */
+    override fun library(session: Session): List<LibraryBook> {
+        val ctx = io.github.prithirajn.readync.source.BookCopies.appContext
+        val picks = ctx?.let { PlayBooksSeen.picks(it) }.orEmpty()
+        val out = ArrayList<LibraryBook>()
+        for (b in playLibrary()) {
+            if (b.sample) continue
+            val seen = ctx?.let { PlayBooksSeen.find(it, b.title, b.author) }
+            val status = seen?.let { PlayBooksSeen.status(it) } ?: picks[b.id] ?: b.googleShelf?.takeIf { it != ReadStatus.TO_READ } ?: continue
+            if (status == ReadStatus.TO_READ) continue
+            val pct = seen?.percent?.takeIf { status == ReadStatus.READING }
+            val at = seen?.at?.takeIf { it > 0 } ?: b.updatedAt
+            out += LibraryBook(
+                id = b.id, title = b.title, author = b.author, coverUrl = b.coverUrl,
+                status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else pct?.let { it / 100.0 },
+                updatedAt = at, keys = setOfNotNull("gbooks:${b.id}", b.isbn?.let { "isbn:$it" }),
+                finishedAt = if (status == ReadStatus.FINISHED) at.takeIf { it > 0 } else null,
+                pageCount = b.pageCount, mediaKind = "ebook",
+            )
+        }
+        // Books the Play Books app showed as reading or finished that Google's list doesn't have
+        // under the same title: brought in anyway, so none goes missing.
+        if (ctx != null) for (s in PlayBooksSeen.all(ctx)) {
+            val status = PlayBooksSeen.status(s) ?: continue
+            if (out.any { io.github.prithirajn.readync.sync.Matcher.bookKey(it.title) == io.github.prithirajn.readync.sync.Matcher.bookKey(s.title) || io.github.prithirajn.readync.sync.Matcher.sameBook(it.title, it.author, s.title, s.author) }) continue
+            out += LibraryBook(
+                id = "seen:" + io.github.prithirajn.readync.sync.Matcher.bookKey(s.title), title = s.title, author = s.author, coverUrl = null,
+                status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else s.percent?.let { it / 100.0 },
+                updatedAt = s.at, finishedAt = if (status == ReadStatus.FINISHED) s.at else null, mediaKind = "ebook",
+            )
+        }
         return out
     }
 }

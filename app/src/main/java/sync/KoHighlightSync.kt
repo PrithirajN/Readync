@@ -254,6 +254,12 @@ object KoHighlightSync {
     }
 
     fun apply(s: Snapshot, files: List<KoFile>): Result {
+        // KOnnotation's presets, to name highlights ("felt › lol").
+        val presets = io.github.prithirajn.readync.source.KoLabels.fromExtras(s.extras)
+        val defaultPreset = s.extras[io.github.prithirajn.readync.source.KoLabels.EXTRA_DEFAULT]
+        val pencilText = s.extras
+        // New handwritten notes are kept here (sent nowhere) until you mark one to send.
+        val keepHere = HashSet<String>()
         val clips = ArrayList(s.koClips)
         val docs = HashMap(s.koHlDocs)
         val pagesOf = HashMap(s.koPages)
@@ -337,11 +343,33 @@ object KoHighlightSync {
                     createdAt = a.createdAt.takeIf { it > 0 } ?: old?.createdAt ?: (System.currentTimeMillis() / 1000),
                     // Its own place in the book, from KOReader's page; the print page is worked out from it when sending.
                     spine = a.spine, percent = placeOf(a.pageno, pages) ?: old?.percent, page = old?.page,
+                    tag = a.label ?: io.github.prithirajn.readync.source.KoLabels.tagOf(presets, f.labelPreset, defaultPreset, a.drawer, a.color),
+                    sticker = a.sticker,
+                    drawer = a.drawer, color = a.color,
+                    // The plugin's look for its category, and its margin symbol, from the book's preset.
+                    mask = a.drawer?.let { d -> presets[f.labelPreset ?: defaultPreset]?.types?.get(d)?.mask },
+                    mark = a.drawer?.let { d -> presets[f.labelPreset ?: defaultPreset]?.types?.get(d)?.icon },
                 )
                 if (old == null) { added++; changed += f.path }
             }
+            // Pencil's handwritten notes: each with its picture, its words once read off it, kept here (not sent) until you choose.
+            for (n in f.pencil) {
+                val id = io.github.prithirajn.readync.source.KoPencil.clipId(f.path, n.id)
+                val old = before[id]
+                val words = pencilText["pencil.text.$id"]?.takeIf { it.isNotBlank() }
+                clips += Clipping(
+                    id = id, document = b.document,
+                    text = words ?: if (n.highlighter) "Marked by hand" else "Handwritten note",
+                    note = null, chapter = old?.chapter,
+                    createdAt = n.time.takeIf { it > 0 } ?: old?.createdAt ?: (System.currentTimeMillis() / 1000),
+                    spine = n.spine, percent = placeOf(n.page, pages) ?: old?.percent, page = old?.page,
+                    tag = "Handwritten",
+                )
+                if (old == null) { added++; changed += f.path }
+                if (id !in s.clipChecked) keepHere += id
+            }
             touched += b.document
         }
-        return Result(s.copy(books = books, koClips = clips, koHlDocs = docs, koBookmarks = marks, koHlUnmatched = unmatched.distinct(), koPages = pagesOf, koUnnamed = unnamed, koSameAs = sameAs), added, touched.size, unmatched.distinct(), unmatchedPaths, created, changed.distinct())
+        return Result(s.copy(clipChecked = if (keepHere.isEmpty()) s.clipChecked else s.clipChecked + keepHere.associateWith { "skip" }, extras = if (keepHere.isEmpty()) s.extras else s.extras + keepHere.associate { "pencil.held.$it" to "auto" }, books = books, koClips = clips, koHlDocs = docs, koBookmarks = marks, koHlUnmatched = unmatched.distinct(), koPages = pagesOf, koUnnamed = unnamed, koSameAs = sameAs), added, touched.size, unmatched.distinct(), unmatchedPaths, created, changed.distinct())
     }
 }

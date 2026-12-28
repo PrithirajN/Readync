@@ -379,7 +379,7 @@ class XDailyWorker(context: Context, params: androidx.work.WorkerParameters) : a
         androidx.core.app.NotificationManagerCompat.from(ctx).notify(
             7_700,
             androidx.core.app.NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(io.github.prithirajn.readync.R.drawable.lucide_upload)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(io.github.prithirajn.readync.R.drawable.lucide_upload)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("Ready to post on X")
                 .setContentText((label.ifBlank { "Your latest post" }.replaceFirstChar { it.uppercase() }) + if (waiting > 1) " · ${waiting - 1} more waiting" else "")
                 .setContentIntent(open)

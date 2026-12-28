@@ -61,7 +61,13 @@ object AddToTracker {
         refusal(tracker, details0)?.let { return Outcome(tracker, added = false, found = false, error = it) }
         // The format you said you're reading it in, when the catalogue gave none (20 Dec).
         val said = store.snapshot.books[document]?.format?.let { f -> when (f) { "audiobook" -> "Audiobook"; "ebook" -> "Ebook"; "physical" -> "Paperback"; else -> null } }
-        val details = withGoodreadsUrl(store, tracker, if (details0.format.isNullOrBlank() && said != null) details0.copy(format = said) else details0)
+        // Pages when the catalogue gave none: the book's own count (Readest, KOReader and the like
+        // give one), else Open Library's print edition. Without, StoryGraph's form got "1" (Reddit, 27 Dec).
+        val pagesKnown = details0.pages?.takeIf { it > 1 }
+            ?: store.snapshot.books[document]?.pageCount?.takeIf { it > 1 }
+            ?: runCatching { PrintPages.openLibraryPrint(details0.title, details0.authors.firstOrNull(), details0.isbn13 ?: details0.isbn10) }.getOrNull()?.takeIf { it > 1 }
+        val details1 = if (pagesKnown != null && pagesKnown != details0.pages) details0.copy(pages = pagesKnown) else details0
+        val details = withGoodreadsUrl(store, tracker, if (details1.format.isNullOrBlank() && said != null) details1.copy(format = said) else details1)
         return try {
             val existing = findExisting(tracker, session, details)
             if (existing == null && onSiteOnly(tracker, details)) {

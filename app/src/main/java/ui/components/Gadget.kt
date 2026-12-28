@@ -806,9 +806,11 @@ fun <T> Segmented(
     val index = options.indexOf(selected).coerceAtLeast(0)
     // Highlighter: the choices as words, the chosen one marked (no sliding pill in a strip).
     if (io.github.prithirajn.readync.ui.theme.Look.hi) {
+        // On their own strip, the chosen one under a full stroke (24 Dec: easier to see), unless they carry an icon.
+        if (leading == null) { io.github.prithirajn.readync.ui.HiTabStrip(options.map(label), index, { onPick(options[it]) }, modifier, fill = true); return }
         Row(modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
             options.forEachIndexed { i, o ->
-                HiChoiceWord(label(o), i == index, { onPick(o) }, leading = leading?.let { l -> { l(o, i == index) } })
+                HiChoiceWord(label(o), i == index, { onPick(o) }, leading = leading.let { l -> { l(o, i == index) } })
             }
         }
         return

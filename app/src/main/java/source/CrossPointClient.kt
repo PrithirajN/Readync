@@ -58,6 +58,16 @@ data class Clipping(
     val spoiler: Boolean = false,
     /** Going to a public tracker with no spoiler setting: a spoiler warning goes above the passage. Not kept. */
     val spoilerWarning: Boolean = false,
+    /** A name for it from the reader ("felt › lol", from KOnnotation; "Handwritten", from Pencil). */
+    val tag: String? = null,
+    /** A KOnnotation sticker on its note ("pack/name"); its picture is kept by [KoStickers]. */
+    val sticker: String? = null,
+    /** How the reader drew it (KOReader): its style ("lighten", "underscore", "strikeout", "invert") and colour ("yellow"…). */
+    val drawer: String? = null,
+    val color: String? = null,
+    /** KOnnotation's look for its category ("wavy", "thick", "sidebar"…) and its margin symbol ("star"…). */
+    val mask: String? = null,
+    val mark: String? = null,
 ) {
     /**
      * Its page in a copy of [total] pages: the print page when known, else worked out from its exact
@@ -84,6 +94,8 @@ data class LibraryItem(
     /** The app that sent its newest position (see [Change.deviceId]). */
     val device: String? = null,
     val deviceId: String? = null,
+    /** Your own star rating there (0.5 to 5), set in CrossPoint Sync or sent from here. */
+    val userRating: Double? = null,
 )
 
 /** A cover to choose from (GET /documents/{d}/cover/candidates). */
@@ -176,6 +188,7 @@ class CrossPointClient(private val account: Account) {
                 pageCount = i.int("page_count"),
                 device = i.str("device"),
                 deviceId = i.str("device_id"),
+                userRating = i.num("user_rating")?.takeIf { it > 0 },
             )
         }
     }
@@ -202,6 +215,15 @@ class CrossPointClient(private val account: Account) {
 
     /** Reading dates as "YYYY-MM-DD"; a JSON null hands a date back to the reader's own. */
     fun setDates(document: String, dates: JSONObject): JSONObject = send("PUT", "/api/v1/documents/${doc(document)}/dates", dates)
+
+    /**
+     * Your star rating (PUT /documents/{d}/rating, crosspoint-sync since 16 Dec 2026): 0.5 to 5 with
+     * at most two decimals, or null to clear it.
+     */
+    fun setRating(document: String, rating: Double?) {
+        val v = rating?.let { Math.round(it.coerceIn(0.5, 5.0) * 100) / 100.0 }
+        send("PUT", "/api/v1/documents/${doc(document)}/rating", JSONObject().put("rating", v ?: JSONObject.NULL))
+    }
 
     fun coverCandidates(document: String, query: String?): List<CoverCandidate> {
         val q = query?.trim()?.takeIf { it.isNotEmpty() }?.let { "?q=${Http.enc(it)}" } ?: ""

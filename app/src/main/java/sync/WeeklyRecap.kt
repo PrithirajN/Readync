@@ -60,7 +60,7 @@ class WeeklyRecapWorker(context: Context, params: androidx.work.WorkerParameters
         androidx.core.app.NotificationManagerCompat.from(ctx).notify(
             7_900,
             androidx.core.app.NotificationCompat.Builder(ctx, "recap")
-                .setSmallIcon(io.github.prithirajn.readync.R.drawable.lucide_book_open)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(io.github.prithirajn.readync.R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("Your week in reading")
                 .setContentText(parts.joinToString(" · ") + if (r.change != null) " · ${if (r.change >= 0) "up" else "down"} ${kotlin.math.abs(r.change)}%" else "")
                 .setContentIntent(Notices.openApp(ctx, io.github.prithirajn.readync.MainActivity.ACTION_RECAP, null, 79))

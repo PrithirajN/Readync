@@ -22,6 +22,13 @@ data class KoAnnotation(
     val spine: Int? = null,
     /** A note left on a bookmark (no passage): [text] is the note itself. */
     val bookmark: Boolean = false,
+    /** KOReader's highlight style ("lighten", "underscore", "strikeout", "invert") and colour ("yellow"…). */
+    val drawer: String? = null,
+    val color: String? = null,
+    /** A label saved on the highlight itself (KOnnotation's "category › label"), when the file has one. */
+    val label: String? = null,
+    /** KOnnotation's sticker on its note ("pack/name"). */
+    val sticker: String? = null,
 )
 
 /** A KOReader page bookmark: its place ([page], KOReader's position in the book), its label and when it was made (unix seconds). */
@@ -49,6 +56,10 @@ data class KoFile(
     val rating: Double? = null,
     /** Your review in KOReader's book status (its "note"), from its sidecar. */
     val review: String? = null,
+    /** The KOnnotation preset this book uses ("ks-special"…), from its sidecar. */
+    val labelPreset: String? = null,
+    /** Pencil plugin's handwritten notes in this book, from its sidecar folder. */
+    val pencil: List<KoPencil.Note> = emptyList(),
 )
 
 /**
@@ -351,7 +362,8 @@ class KoHighlightsClient(account: Account) {
             val list = entries.mapNotNull { (k, a) ->
                 if (a.optBoolean("deleted", false)) return@mapNotNull null
                 val text = a.optString("text", "").trim()
-                val note = a.optString("note", "").trim().takeIf { it.isNotEmpty() }
+                // KOnnotation's sticker mark ("[sticker: pack/name]") is for the reader's page, not the note.
+                val note = KoLabels.withoutSticker(a.optString("note", ""))?.trim()?.takeIf { it.isNotEmpty() }
                 val isHighlight = a.has("pos0") && a.has("pos1")
                 if (text.isEmpty() && note == null) return@mapNotNull null
                 if (!isHighlight && note == null) return@mapNotNull null // a plain bookmark
@@ -372,6 +384,10 @@ class KoHighlightsClient(account: Account) {
                     spine = listOf(a.opt("pos0"), a.opt("page")).firstNotNullOfOrNull { p ->
                         (p as? String)?.let { RX_2.find(it)?.groupValues?.get(1)?.toIntOrNull()?.minus(1)?.takeIf { n -> n >= 0 } }
                     },
+                    drawer = a.optString("drawer", "").takeIf { it.isNotEmpty() },
+                    color = a.optString("color", "").takeIf { it.isNotEmpty() },
+                    label = KoLabels.savedLabel(a),
+                    sticker = KoStickers.refOf(a.optString("note", "")),
                 )
             }
             val marks = entries.mapNotNull { (_, a) ->

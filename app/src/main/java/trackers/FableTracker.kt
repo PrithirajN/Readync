@@ -14,6 +14,7 @@ import io.github.prithirajn.readync.util.idString
 import io.github.prithirajn.readync.util.jsonArrayOf
 import io.github.prithirajn.readync.util.jsonOf
 import io.github.prithirajn.readync.util.long
+import io.github.prithirajn.readync.util.num
 import io.github.prithirajn.readync.util.obj
 import io.github.prithirajn.readync.util.objects
 import io.github.prithirajn.readync.util.str
@@ -33,6 +34,7 @@ object FableTracker : Tracker, GoogleViaWeb {
     override val signInKind = SignInKind.PASSWORD
     override val privacy = PrivacySupport.PRIVATE_ONLY
     override val readsProgress = false
+    override val seesFurther = true
     override val statuses = setOf(ReadStatus.TO_READ, ReadStatus.READING, ReadStatus.FINISHED, ReadStatus.DNF)
     override val privacyNote =
         "Fable doesn't let apps choose who sees updates; your Fable settings decide. Progress is never shared to your linked social accounts."
@@ -247,7 +249,35 @@ object FableTracker : Tracker, GoogleViaWeb {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val o = json(request(session, "GET", "/api/books/$id"))
         val status = (o.dig("response", "status") as? String)?.let { statusBySystemType[it] }
-        return RemoteState(status, null)
+        // Read on in Fable's own app: your place there, so an update from here doesn't move it back.
+        return RemoteState(status, if (status == ReadStatus.READING) runCatching { readingPercent(session, id) }.getOrNull() else null)
+    }
+
+    /**
+     * How far you are in a book you're reading, from Fable's own reading list (ShelfSync 97df650); null when
+     * it isn't on it or can't be read. Pages follow the offset in "next", never the address it gives.
+     */
+    private fun readingPercent(session: Session, id: String): Int? {
+        var offset = 0
+        for (page in 0 until 20) {
+            val r = request(session, "GET", "/api/v2/reading?limit=10&offset=$offset")
+            if (!r.ok) return null
+            val o = runCatching { JSONObject(r.body) }.getOrNull() ?: return null
+            val books = o.arr("books")?.objects() ?: return null
+            books.firstOrNull { it.idString("id") == id }?.let { return readingPercentOf(it) }
+            offset = nextOffset(o.str("next"))?.takeIf { it > offset } ?: return null
+        }
+        return null
+    }
+
+    internal fun nextOffset(next: String?): Int? = next?.let { Regex("[?&]offset=(\\d+)").find(it) }?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Its percentage, else its page of the book's pages. */
+    internal fun readingPercentOf(book: JSONObject): Int? {
+        val p = book.obj("reading_progress") ?: return null
+        val pages = p.num("page_count")?.takeIf { it > 0 }
+        val v = p.num("current_percentage") ?: p.num("current_page")?.let { at -> pages?.let { at * 100 / it } }
+        return v?.takeIf { it in 0.0..100.0 }?.toInt()
     }
 
     /** Per-account ids of the four system lists (want to read, reading, finished, DNF). */
@@ -396,7 +426,8 @@ object FableTracker : Tracker, GoogleViaWeb {
     /** Where the site gets your reading position: the book's reading progress, else the book itself. */
     override fun peekPercent(session: Session, link: Link): Int? {
         val id = link.externalId ?: return null
-        // The book carries your reading_progress (Fable has no separate address to read it from).
+        runCatching { readingPercent(session, id) }.getOrNull()?.let { return it }
+        // Else the book itself, which can carry your reading_progress.
         for (path in listOf("/api/books/$id")) {
             val r = runCatching { request(session, "GET", path) }.getOrNull() ?: continue
             if (!r.ok) continue

@@ -381,7 +381,7 @@ internal fun IndexRow(
         }
         // Progress along the foot of the slip, in the book's ink.
         Box(Modifier.fillMaxWidth().height(4.dp).background(ink.copy(alpha = 0.16f))) {
-            Box(Modifier.fillMaxWidth(book.percentage.toFloat().coerceIn(0f, 1f)).height(4.dp).background(ink))
+            Box(Modifier.fillMaxWidth(book.shownPercentage.toFloat().coerceIn(0f, 1f)).height(4.dp).background(ink))
         }
     }
 }

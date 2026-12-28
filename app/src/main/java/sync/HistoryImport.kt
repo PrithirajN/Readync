@@ -229,7 +229,7 @@ object HistoryImport {
             // StoryGraph's "Dates Read": "2023/01/05-2023/01/20, 2024/03/01-2024/03/09"; the last read
             // that makes sense counts. A lone date is a finish logged without a start (crosspoint-sync
             // 3875310); a period whose start is after its finish, or that isn't dates, is skipped.
-            at(cDates)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.mapNotNull { period ->
+            val periods = at(cDates)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.mapNotNull { period ->
                 val lone = Regex("^\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}$").matches(period)
                 val parts = if (lone) listOf("", period) else period.split(RX_2)
                 if (!lone && parts.size != 2) return@mapNotNull null
@@ -237,10 +237,15 @@ object HistoryImport {
                 val f0 = parts[1].takeIf { it.isNotBlank() }?.let { day(it, zone) ?: return@mapNotNull null }
                 if (s0 != null && f0 != null && s0 > f0) return@mapNotNull null
                 s0 to f0
-            }?.lastOrNull()?.let { (s0, f0) ->
+            }.orEmpty()
+            periods.lastOrNull()?.let { (s0, f0) ->
                 if (started == null) started = s0
                 if (finished == null) finished = f0
             }
+            // A finished book being read again: "Last Date Read" is the earlier read's finish, so the open
+            // reread's start doesn't go with it (crosspoint-sync 1f64ba7).
+            val s1 = started; val f1 = finished
+            if (periods.isNotEmpty() && s1 != null && f1 != null && s1 > f1) started = periods.lastOrNull { it.second == f1 }?.first
             val status = statusOf(at(cStatus)) ?: when {
                 finished != null -> ReadStatus.FINISHED
                 else -> null

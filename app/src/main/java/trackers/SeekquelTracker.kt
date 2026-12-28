@@ -597,7 +597,9 @@ object SeekquelTracker : Tracker {
                         author = authorsOf(b),
                         coverUrl = b.str("cover_url"),
                         status = b.str("status")?.let { s -> statusNames.entries.firstOrNull { it.value == s }?.key },
-                        fraction = fractionOf(b),
+                        // Read on Seekquel is the whole book, whatever its progress last said (24 Dec:
+                        // Read with progress_percent still 26).
+                        fraction = if (b.str("status") == "read") 1.0 else fractionOf(b),
                         updatedAt = b.str("updated_at")?.let { parseTime(it) } ?: 0L,
                         keys = keysOf(b, "book"),
                         finishedAt = dateOf(b, "finished_at", "finished_on", "date_finished", "finish_date", "read_at", "completed_at"),
@@ -823,8 +825,15 @@ object SeekquelTracker : Tracker {
         if (!r.ok) throw ServiceException("Seekquel answered ${errorText(r)}")
         val o = JSONObject(r.body).let { it.obj("data") ?: it }
         val pct = o.num("percentage")?.let { Math.round(it * 100).toInt() }
-        // The document carries no reading status; assume Reading unless we've marked it otherwise.
-        val status = link.lastStatus?.takeIf { it != ReadStatus.READING } ?: ReadStatus.READING
+        // The book under the document carries Seekquel's status (25 Dec diagnostics: read, did_not_finish);
+        // without it, Reading unless we've marked it otherwise.
+        val status = when (o.obj("book")?.optString("status")?.lowercase()) {
+            "read", "finished", "completed" -> ReadStatus.FINISHED
+            "did_not_finish", "dnf", "abandoned" -> ReadStatus.DNF
+            "want_to_read", "to_read" -> ReadStatus.TO_READ
+            "reading", "currently_reading" -> ReadStatus.READING
+            else -> null
+        } ?: link.lastStatus?.takeIf { it != ReadStatus.READING } ?: ReadStatus.READING
         return RemoteState(status, pct)
     }
 

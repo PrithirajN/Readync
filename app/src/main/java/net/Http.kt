@@ -59,7 +59,10 @@ class BusyException(message: String, val retryAfterSec: Long? = null) : Exceptio
     companion object {
         /** Seconds from a Retry-After header (a number of seconds, or an HTTP date), if it has one. */
         fun retryAfter(r: HttpResponse): Long? {
-            val v = r.header("retry-after")?.trim() ?: return null
+            // Hardcover says when in ratelimit-reset: seconds to wait, or the time itself (crosspoint-sync 2b48d5b).
+            val v = r.header("retry-after")?.trim() ?: return r.header("ratelimit-reset")?.trim()?.toDoubleOrNull()?.let { n ->
+                (if (n > 1e9) Math.ceil(n - System.currentTimeMillis() / 1000.0) else Math.ceil(n)).toLong().coerceIn(1, 6 * 3600)
+            }
             v.toLongOrNull()?.let { return it.coerceIn(1, 6 * 3600) }
             return runCatching {
                 val at = java.time.ZonedDateTime.parse(v, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()
@@ -97,6 +100,19 @@ class ReviewTextNotTaken(val ratingSent: Boolean, message: String) : Exception(m
  */
 object BotCheck {
     @Volatile var solver: ((url: String, cookieHeader: String, userAgent: String?) -> String?)? = null
+
+    /**
+     * A check the unseen page couldn't pass: shown to you in the app, the next time it's open, to pass
+     * yourself (SiteCheck; 25 Dec, a user: Goodreads' check came back every few hours and only removing
+     * and adding Goodreads again cleared it). Set when the app starts; null in tests.
+     */
+    @Volatile var askUser: ((origin: String, userAgent: String?) -> Unit)? = null
+    fun ask(origin: String, userAgent: String?) { runCatching { askUser?.invoke(origin, userAgent) } }
+
+    /** The site's cookies once you passed its check in the app, per host: taken once by the tracker. */
+    private val passed = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun passedBy(host: String, cookies: String) { if (cookies.contains('=')) passed[host] = cookies }
+    fun takePassed(host: String): String? = passed.remove(host)
 
     /** When clearing last failed, per site (ms): not tried unseen again for 20 minutes after. */
     private val failedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()

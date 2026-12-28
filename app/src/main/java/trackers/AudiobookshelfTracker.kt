@@ -35,6 +35,7 @@ object AudiobookshelfTracker : Tracker {
     override val statuses = setOf(ReadStatus.READING, ReadStatus.FINISHED)
     override val hint = "Keeps your place between the ebook and the audiobook"
     override val bringsPositions = true
+    override val furthestWins = true
     override val serverLogin = ServerLogin(
         serverPlaceholder = "https://abs.example.com",
         userLabel = "Username",

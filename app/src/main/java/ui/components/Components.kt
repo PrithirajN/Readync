@@ -592,6 +592,16 @@ fun serviceColor(name: String): Color = when (name.lowercase().substringBefore('
     "myanimelist" -> Color(0xFF2E51A2)
     "mangaupdates" -> Color(0xFFD9542B)
     "mangadex" -> Color(0xFFFF6740)
+    // ARC and web novel sites, each its own source (25 Dec).
+    "netgalley" -> Color(0xFF6BA539)
+    "edelweiss+", "edelweiss" -> Color(0xFF2E7D9A)
+    "booksirens" -> Color(0xFF6A3FA0)
+    "booksprout" -> Color(0xFF3FA66B)
+    "royal" -> Color(0xFF2C5C8A)
+    "scribble" -> Color(0xFF3A6FD0)
+    "ao3" -> Color(0xFF990000)
+    "wattpad" -> Color(0xFFFF500A)
+    "novel" -> Color(0xFF2D7DD2)
     else -> {
         val h = (name.hashCode() and 0x7fffffff) % 360
         Color.hsl(h.toFloat(), 0.45f, 0.45f)
@@ -630,13 +640,20 @@ fun ServiceTile(name: String, size: Dp = 36.dp, muted: Boolean = false) {
             .background(col),
         contentAlignment = Alignment.Center,
     ) {
+        val mark = TILE_MARKS[name.lowercase()] ?: name.take(1).uppercase()
         Text(
-            name.take(1).uppercase(),
+            mark,
             fontFamily = io.github.prithirajn.readync.ui.theme.Display, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
-            fontSize = (size.value * 0.58f).sp, lineHeight = (size.value * 0.6f).sp, color = ink,
+            fontSize = (size.value * (if (mark.length >= 3) 0.34f else if (mark.length == 2) 0.42f else 0.58f)).sp, lineHeight = (size.value * 0.6f).sp, color = ink,
         )
     }
 }
+
+/** Sites known by their initials, for their tile when there's no icon here (one letter would mix up NetGalley and Novel Updates). */
+private val TILE_MARKS = mapOf(
+    "netgalley" to "NG", "edelweiss+" to "E+", "booksirens" to "BS", "booksprout" to "Bs",
+    "royal road" to "RR", "scribble hub" to "SH", "ao3" to "AO3", "wattpad" to "W", "novel updates" to "NU",
+)
 
 /**
  * A list printed on the page instead of boxed in a card: a firm rule above, fine rules between
@@ -708,6 +725,16 @@ fun serviceLogo(name: String): Int? {
 
 // Each service's own app icon (from its app store listing or project), in res/drawable-nodpi.
 private val LOGOS = mapOf(
+    // ARC and web novel sites: each site's own icon from its website (25 Dec). AO3 and Wattpad drawn from Simple Icons' vector marks (CC0); Scribble Hub keeps its initials (only a 16px icon).
+    "netgalley" to io.github.prithirajn.readync.R.drawable.svc_netgalley,
+    "ao3" to io.github.prithirajn.readync.R.drawable.svc_ao3,
+    "bookfunnel" to io.github.prithirajn.readync.R.drawable.svc_bookfunnel,
+    "edelweiss" to io.github.prithirajn.readync.R.drawable.svc_edelweiss,
+    "booksirens" to io.github.prithirajn.readync.R.drawable.svc_booksirens,
+    "booksprout" to io.github.prithirajn.readync.R.drawable.svc_booksprout,
+    "royalroad" to io.github.prithirajn.readync.R.drawable.svc_royalroad,
+    "wattpad" to io.github.prithirajn.readync.R.drawable.svc_wattpad,
+    "novelupdates" to io.github.prithirajn.readync.R.drawable.svc_novelupdates,
     "anilist" to io.github.prithirajn.readync.R.drawable.svc_anilist,
     "ankidroid" to io.github.prithirajn.readync.R.drawable.svc_ankidroid,
     "discord" to io.github.prithirajn.readync.R.drawable.svc_discord,

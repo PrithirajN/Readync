@@ -23,6 +23,9 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
      * happens while Android is still making the screen; whatever needs it first waits for it there.
      */
     private lateinit var storeLoad: java.util.concurrent.FutureTask<Store>
+
+    /** What was running when the app last stopped (AppBusy), for the next "closed unexpectedly" line. */
+    private var lastRunning: String? = null
     val store: Store get() {
         if (storeLoad.isDone || Looper.myLooper() != Looper.getMainLooper()) return storeLoad.get()
         // The screen waiting for it: how long, for the start's timings.
@@ -78,6 +81,10 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         // would write the same files.
         if (isSimProcess()) return
         // Which work started in the app should hand over to a background job when you leave it.
+        // What was running when the app last stopped, read before anything new is noted.
+        val wasRunning = runCatching { io.github.prithirajn.readync.sync.AppBusy.lastRunning(this) }.getOrNull()
+        runCatching { io.github.prithirajn.readync.sync.AppBusy.clearLast(this); io.github.prithirajn.readync.sync.AppBusy.init(this) }
+        lastRunning = wasRunning
         runCatching { io.github.prithirajn.readync.sync.AppVisibility.follow(this) }
         // Started first thing (not earlier, in attachBaseContext: the keystore that opens your sign-ins
         // must be ready, or they'd read as missing).
@@ -153,7 +160,22 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         io.github.prithirajn.readync.ui.LibreraFolder.install(this)
         io.github.prithirajn.readync.ui.KoboFileReader.install(this)
         io.github.prithirajn.readync.ui.KoSidecarFolder.install(this)
+        // Pencil's handwritten notes (a KOReader plugin): their pictures kept here, their words read on the phone.
+        io.github.prithirajn.readync.source.KoPencil.dir = java.io.File(filesDir, "pencil")
+        io.github.prithirajn.readync.source.KoStickers.dir = java.io.File(filesDir, "stickers")
+        io.github.prithirajn.readync.source.KoPencil.ocr = { f ->
+            val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+            try {
+                com.google.android.gms.tasks.Tasks.await(
+                    recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(this, android.net.Uri.fromFile(f))),
+                    30, java.util.concurrent.TimeUnit.SECONDS,
+                ).text
+            } finally {
+                recognizer.close()
+            }
+        }
         io.github.prithirajn.readync.sync.KoCalibreReceive.dir = java.io.File(filesDir, "ko-calibre")
+        io.github.prithirajn.readync.sync.KoWifiReceive.dir = java.io.File(filesDir, "ko-wifi")
         io.github.prithirajn.readync.source.BookFiles.dir = filesDir
         // A book's copy kept for quotes counts as its book file too (bookmarks' pages, exact places).
         run {
@@ -180,7 +202,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
             // Which phone sends (with one phone, this one, without a word).
             runCatching { io.github.prithirajn.readync.sync.PostingDevice.start(this, store) }
             // Closes the error handler can't see (native crashes, not responding, killed for memory), from Android's record.
-            runCatching { CrashLog.recordExits(this) { line -> store.log(null, line, error = true) } }
+            runCatching { CrashLog.recordExits(this, lastRunning) { line -> store.log(null, line, error = true) } }
             // Last time's crash, in the sync log too (once).
             runCatching {
                 CrashLog.pending(this)?.let { r ->

@@ -84,7 +84,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     private fun progressNote(p: Float?): ForegroundInfo {
         ModelDownload.channel(applicationContext)
         val n = NotificationCompat.Builder(applicationContext, ModelDownload.CHANNEL)
-            .setSmallIcon(R.drawable.lucide_download)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_download)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
             .setContentTitle("Downloading $name")
             .setContentText(if (p == null) "Starting…" else "${(p * 100).toInt()}% · you can keep using your phone")
             .setProgress(100, ((p ?: 0f) * 100).toInt(), p == null)
@@ -139,7 +139,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
             NotificationManagerCompat.from(ctx).notify(
                 ModelDownload.NOTE + 1,
                 NotificationCompat.Builder(ctx, ModelDownload.CHANNEL)
-                    .setSmallIcon(R.drawable.lucide_sparkles)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_sparkles)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle(if (error == null) "On-device AI is ready" else "Couldn't add $name")
                     .setContentText(error ?: "$name is downloaded and runs on this phone")
                     .setContentIntent(ModelDownload.openAi(ctx))

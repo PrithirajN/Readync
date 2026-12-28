@@ -19,3 +19,11 @@ internal fun AppViewModel.setKoCalibrePassword(p: String) {
 internal fun AppViewModel.setKoWhere(where: String?) {
     store.update { s -> s.copy(extras = if (where == null) s.extras - KO_WHERE else s.extras + (KO_WHERE to where)) }
 }
+
+// KOReader over Wi-Fi with nothing installed: its XMNote export and WebDAV (KoWifiReceive).
+internal fun AppViewModel.koWifiStart() = io.github.prithirajn.readync.sync.KoWifiReceive.start(getApplication())
+
+internal fun AppViewModel.koWifiStop() {
+    io.github.prithirajn.readync.sync.KoWifiReceive.stop(getApplication())
+    store.update { it.copy(extras = it.extras - io.github.prithirajn.readync.sync.KoWifiReceive.UNTIL) }
+}

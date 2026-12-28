@@ -111,7 +111,7 @@ object ArcNotices {
                 NotificationManagerCompat.from(context).notify(
                     id,
                     NotificationCompat.Builder(context, CHANNEL)
-                        .setSmallIcon(R.drawable.ic_stat_sync)
+                        .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle(b.displayTitle)
                         .setContentText("ARC from ${info.site.title}: ${Arcs.when_(info, today) ?: "due soon"}")
                         .setContentIntent(open)
@@ -121,4 +121,21 @@ object ArcNotices {
             }
         }
     }
+}
+
+/** Your BookFunnel library read again every 12 hours, in the unseen browser that has your sign-in there. */
+internal fun SyncEngine.bookFunnelLibrary() {
+    val bf = io.github.prithirajn.readync.source.BookFunnel
+    if (!bf.on(store.snapshot)) return
+    val now = System.currentTimeMillis() / 1000
+    if (now - (store.snapshot.extras[bf.AT]?.toLongOrNull() ?: 0L) < 12 * 3600L) return
+    store.update { s -> s.copy(extras = s.extras + (bf.AT to now.toString())) }
+    val html = WebNovels.signedInPage(bf.LIBRARY)
+    if (html == null || !bf.isLibrary(html)) {
+        if (store.snapshot.extras[bf.OUT] == null) store.log(null, "BookFunnel: signed out; sign in again under Sync › Sources › BookFunnel", error = true)
+        store.update { s -> s.copy(extras = s.extras + (bf.OUT to now.toString())) }
+        return
+    }
+    val n = bf.bringIn(store, bf.parse(html))
+    if (n > 0) store.log(null, "BookFunnel: $n new book${if (n == 1) "" else "s"} on Want to read")
 }

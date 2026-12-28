@@ -128,7 +128,9 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             .background(Cp.colors.page)
     ) {
         // The sample library: a bar across the top while it shows, with the way out.
-        val sample = vm.store.demo != null && state === vm.store.demo
+        // Asked of the store, not by comparing objects: a change that alters nothing gives the store a new,
+        // equal copy that never reaches the screen, and the bar (and the way out) went missing (27 Dec).
+        val sample = vm.store.demo != null
         var welcomed by remember { mutableStateOf(Welcomed.seen(context)) }
         Column(Modifier.fillMaxSize()) {
         if (sample) SampleBar { vm.endSample() }

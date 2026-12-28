@@ -49,7 +49,7 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
     // The Sunday recap notification: the recap card brought into view.
     val pendingAction by AppActions.pending.collectAsState()
     var recapOpen by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(pendingAction) { if (pendingAction == AppAction.Recap) { AppActions.pending.value = null; recapOpen = true } }
+    androidx.compose.runtime.LaunchedEffect(pendingAction) { if (pendingAction == AppAction.Recap) { AppActions.pending.value = null; recapOpen = true; vm.setExtra(StatsView.KEY, null) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // A tap on the frame reading (when shown) scrolls this tab down and back at a steady fling's
     // speed, so how smoothly it scrolls can be measured without a finger.
@@ -80,12 +80,13 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
             }
             DebugTimed("header") { TabHeader(null, "Stats", headerTap) }
         }
-        // Play: today's little apps (vibe check, yesterday's scratch card, the seven doors…) and all of them.
-        if (!io.github.prithirajn.readync.ui.theme.Look.hi) item(key = "play", contentType = "play") { PlayStrip(state) }
-        activityInsights(vm, state, data, recapOpen, { recapOpen = false }, views) { reviewRefresh++ }
-        // How your reading matches a friend's.
-        // Shelf match moved to Discover › Deals, beside gift ideas (one place for a friend's shelves).
-        // Library checks, your rating rubric, the top-books image and the reading-log export.
-        shelfprintTools(vm, state, data)
+        // Three views (24 Dec): Now · Patterns · Year, the one last used remembered.
+        val view = StatsView.of(state)
+        item(key = "views", contentType = "views") { StatsViewSwitch(vm, state) }
+        activityInsights(vm, state, data, recapOpen, { recapOpen = false }, views, view) { reviewRefresh++ }
+        // Play: today's little apps (vibe check, yesterday's scratch card, the seven doors…), at the end of Now.
+        if (view == StatsView.NOW) item(key = "play", contentType = "play") { PlayStrip(state) }
+        // Library checks, your rating rubric, the top-books image and the reading-log export: with the year.
+        if (view == StatsView.YEAR) shelfprintTools(vm, state, data)
     }
 }

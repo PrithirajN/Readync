@@ -232,7 +232,7 @@ private fun googleIds(context: android.content.Context): Pair<String, String> {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
+fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onLinked: () -> Unit = {}, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var needsSetup by remember { mutableStateOf(false) }
@@ -252,11 +252,20 @@ fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
         val email = runCatching { r.toGoogleSignInAccount()?.email }.getOrNull()
         vm.linkTracker(t, { gb.signInWithAccessToken(token, email) }) { e ->
             busy = false
-            if (e == null) onClose() else error = e
+            if (e == null) { onLinked(); onClose() } else error = e
         }
     }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        if (res.resultCode != android.app.Activity.RESULT_OK) { busy = false; error = "Sign-in was cancelled"; return@rememberLauncherForActivityResult }
+        if (res.resultCode != android.app.Activity.RESULT_OK) {
+            // Google often answers "cancelled" when the problem is on Readync's side (not registered
+            // with Google yet), so ask for its real status before blaming the user.
+            val real = runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data) }.exceptionOrNull()
+            val code = (real as? com.google.android.gms.common.api.ApiException)?.statusCode
+            if (real != null && code != null && code != 16 && code != 12501) { failed(real); return@rememberLauncherForActivityResult }
+            busy = false
+            error = "Google closed the sign-in without an answer. If you didn't cancel it, the problem is on Readync's side, not your account: try again later, or send us Share diagnostics."
+            return@rememberLauncherForActivityResult
+        }
         runCatching { com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data) }
             .onSuccess { finish(it) }
             .onFailure { failed(it) }
@@ -270,7 +279,7 @@ fun GoogleSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
             Text("Link ${t.name}", style = CpType.section, color = c.text)
-            Quiet("Google asks which account, and whether Readync may manage your Google Books library. Your place in Play Books goes both ways (as a page, never moved back), the highlights and notes you make in Play Books come here with their page, and Google Books' To read / Reading now / Have read shelves go both ways (they show on books.google.com › My library; the new Play Books library doesn't show them). Books are matched in your Play Books library first; when matching by hand you can paste the book's Play Books link. Google's API takes no stars or reviews.")
+            Quiet("Google asks which account, and whether Readync may see your Google Books library. After that you'll see your Play Books books and choose a shelf for each; progress can come from the Play Books screen reader. No password passes through Readync.")
             error?.let { VSpace(10); Text(it, style = CpType.small, color = c.errorText) }
             if (needsSetup) {
                 val (pkg, sha1) = remember { googleIds(context) }

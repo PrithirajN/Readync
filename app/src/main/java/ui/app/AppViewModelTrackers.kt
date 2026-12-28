@@ -397,3 +397,47 @@ internal fun AppViewModel.finishFirstRun(reads: List<String>, tracker: String?) 
         if (noCp) AppActions.pending.value = reads.firstOrNull()?.let { FirstRun.goTo(it) } ?: AppAction.ServicePage("add-source")
     }
 }
+
+/**
+ * The shelves picked for your Play Books books (GooglePicksSheet): Reading and Read ones come in
+ * through Google Books' library read (kept on this phone, since Google gives no progress), Want to
+ * read ones are added as Want to read, Leave out ones are forgotten. Then bringing in is turned on.
+ */
+internal fun AppViewModel.bringInPlayBooks(tracker: Tracker, books: List<io.github.prithirajn.readync.trackers.GoogleBooksTracker.PlayBook>, picks: Map<String, io.github.prithirajn.readync.data.ReadStatus?>) {
+    viewModelScope.launch {
+        val ctx = getApplication<android.app.Application>()
+        io {
+            io.github.prithirajn.readync.trackers.PlayBooksSeen.setPicks(ctx, picks.mapValues { (_, v) -> v?.takeIf { it != io.github.prithirajn.readync.data.ReadStatus.TO_READ } })
+            for (b in books) {
+                if (picks[b.id] != io.github.prithirajn.readync.data.ReadStatus.TO_READ) continue
+                val s = store.snapshot
+                if (s.books.values.any { it.title != null && io.github.prithirajn.readync.sync.Matcher.sameBook(b.title, b.author, it.title, it.author) }) continue
+                runCatching {
+                    val d = ManualBooks.add(store, ManualBooks.Pick(title = b.title, author = b.author, coverUrl = b.coverUrl, status = io.github.prithirajn.readync.data.ReadStatus.TO_READ, fraction = 0.0))
+                    store.update { x -> x.books[d]?.let { bk -> x.copy(books = x.books + (d to bk.copy(status = io.github.prithirajn.readync.data.ReadStatus.TO_READ, startedAt = null))) } ?: x }
+                }
+            }
+        }
+        startImport(tracker, emptySet())
+    }
+}
+
+/**
+ * Books that came in from Play Books uploads with Google's grey "no image" cover (before 5.25.9):
+ * the cover is dropped so Readync finds a real one.
+ */
+internal fun AppViewModel.dropPlayBooksPlaceholders(uploadedIds: Set<String>) {
+    if (uploadedIds.isEmpty()) return
+    viewModelScope.launch {
+        io {
+            store.update { s ->
+                var changed = false
+                val books = s.books.mapValues { (_, b) ->
+                    val c = b.coverUrl
+                    if (c != null && "books.google" in c && uploadedIds.any { "id=$it" in c }) { changed = true; b.copy(coverUrl = null) } else b
+                }
+                if (changed) s.copy(books = books) else s
+            }
+        }
+    }
+}

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,11 +45,47 @@ fun SiteCheck() {
     val c = Cp.colors
     val name = when {
         o.contains("storygraph") -> "StoryGraph"
+        o.contains("goodreads") -> "Goodreads"
         else -> runCatching { java.net.URL(o).host.removePrefix("www.") }.getOrDefault(o)
     }
     var passed by remember(o) { mutableStateOf(false) }
     val close = { InBrowserPage.needsCheck.value = null }
     val later = { InBrowserPage.later(context) }
+    val onPassed: () -> Unit = { passed = true }
+    // The site cleared in a small card at the bottom, by itself (26 Dec: a full-screen site opening on its
+    // own was startling; a note asking first lost what he liked, that it cleared by itself). It's a
+    // real, visible page, so the check passes as it does in Chrome; Bigger if it wants a tap on a box.
+    var big by remember(o) { mutableStateOf(false) }
+    if (!big) {
+        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+            var shown by remember(o) { mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(o) { shown = true }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = shown,
+                enter = androidx.compose.animation.slideInVertically { it / 2 } + androidx.compose.animation.fadeIn(),
+            ) {
+                CpCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 96.dp)) {
+                    Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(if (passed) "$name is clear" else "Clearing $name's check\u2026", style = CpType.label, color = c.text)
+                                Quiet(if (passed) "Your updates to $name go again." else "Usually a few seconds. If it shows a box, tap it.")
+                            }
+                            if (!passed) {
+                                Quiet("Bigger", color = c.faint, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).bouncyClickable(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), onClickLabel = "Show it bigger") { big = true })
+                                Quiet("Later", color = c.faint, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp).bouncyClickable(androidx.compose.foundation.shape.RoundedCornerShape(8.dp), onClickLabel = "Later") { later() })
+                            }
+                        }
+                        if (!passed) {
+                            VSpace(8)
+                            CheckPage(o, Modifier.fillMaxWidth().height(150.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)), onPassed, close)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     Dialog(onDismissRequest = { if (passed) close() else later() }, properties = FullScreen) {
         Column(Modifier.fillMaxSize().background(c.page).fullScreenSafe()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -57,9 +95,19 @@ fun SiteCheck() {
                 }
                 if (passed) PillButton("Done", close) else PillButton("Later", later)
             }
+            CheckPage(o, Modifier.fillMaxWidth().weight(1f), onPassed, close)
+        }
+    }
+}
+
+/** The site's page, watched until its check has passed; then its pass is kept and sync runs. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun CheckPage(o: String, modifier: Modifier, onPassed: () -> Unit, close: () -> Unit) {
+            var passed = false
             AndroidView(
                 onRelease = { Webs.release(it) },
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = modifier,
                 factory = { ctx ->
                     Webs.make(ctx).apply {
                         CookieManager.getInstance().setAcceptCookie(true)
@@ -77,7 +125,10 @@ fun SiteCheck() {
                                 val blocked = InBrowserPage.onCheck(v, title, len)
                                 if (!blocked) {
                                     passed = true
+                                    onPassed()
                                     CookieManager.getInstance().flush()
+                                    // Goodreads' updates don't go through this browser: its pass is handed to them.
+                                    runCatching { java.net.URL(o).host }.getOrNull()?.let { h -> CookieManager.getInstance().getCookie(o)?.let { io.github.prithirajn.readync.net.BotCheck.passedBy(h, it) } }
                                     InBrowserPage.passed(ctx, o)
                                     io.github.prithirajn.readync.sync.SyncWorker.runNow(ctx.applicationContext)
                                     view.postDelayed({ close() }, 1500)
@@ -105,6 +156,4 @@ fun SiteCheck() {
                     }
                 },
             )
-        }
-    }
 }

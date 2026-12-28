@@ -258,6 +258,110 @@ object EpubCfi {
         }
     }
 
+    // ---- CFI -> KOReader XPath ----
+
+    private val CFI_NOTE = Regex("\\[(?:\\^.|[^\\]^])*]")
+
+    /** The KOReader XPath at a CFI (a range's start), in this copy. */
+    fun xpath(book: Book, cfi: String): String {
+        val inner = CFI_NOTE.replace(cfi.trim(), "").let { Regex("^epubcfi\\((.*)\\)$").find(it)?.groupValues?.get(1) } ?: invalid("expected a CFI")
+        val cut = inner.split(',')
+        val point = if (cut.size >= 2) cut[0] + cut[1] else cut[0]
+        val halves = point.split('!')
+        if (halves.size != 2) invalid("CFI does not point into a chapter")
+        fun steps(s: String) = s.split('/').filter { it.isNotEmpty() }.map { it.substringBefore(':').toIntOrNull() ?: invalid("unsupported CFI step") }
+        val pack = steps(halves[0]); val content = steps(halves[1])
+        if (pack.size != 2 || content.isEmpty()) invalid("unsupported CFI")
+        val textAt = halves[1].substringAfterLast('/').substringAfter(':', "").let { v -> if (v.isEmpty()) 0 else v.toIntOrNull() ?: invalid("unsupported CFI offset") }
+        fun element(parent: Node, step: Int): Element = (if (step >= 2 && step % 2 == 0) elements(parent).getOrNull(step / 2 - 1) else null) ?: invalid("CFI element missing")
+        fun named(parent: Node, e: Element) = "${local(e)}[${elements(parent).filter { local(it) == local(e) }.indexOf(e) + 1}]"
+        return withChapter(book, { opf, spine, items ->
+            if (element(opf, pack[0]) !== spine) invalid("CFI does not reference the spine")
+            items.indexOf(element(spine, pack[1]))
+        }) { ch ->
+            if (element(ch.html, content[0]) !== ch.body) invalid("CFI does not reference the body")
+            val path = arrayListOf("/body/DocFragment[${ch.index + 1}]/body")
+            var target: Node = ch.body
+            for ((i, step) in content.drop(1).withIndex()) {
+                if (step % 2 == 0) {
+                    val e = element(target, step)
+                    path += named(target, e)
+                    target = e
+                    continue
+                }
+                if (i != content.size - 2) invalid("text must end the CFI")
+                var slot = 1
+                var textIndex = 0
+                var left = textAt
+                var found = false
+                for (n in children(target)) {
+                    if (n.nodeType == Node.ELEMENT_NODE) { slot += 2; continue }
+                    if (!isText(n)) continue
+                    textIndex++
+                    if (slot != step) continue
+                    val v = n.nodeValue ?: ""
+                    if (left > v.length) { left -= v.length; continue }
+                    path += "text()[$textIndex].${v.codePointCount(0, left)}"
+                    found = true
+                    break
+                }
+                // An empty slot (before a leading element) is the element after it, or its parent at the end.
+                if (!found && textAt == 0) {
+                    val kids = elements(target)
+                    if (step > 2 * kids.size + 1) invalid("CFI text offset out of range")
+                    kids.getOrNull((step - 1) / 2)?.let { path += named(target, it) }
+                    found = true
+                }
+                if (!found) invalid("CFI text offset out of range")
+            }
+            path.joinToString("/")
+        }
+    }
+
+    // ---- How long each chapter is, in the ways readers count ----
+
+    /** Each spine item's size in bytes (CrossPoint's percentage), shown characters, and words (Readwise Reader's). */
+    data class Lengths(val bytes: List<Long>, val chars: List<Long>, val words: List<Long>)
+
+    private val JS_WORD = Regex("[^\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+
+    fun lengths(book: Book): Lengths {
+        val bytes = ArrayList<Long>(); val chars = ArrayList<Long>(); val words = ArrayList<Long>()
+        for (i in 0 until chapterCount(book)) withChapter(book, { _, _, _ -> i }) { ch ->
+            val shown = StringBuilder(); val counted = StringBuilder()
+            fun visit(n: Node) {
+                for (c in children(n)) {
+                    if (c.nodeType == Node.ELEMENT_NODE) { if (local(c).lowercase() !in NON_VISIBLE) visit(c) }
+                    else if (isText(c)) {
+                        val v = c.nodeValue ?: ""
+                        shown.append(v)
+                        // Reader drops the line breaks between paragraphs, joining the words around them (crosspoint-sync 059cdc3).
+                        if (!('\n' in v && v.isBlank())) counted.append(v)
+                    }
+                }
+            }
+            visit(ch.body)
+            bytes += (book.entries[ch.path] ?: book.entries.entries.firstOrNull { it.key.equals(ch.path, true) }?.value)?.size?.toLong() ?: 0L
+            chars += shown.codePointCount(0, shown.length).toLong()
+            words += JS_WORD.findAll(counted).count().toLong()
+        }
+        return Lengths(bytes, chars, words)
+    }
+
+    /** The share [f] of a book whose chapters weigh [from], as its share when they weigh [to]: the same spot in the same chapter. */
+    fun reweigh(f: Double, from: List<Long>, to: List<Long>): Double? {
+        val a = from.sum(); val b = to.sum()
+        if (from.size != to.size || a <= 0 || b <= 0) return null
+        val at = f.coerceIn(0.0, 1.0) * a
+        var before = 0L; var out = 0L
+        for (i in from.indices) {
+            // The margin keeps a rounded chapter start out of the chapter before it.
+            if (from[i] > 0 && at < before + from[i] - 1e-6 * a) return ((out + ((at - before) / from[i]).coerceIn(0.0, 1.0) * to[i]) / b).coerceIn(0.0, 1.0)
+            before += from[i]; out += to[i]
+        }
+        return 1.0
+    }
+
     // ---- KOReader XPath -> a Kobo place ----
 
     /**

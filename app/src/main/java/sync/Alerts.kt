@@ -95,7 +95,7 @@ object Alerts {
             runCatching {
                 nm.notify(
                     8_100 + (n.first.hashCode() and 0x3FF),
-                    NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.lucide_book_open)
+                    NotificationCompat.Builder(context, CHANNEL).setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle(n.second).setContentText(n.third)
                         .setContentIntent(Notices.openApp(context, MainActivity.ACTION_RELEASES, code = 60 + i)).setAutoCancel(true).build(),
                 )
@@ -104,7 +104,7 @@ object Alerts {
         if (news.size > 3) runCatching {
             nm.notify(
                 8_099,
-                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.lucide_book_open)
+                NotificationCompat.Builder(context, CHANNEL).setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle("${news.size - 3} more from your alerts").setContentText(news.drop(3).take(4).joinToString(", ") { it.second.substringAfter(": ") })
                     .setContentIntent(Notices.openApp(context, MainActivity.ACTION_RELEASES, code = 59)).setAutoCancel(true).build(),
             )

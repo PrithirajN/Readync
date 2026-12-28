@@ -34,18 +34,20 @@ import org.json.JSONTokener
 /** Your follows and reading lists on web-novel sites, brought in as Want to Read, and kept in step both ways. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun WebFollowsCard(vm: AppViewModel) {
+internal fun WebFollowsCard(vm: AppViewModel, only: WebFollows.Site? = null) {
+    val sites = only?.let { listOf(it) } ?: WebFollows.Site.values().toList()
     val c = Cp.colors
     val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
     var site by remember { mutableStateOf<WebFollows.Site?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text("Web novels you follow", style = CpType.label, color = c.text)
-            Quiet("The stories you follow on Royal Road, or your Novel Updates reading list, as Want to Read. Sign in on the site's own page here (your password goes only to them); ones already in your library are left as they are.")
+            Text(only?.title ?: "Web novels you follow", style = CpType.label, color = c.text)
+            Quiet(if (only != null) "Your ${only.title} list comes in as Want to Read. Sign in on ${only.title}'s own page here (your password goes only to them); ones already in your library are left as they are."
+                else "The stories you follow on Royal Road, or your Novel Updates reading list, as Want to Read. Sign in on the site's own page here (your password goes only to them); ones already in your library are left as they are.")
             VSpace(12)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (s in WebFollows.Site.values()) PillButton("From ${s.title}", { result = null; site = s })
+                for (s in sites) PillButton(if (only != null) "Sign in and bring in my list" else "From ${s.title}", { result = null; site = s })
             }
             result?.let { VSpace(8); Quiet(it, color = c.faint) }
             // Two-way with each site: your place there comes in, chapters you read here go out.
@@ -53,7 +55,7 @@ internal fun WebFollowsCard(vm: AppViewModel) {
             val ws = io.github.prithirajn.readync.sync.WebSiteSync
             VSpace(12)
             RowDivider()
-            for (st in WebFollows.Site.values()) {
+            for (st in sites) {
                 val on = ws.on(state, st.key)
                 val out = on && state.extras[ws.outKey(st.key)] != null
                 VSpace(12)

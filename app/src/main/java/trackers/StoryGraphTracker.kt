@@ -23,6 +23,7 @@ private val RX_7 = Regex("(\\d\\.\\d{1,2})\\s*(?:average|avg)", RegexOption.IGNO
 private val RX_8 = Regex("([\\d,.]+[kKmM]?)\\s+reviews?\\b")
 private val RX_9 = Regex("average-star-rating[^>]*>\\s*([0-9](?:\\.[0-9]+)?)")
 private val RX_10 = Regex("edit-progress[^>]*>\\s*<div[^>]*style=\"width:\\s*(\\d+)%\"")
+private val RX_10_DEEP = Regex("class=\"[^\"]*edit-progress[^\"]*\"[^>]*>(?:(?!</button>).)*?style=\"width:\\s*(\\d+)%", RegexOption.DOT_MATCHES_ALL)
 private val RX_11 = Regex("name=\"review\\[explanation\\]\"[^>]*value=\"([^\"]*)\"")
 // A read's edit link: "/edit-read-instance-from-book?book_id=…&read_instance_id=…" (Dec 2026), or the older "/read_instances/<id>/edit".
 private val RX_12 = Regex("href=\"(/edit-read-instance-from-book\\?[^\"]*|/read_instances/[^\"/?]+/edit[^\"]*)\"")
@@ -443,8 +444,9 @@ object StoryGraphTracker : Tracker {
         }
     }
 
-    private fun percentFrom(html: String): Int {
-        RX_10.find(html)
+    internal fun percentFrom(html: String): Int {
+        // A private book's bar sits deeper in its button (ShelfSync 1.9.0).
+        (RX_10.find(html) ?: RX_10_DEEP.find(html))
             ?.let { return it.groupValues[1].toInt() }
         return field(html, "read_status[last_reached_percent]")?.toDoubleOrNull()?.toInt() ?: 0
     }
@@ -1056,11 +1058,25 @@ object StoryGraphTracker : Tracker {
         if (now != null && kotlin.math.abs(now - percent) > 1) pushProgress(session, link, percent, visibility)
     }
 
+    /**
+     * The pages to tell StoryGraph: its own count, unless that's 1 or none (a book Readync added
+     * before it passed the page count, or one added without any): then the book's count here.
+     * StoryGraph keeps the count your progress is entered against, so this mends those books.
+     */
+    private fun pagesFor(link: Link, theirs: String?): String {
+        val n = theirs?.toIntOrNull() ?: 0
+        if (n > 1) return theirs!!
+        val ours = runCatching {
+            (io.github.prithirajn.readync.source.BookCopies.appContext as? io.github.prithirajn.readync.ReadyncApp)?.store?.snapshot?.books?.get(link.document)?.pageCount
+        }.getOrNull()?.takeIf { it > 1 }
+        return ours?.toString() ?: theirs ?: "0"
+    }
+
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val html = bookPage(session, link)
         val csrf = csrfOf(html)
-        val pages = field(html, "read_status[book_num_of_pages]") ?: "0"
+        val pages = pagesFor(link, field(html, "read_status[book_num_of_pages]"))
         val body = Http.form(
             "read_status[progress_number]" to percent.coerceIn(0, 100).toString(),
             "read_status[progress_type]" to "percentage",
@@ -1210,7 +1226,7 @@ object StoryGraphTracker : Tracker {
         val csrf = csrfOf(html)
         val prevPercent = percentFrom(html)
         val number = progress ?: prevPercent
-        val totalPagesStr = field(html, "read_status[book_num_of_pages]") ?: field(html, "book_num_of_pages") ?: "0"
+        val totalPagesStr = pagesFor(link, field(html, "read_status[book_num_of_pages]") ?: field(html, "book_num_of_pages"))
         val totalPages = totalPagesStr.toIntOrNull() ?: 0
         val prevPagesStr = field(html, "read_status[last_reached_pages]")
             ?: field(html, "last_reached_pages")

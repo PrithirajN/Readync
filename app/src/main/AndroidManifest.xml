@@ -28,6 +28,8 @@
          as it does in the CrossPoint Sync companion app. Every tracker is reached over HTTPS. -->
     <queries>
         <package android:name="com.ichi2.anki" />
+        <!-- Play Books: opened for the one-time screen-reader scan. -->
+        <package android:name="com.google.android.apps.books" />
     </queries>
 
     <application
@@ -300,6 +302,32 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity-alias>
+
+        <!-- The Play Books screen reader: Android lets it see only the Play Books app (res/xml/playbooks_watcher.xml). -->
+        <service
+            android:name="io.github.prithirajn.readync.sync.PlayBooksWatcher"
+            android:exported="false"
+            android:label="@string/playbooks_watcher_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/playbooks_watcher" />
+        </service>
+
+        <!-- Exact audiobook progress: Android shows media sessions only to notification listeners.
+             This one ignores notifications and follows only Play Books' player (sync/PlayBooksAudio.kt). -->
+        <service
+            android:name="io.github.prithirajn.readync.sync.PlayBooksListener"
+            android:exported="false"
+            android:label="@string/playbooks_audio_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Quick Settings tile: sync now, and when it last synced. -->
         <service

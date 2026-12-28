@@ -334,7 +334,7 @@ object BookInfo {
 
     // ---- Open Library ----
 
-    private fun openLibrary(title: String, author: String?, isbn: String?): BookDetails? {
+    internal fun openLibrary(title: String, author: String?, isbn: String?): BookDetails? {
         val edition = isbn?.let { json("$openLibrary/isbn/$it.json") }
             ?: run {
                 val q = StringBuilder("$openLibrary/search.json?title=${Http.enc(splitTitle(title).first)}")

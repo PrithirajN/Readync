@@ -39,7 +39,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         runCatching {
             nm.notify(NOTE_ID, NotificationCompat.Builder(c, CHANNEL)
-                .setSmallIcon(io.github.prithirajn.readync.R.drawable.lucide_book_open)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(io.github.prithirajn.readync.R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("A backup didn't go everywhere")
                 .setContentText(error)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(error))

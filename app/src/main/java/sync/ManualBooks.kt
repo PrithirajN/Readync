@@ -470,6 +470,9 @@ object ProgressOverride {
         val ask = store.snapshot.rereadAsks[document] ?: throw ServiceException("Nothing to answer")
         store.update { s -> s.copy(rereads = s.rereads + (document to now / 1000), rereadAsks = s.rereadAsks - document) }
         set(store, document, status = ReadStatus.READING, now = now, exact = ask.fraction.coerceAtMost(0.97))
+        // The new read starts now (25 Dec): before, it kept the first read's start, so a reread finished
+        // in December showed as read from May to December.
+        store.update { s -> s.books[document]?.let { b -> s.copy(books = s.books + (document to b.copy(startedAt = now / 1000))) } ?: s }
         store.update { Primary.promoted(it, document, ask.source) }
     }
 

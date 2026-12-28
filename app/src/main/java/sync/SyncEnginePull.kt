@@ -149,7 +149,10 @@ internal fun SyncEngine.pullChanges() {
                 descriptionSource = old?.descriptionSource,
                 detailsFetched = old?.detailsFetched ?: false,
                 // A book that got longer keeps the larger page count worked out for it.
-                pageCount = if (item.document in s.grewAt && (old?.pageCount ?: 0) > (item.pageCount ?: 0)) old?.pageCount else item.pageCount ?: old?.pageCount,
+                pageCount = if (item.document in s.grewAt && (old?.pageCount ?: 0) > (item.pageCount ?: 0)) old?.pageCount
+                    // One you typed, or one Readync found for its print edition, isn't replaced by the server's.
+                    else if (old?.pageCount != null && (s.extras[PrintPages.BY_HAND + item.document] != null || s.extras[PrintPages.KEPT + item.document] != null)) old.pageCount
+                    else item.pageCount ?: old?.pageCount,
                 pagesRead = old?.pagesRead,
                 finishedAt = old?.finishedAt,
                 startedAt = old?.startedAt,
@@ -421,6 +424,11 @@ internal fun SyncEngine.progressAsk(b: Book, item: LibraryBook, link: Link?, sen
     val theirs = Math.round(f * 100).toInt()
     if (kotlin.math.abs(theirs - b.percent) < 1) return null
     if (b.status == ReadStatus.FINISHED && theirs >= 98) return null
+    // Behind where the book is here (24 Dec: CrossPoint, the main source, had A Psalm for the
+    // Wild-Built at 99% then finished; Seekquel still said 26% and was offered as "went back"):
+    // another source lagging isn't a question, as with every other source (Primary.gate). Seekquel
+    // as the main source is asked through Primary instead.
+    if (f < b.percentage - 0.0005 && item.status != ReadStatus.FINISHED) return null
     if (denied == theirs) return null
     if (sendingThere || link?.lastPercent == theirs) return null
     // Libby books carry Libby's own position: no tracker's position is offered over it.
@@ -505,7 +513,11 @@ internal fun SyncEngine.pullHighlightsOnly(t: Tracker) {
 internal fun SyncEngine.pullHighlights(t: Tracker, session: Session, links: List<Link>): Int {
     var added = 0
     for (link in links) {
-        val got = t.highlights(session, link)
+        // KOnnotation's sticker mark in a note (synced through BookOrbit and the like): kept as the sticker, out of the note.
+        val got = t.highlights(session, link).map { c ->
+            val ref = io.github.prithirajn.readync.source.KoStickers.refOf(c.note) ?: return@map c
+            c.copy(note = io.github.prithirajn.readync.source.KoLabels.withoutSticker(c.note), sticker = ref)
+        }
         if (got.isEmpty()) continue
         store.update { s ->
             val ours = s.clipRemote.filterKeys { it.startsWith("${t.id}|") }.values.toSet()
@@ -602,7 +614,15 @@ internal fun SyncEngine.pullPositions() {
                     val p = t.position(session, link) ?: continue
                     val now = store.snapshot.books[book.document] ?: continue
                     val done = p.finished || p.fraction >= 0.98
-                    if (p.updatedAt <= now.timestamp) continue
+                    // Where it was when last looked at: an older place counts once, not again after you move back here.
+                    var older = false
+                    if (t.furthestWins) {
+                        val key = "place:${t.id}:${book.document}"
+                        val seen = store.snapshot.extras[key]?.toDoubleOrNull()
+                        older = p.updatedAt <= now.timestamp && FurtherPlace.counts(p, now, link, seen, store.snapshot.backAt[book.document], store.snapshot.rereads[book.document])
+                        if (seen == null || kotlin.math.abs(seen - p.fraction) >= 0.0005) store.update { s -> s.copy(extras = s.extras + (key to p.fraction.toString())) }
+                    }
+                    if (p.updatedAt <= now.timestamp && !older) continue
                     if (p.fraction <= now.percentage + 0.005 && !(done && now.status != ReadStatus.FINISHED)) continue
                     val at = System.currentTimeMillis()
                     store.update { s ->
@@ -620,7 +640,8 @@ internal fun SyncEngine.pullPositions() {
                             books = s.books + (book.document to b.copy(
                                 percentage = if (done) 1.0 else p.fraction.coerceIn(0.0, 1.0),
                                 status = if (done) ReadStatus.FINISHED else b.status ?: ReadStatus.READING,
-                                timestamp = p.updatedAt,
+                                // An older place that counts is stamped just after the book's own, so that one doesn't undo it.
+                                timestamp = if (older) b.timestamp + 1 else p.updatedAt,
                                 currentPage = null,
                                 finishedAt = if (done) b.finishedAt ?: p.updatedAt else b.finishedAt,
                             )),
@@ -1140,6 +1161,8 @@ internal fun SyncEngine.koreaderStats() {
             }
         }
     }
+    // KOReader over Wi-Fi (its XMNote export and its statistics Cloud sync to Readync's WebDAV).
+    runCatching { KoWifiReceive.statsBooks() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { found += it; where += "KOReader over Wi-Fi" }
     if (found.isEmpty()) return
     var count = 0
     store.update { s ->
@@ -1208,7 +1231,14 @@ internal fun SyncEngine.fillActivity(client: CrossPointClient) {
             // A finished book keeps its finish day when the server has none (one finished in 2021,
             // before CrossPoint, would otherwise lose it and look recently read).
             val finished = a.finishedAt ?: b.finishedAt.takeIf { b.status == ReadStatus.FINISHED }
-            val nb = b.copy(pagesRead = a.pagesRead ?: b.pagesRead, finishedAt = finished, startedAt = a.startedAt ?: b.startedAt)
+            // A finished book opened again (25 Dec: Exit Strategy, finished 20 May, opened by mistake on the
+            // reader on 22 Dec): a start after the finish isn't a new read, so it doesn't replace the start,
+            // and one already taken that way is dropped (Started is then yours to set).
+            val fin = finished?.takeIf { b.status == ReadStatus.FINISHED }
+            val started = (a.startedAt ?: b.startedAt)?.let { st -> if (fin != null && st > fin + 86_400) b.startedAt?.takeIf { it <= fin + 86_400 } else st }
+                // A reread you said yes to: the server's first-read start doesn't replace the reread's.
+                ?.let { st -> val again = s.rereads[doc]; if (again != null && b.startedAt != null && st < again - 86_400 && b.startedAt >= again - 86_400) b.startedAt else st }
+            val nb = b.copy(pagesRead = a.pagesRead ?: b.pagesRead, finishedAt = finished, startedAt = started)
             if (nb.startedAt != b.startedAt || nb.finishedAt != b.finishedAt) redated += doc
             nb
         }

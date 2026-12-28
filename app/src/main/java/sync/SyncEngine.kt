@@ -156,7 +156,7 @@ class SyncEngine(internal val store: Store) {
     }
 
     /** Notes what the sync is on now, for the "Syncing…" line. */
-    internal fun step(what: String) = store.update { it.copy(syncStep = what) }
+    internal fun step(what: String) { store.update { it.copy(syncStep = what) }; AppBusy.step(what) }
 
     /** How long each part of this sync took (part -> millis), for the line in the activity log. */
     internal val timings = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -240,7 +240,9 @@ class SyncEngine(internal val store: Store) {
                 // A sync asked for meanwhile (pulled, or the button): the rest wait, so it can start.
                 if (System.currentTimeMillis() - start > EXTRAS_BUDGET_MS || timeUp() || syncWanted) { skipped += name; return }
                 val t0 = System.currentTimeMillis()
+                AppBusy.step("Extra: $name")
                 runCatching { block() }
+                AppBusy.step(null)
                 took[name] = System.currentTimeMillis() - t0
                 // Marked only when it ran to its end inside the time it had (else it goes again next sync).
                 if (everyS > 0 && !timeUp()) store.update { it.copy(extras = it.extras + (key to nowS.toString())) }
@@ -256,7 +258,7 @@ class SyncEngine(internal val store: Store) {
             }
             // Time for every day a book moved, where nothing measured it (and again as your pace is learnt).
             // Print page counts for books you're reading that have none (crosspoint-sync's own lookup missed them).
-            extra("Print pages") { fillPrintPages() }
+            extra("Print pages") { fillPrintPages(); store.update { Journal.repaged(it) } }
             extra("Reading time worked out") { store.update { s -> ReadPace.fill(s).let { d -> if (d === s.readingDays) s else s.copy(readingDays = d) } } }
             // Your CrossPoint books' reading days, as far back as the server has them.
             extra("CrossPoint days") { crossPointDays() }
@@ -275,6 +277,10 @@ class SyncEngine(internal val store: Store) {
             extra("Stories from books", everyS = 6 * 3600L) { storiesFromEpubs() }
             // Your ARC shelves (NetGalley, Edelweiss+, BookSirens, Booksprout), each every 12 hours.
             extra("ARCs") { arcShelves(); arcAuthorWatch() }
+            // Read days a tracker didn't keep, tried again once a day.
+            extra("Dates again", everyS = 6 * 3600L) { retryDates() }
+            // Your BookFunnel library, every 12 hours.
+            extra("BookFunnel") { bookFunnelLibrary() }
             extra("Serials", everyS = 3 * 3600L) { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
@@ -377,7 +383,7 @@ class SyncEngine(internal val store: Store) {
                     ("Kobo library file" to { Primary.within("kobofile") { runCatching { pullKoboFile() } }; Unit }).takeIf {
                         io.github.prithirajn.readync.source.KoboFile.on(store.snapshot)
                     },
-                    ("KOReader highlights" to { Primary.within("koreader") { runCatching { pullKoHighlights() } }; Unit }).takeIf { store.snapshot.koHl != null || store.snapshot.koLocal != null || store.snapshot.koSsh?.enabled == true || store.snapshot.extras.containsKey(KoCalibreReceive.OK_AT) },
+                    ("KOReader highlights" to { Primary.within("koreader") { runCatching { pullKoHighlights() } }; Unit }).takeIf { KoCalibreReceive.readerOn(store.snapshot) },
                 )) { (name, pull) -> timed(name) { pull() } }
                 step("Tracker shelves")
                 // Books from trackers (Seekquel's…): each from the tracker it came from.
@@ -421,6 +427,7 @@ class SyncEngine(internal val store: Store) {
                     }
                 }
                 val reviews = timed("Reviews") { runCatching { pushReviews() }.getOrDefault(0) }
+                timed("CrossPoint ratings") { runCatching { crossPointRatings() }.onFailure { if (it is AuthException) throw it } }
                 runCatching { adoptTrackerNames(store) }
                 var msg = progress.message
                 val allHighlights = highlights + highlightsAfter
@@ -437,7 +444,7 @@ class SyncEngine(internal val store: Store) {
                 val main = progress.copy(message = msg, needsAttention = attention)
                 // Your trackers are up to date: the sync shows as done, and the extras carry on quietly.
                 val mainMs = (System.nanoTime() - startedAt) / 1_000_000
-                store.update { Shelves.recordPages(it).copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()) }
+                store.update { Shelves.recordPages(it).copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()).also { AppBusy.step(null) } }
                 runCatching { onDone?.invoke(main) }
                 // The slower extras come after your progress has gone out, so a slow or unreachable
                 // site never holds up the trackers; anything they queue goes out at the end.
@@ -467,7 +474,7 @@ class SyncEngine(internal val store: Store) {
                     offlineThisRun = false
                 }
                 onlineThisRun = null
-                store.update { Shelves.recordPages(it).copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()) }
+                store.update { Shelves.recordPages(it).copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()).also { AppBusy.step(null) } }
             }
             // Newly finished books, for the "rate it" prompt and notification.
             val finishedNow = store.snapshot.books.values
@@ -582,7 +589,7 @@ class SyncEngine(internal val store: Store) {
             store.log(null, "Sync failed: ${e.message}", error = true)
             return Result("Sync failed: ${e.message}", failed = true)
         } finally {
-            store.update { it.copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()) }
+            store.update { it.copy(running = false, syncStep = null, lastRun = System.currentTimeMillis()).also { AppBusy.step(null) } }
             lock.unlock()
         }
     }
@@ -865,8 +872,13 @@ class SyncEngine(internal val store: Store) {
             val waited = System.currentTimeMillis() - book.timestamp * 1000 > 2 * 3_600_000L
             // What the tracker has. Not readable (a bot check, a page that changed) counts as behind:
             // it used to count as caught up, and the book then quietly stopped moving there.
-            val theirs = if (tracker.readsProgress) runCatching { tracker.state(session, link).percent }.getOrNull() else null
-            val lagging = book.status != ReadStatus.FINISHED && (theirs == null || theirs < book.percent)
+            val state = if (tracker.readsProgress || book.status == ReadStatus.FINISHED) runCatching { tracker.state(session, link) }.getOrNull() else null
+            val theirs = if (tracker.readsProgress) state?.percent else null
+            // A finished book counts as behind until the tracker says Finished too (25 Dec: A Psalm for the
+            // Wild-Built finished, Goodreads left at 99% and never marked; a finish was taken as always
+            // covered by the server, which only sends progress there).
+            val lagging = if (book.status == ReadStatus.FINISHED) state?.status != ReadStatus.FINISHED
+                else theirs == null || theirs < book.percent
             if (!lagging) {
                 // Said on the book, so it's never a silent nothing.
                 val n = "Sent by your CrossPoint server (${tracker.name} has ${theirs ?: book.percent}%)"
@@ -874,12 +886,15 @@ class SyncEngine(internal val store: Store) {
                 return null
             }
             if (!waited) throw AwaitingConfirm() // kept queued: looked at again on the next syncs
-            store.log(tracker.id, "${book.displayTitle}: your CrossPoint server hadn't sent ${book.percent}% to ${tracker.name}" + (theirs?.let { " (it has $it%)" } ?: " (couldn't read what it has)") + ", so Readync did")
+            store.log(tracker.id, "${book.displayTitle}: your CrossPoint server hadn't sent " +
+                (if (book.status == ReadStatus.FINISHED) "Finished" else "${book.percent}%") + " to ${tracker.name}" +
+                (theirs?.let { " (it has $it%)" } ?: if (tracker.readsProgress) " (couldn't read what it has)" else "") + ", so Readync did")
         }
 
         val remote = tracker.state(session, link)
         // A jump still waiting to be confirmed goes out as where you were before it.
-        val filePercent = Jumps.before(store.snapshot.extras[Jumps.key(book.document)]) ?: book.percent
+        // A finished book is at the end (100%), wherever the reader last stopped (99.4%: synced just before the end).
+        val filePercent = Jumps.before(store.snapshot.extras[Jumps.key(book.document)]) ?: book.shownPercent
         // A web novel whose story has more chapters than your copy: how far through the whole story
         // you are (chapter 412 of 530), so the percentage doesn't jump about as chapters come out.
         val storyAt = WebProgress.of(store.snapshot.webNovels[book.document], filePercent)
@@ -952,7 +967,8 @@ class SyncEngine(internal val store: Store) {
                     // along in what this app last sent (trackers that can't be read back).
                     // Read back, but never below what this app itself last sent there on this read: a read-back
                     // that came back low or empty let 99% go out after 100% (StoryGraph journal, 12 Dec).
-                    val there = if (tracker.readsProgress) listOfNotNull(remote.percent, link.lastPercent).maxOrNull() else link.lastPercent
+                    val there = if (tracker.readsProgress) listOfNotNull(remote.percent, link.lastPercent).maxOrNull()
+                        else FurtherPlace.there(link.lastPercent, remote.percent.takeIf { tracker.seesFurther })
                     val behind = there != null && percent < there && !grewSince && !rereading && !forcedBack && !chosenBack
                     when {
                         // Said on the book (and once in the log), never a silent nothing: StoryGraph went
@@ -960,7 +976,7 @@ class SyncEngine(internal val store: Store) {
                         privateSkip && !stale && tracker.takesProgress && there != percent ->
                             note = "Progress isn't sent to ${tracker.name} while “Who can see updates” is Only me (Sync › Trackers › ${tracker.name})"
                         skipProgress -> Unit
-                        behind -> note = if (tracker.readsProgress) "${tracker.name} is further along ($there%)" else "${tracker.name} already has $there% from here; it isn't moved back"
+                        behind -> note = if (tracker.readsProgress || there != link.lastPercent) "${tracker.name} is further along ($there%)" else "${tracker.name} already has $there% from here; it isn't moved back"
                         // Already there: read back where possible, else what this app last sent.
                         // Already there (read back): recorded as what it has, so it shows like the others.
                         tracker.readsProgress && remote.percent == percent -> alreadyThere = true
@@ -1117,6 +1133,10 @@ class SyncEngine(internal val store: Store) {
             if (!svc.linked || !svc.enabled || svc.needsReauth) continue
             if (onlyDocument == null && resting(t.id)) continue
             val session = Session(svc.credential).also { it.visibility = svc.visibility }
+            // Understory's ratings went as stars until 5.23.1 (it counts half stars, 4★ = 8): each sent again once.
+            if (t.id == "understory" && store.snapshot.extras["understory.halves"] == null) {
+                store.update { s -> s.copy(links = s.links.mapValues { (_, l) -> if (l.service == t.id) l.copy(reviewSent = null) else l }, extras = s.extras + ("understory.halves" to "1")) }
+            }
             try {
                 for (b in books) {
                     if (io.github.prithirajn.readync.data.ownedByTracker(b, t.id)) continue

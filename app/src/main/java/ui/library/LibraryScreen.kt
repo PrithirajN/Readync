@@ -55,6 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -345,7 +348,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 }
             }
             // Seekquel's position differs for these books: one prompt each.
-            val asks = state.progressAsks.entries.mapNotNull { (d, a) -> state.books[d]?.let { it to a } }
+            val asks = state.progressAsks.entries.mapNotNull { (d, a) -> state.books[d]?.takeIf { !io.github.prithirajn.readync.sync.Primary.stale(state, it, a) }?.let { it to a } }
                 .sortedByDescending { it.first.timestamp }
             for ((b, ask) in asks.take(3)) {
                 item(key = "ask-${b.document}") {
@@ -478,7 +481,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                         if (state.running) CircularProgressIndicator(Modifier.size(24.dp), color = c.faint)
                         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             // A way forward, not only a sentence: where your books can come from, or one added by hand.
-                            Quiet("No books yet. Connect where you read (CrossPoint, Kindle, KOReader, Libby…) or add a book yourself.")
+                            Quiet(if (io.github.prithirajn.readync.Edition.full) "No books yet. Connect where you read (CrossPoint, Kindle, KOReader, Libby…) or add a book yourself." else "No books yet. Connect where you read (CrossPoint, KOReader, Kobo, Readest…) or add a book yourself.")
                             VSpace(14)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 BigButton("Add a source", { io.github.prithirajn.readync.ui.AppActions.pending.value = io.github.prithirajn.readync.ui.AppAction.Services })
@@ -844,7 +847,7 @@ private fun BookRow(book: Book, state: Snapshot, linked: List<Tracker>, modifier
             // A manga or comic volume: where you are in it.
             book.shownPlace?.let { Quiet(it, maxLines = 1, color = c.accentText) }
             VSpace(10)
-            ProgressBar(book.percentage.toFloat(), coverUrl = book.coverUrl)
+            ProgressBar(book.shownPercentage.toFloat(), coverUrl = book.coverUrl)
             VSpace(6)
             val originName = book.origin?.let { originLabel(it) }
             // Where it came from, in the same quiet line: "33% · Reading · 11h ago · from Kindle".
@@ -963,6 +966,7 @@ private fun BookSheet(
     var comparing by remember { mutableStateOf(false) }
     var highlighting by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
+    var dragTo by remember { mutableStateOf<Int?>(null) } // a percentage picked on the bar, for the progress sheet
     var addingTo by remember { mutableStateOf<String?>(null) }
     var storyLink by remember { mutableStateOf(false) }
     // The AI helpers are offered when an on-device model is set up.
@@ -973,6 +977,10 @@ private fun BookSheet(
     var catchUp by remember { mutableStateOf(false) }
     var recap by remember { mutableStateOf(false) }
     val openHistory = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    // The tracker tile opened in the Sync panel: a new match to check opens first, else none.
+    var openTracker by remember(book.document) {
+        mutableStateOf(state.links.values.firstOrNull { it.document == book.document && it.externalId != null && !it.confirmed && it.source != LinkSource.NONE }?.service)
+    }
     // A book brought in from a tracker or Kindle goes to the others, not back to where it came from.
     val origin = book.origin?.let { Trackers.byId(it) }
     val originName = book.origin?.let { originLabel(it) }
@@ -1022,7 +1030,9 @@ private fun BookSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         DeviceLabel(
                             listOfNotNull(
-                                if (ManualBooks.isManual(book)) "Physical book" else originName?.let { "From $it" } ?: "On CrossPoint",
+                                // A review copy says where it's from and what it is (25 Dec: NetGalley's audiobook ARC showed "Physical book").
+                                io.github.prithirajn.readync.source.Arcs.info(state, book.document)?.let { a -> (if (a.audio) "Audiobook" else "Ebook") + " ARC from ${a.site.title}" }
+                                    ?: if (ManualBooks.isManual(book)) "Physical book" else originName?.let { "From $it" } ?: "On CrossPoint",
                                 book.pageCount?.let { "$it pages" },
                             ).joinToString("  /  "),
                             Modifier.weight(1f).padding(start = 6.dp),
@@ -1071,29 +1081,60 @@ private fun BookSheet(
                             VSpace(6)
                             book.author?.let { Text(it, style = CpType.body.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = c.textMid, maxLines = 2) }
                             seriesLine(facts)?.let { Text(it, style = CpType.small, color = c.quiet, maxLines = 1) }
+                            // Your rating: tap or slide along the stars; hold for the review and where it goes.
+                            VSpace(10)
+                            InlineStars(book.rating, onLongPress = onRate) { r ->
+                                vm.saveReview(book.document, r, book.review) { err -> if (err != null) vm.notify("Couldn't save the rating", err, error = true) }
+                            }
                         }
                     }
                     VSpace(18)
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        RollingNumber(book.shownPercent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text,
+                    // Tap the percentage (or the page line) to update where you are; drag along the bar to pick a page.
+                    val canUpdate = !ManualBooks.isManual(book)
+                    var dragging by remember(book.document) { mutableStateOf<Float?>(null) }
+                    Row(
+                        Modifier.then(if (canUpdate) Modifier.clip(CpShapes.control).clickable(onClickLabel = "Update progress") { updating = true } else Modifier),
+                        verticalAlignment = Alignment.Bottom,
+                    ) {
+                        RollingNumber(dragging?.let { Math.round(it * 100) } ?: book.shownPercent, CpType.screenNumber.copy(fontSize = 64.sp, lineHeight = 62.sp), c.text,
                             modifier = if (io.github.prithirajn.readync.ui.theme.Look.hi) Modifier.hiMarker(bookInk.copy(alpha = if (c.isDark) 0.45f else 0.38f)) else Modifier)
                         Text("%", style = CpType.screenSmall, color = c.accentText, modifier = Modifier.padding(start = 3.dp, bottom = 9.dp))
                         Fill()
                         if (facts?.rating != null || facts?.year != null) Box(Modifier.padding(bottom = 10.dp)) { RatingLine(facts) }
                     }
                     VSpace(8)
-                    SegmentBar(book.shownPercentage.toFloat(), height = 9.dp, on = bookInk)
-                    book.pageCount?.let { total ->
-                        VSpace(6)
-                        Text("page ${(book.shownPercentage * total).toInt().coerceIn(0, total)} of $total", style = CpType.mono, color = c.quiet)
+                    var barWidth by remember { mutableStateOf(1) }
+                    Box(
+                        Modifier.fillMaxWidth().onSizeChanged { barWidth = it.width.coerceAtLeast(1) }
+                            .then(if (canUpdate) Modifier.pointerInput(book.document) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dragging = (it.x / barWidth).coerceIn(0f, 1f) },
+                                    onDragEnd = { dragging?.let { f -> dragTo = Math.round(f * 100) }; dragging = null; updating = true },
+                                    onDragCancel = { dragging = null },
+                                ) { ch, _ -> dragging = (ch.position.x / barWidth).coerceIn(0f, 1f) }
+                            } else Modifier)
+                            .padding(vertical = 6.dp),
+                    ) { SegmentBar(dragging ?: book.shownPercentage.toFloat(), height = 9.dp, on = bookInk) }
+                    val shownFraction = (dragging?.toDouble() ?: book.shownPercentage)
+                    Row(
+                        // Not clipped to a rounded shape: its corner cut the foot off the "p" of "page".
+                        Modifier.padding(top = 2.dp).then(if (canUpdate) Modifier.clickable(onClickLabel = "Update progress") { updating = true } else Modifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            book.pageCount?.let { total -> "page ${(shownFraction * total).toInt().coerceIn(0, total)} of $total" } ?: "${Math.round(shownFraction * 100)}% read",
+                            style = CpType.mono, color = c.quiet,
+                        )
+                        if (canUpdate) { HSpace(6); LucideIcon(R.drawable.lucide_pencil, Modifier.size(13.dp), c.quiet) }
                     }
-                    VSpace(16)
-                    // The everyday actions as stamps: Rate inked in the section's colour until the book is rated.
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BookStamp(R.drawable.lucide_star, book.rating?.let { SyncEngine.stars(it) } ?: "Rate", Modifier.weight(1f), filled = book.rating == null, onClick = onRate)
-                        if (!ManualBooks.isManual(book)) BookStamp(R.drawable.lucide_book_open, "Progress", Modifier.weight(1f)) { updating = true }
-                        BookStamp(R.drawable.lucide_camera, "Snap", Modifier.weight(1f)) { highlighting = true }
-                        if (allLinked.isNotEmpty()) BookStamp(R.drawable.lucide_scale, "Compare", Modifier.weight(1f)) { comparing = true }
+                    // Whether the trackers have it where you are; tap for what each says.
+                    if (allLinked.isNotEmpty()) TrackersInStep(state, book, linked) { comparing = true }
+                    // For the first few books opened: where the buttons went.
+                    val hints = state.extras[BOOK_HINTS]?.toIntOrNull() ?: 0
+                    LaunchedEffect(book.document) { if (hints < 3) vm.setExtra(BOOK_HINTS, (hints + 1).toString()) }
+                    if (hints < 3) {
+                        VSpace(6)
+                        Quiet(if (canUpdate) "Tap the % to update · tap the stars to rate · hold them to review" else "Tap the stars to rate · hold them to review", color = c.faint)
                     }
                 }
             }
@@ -1124,7 +1165,7 @@ private fun BookSheet(
                 VSpace(16)
                 RereadAskCard(book, ask, onYes = { vm.rereadYes(book.document) }, onNo = { vm.rereadNo(book.document) }, showBook = false)
             }
-            state.progressAsks[book.document]?.let { ask ->
+            state.progressAsks[book.document]?.takeIf { !io.github.prithirajn.readync.sync.Primary.stale(state, book, it) }?.let { ask ->
                 VSpace(16)
                 SeekquelProgressCard(book, ask, onUse = { vm.acceptSeekquelProgress(book.document) }, onKeep = { vm.denySeekquelProgress(book.document) }, showBook = false, kosyncOn = state.kosync != null,
                     onMoveBack = { vm.moveBackProgress(book.document) }, onAlways = { all -> vm.trustSource(if (all) null else book.document, ask.source) })
@@ -1157,8 +1198,13 @@ private fun BookSheet(
             } else if (t == 1) {
                     // Whether this book's new highlights go to Threads, with its highlights.
                     ThreadsHighlightsToggle(vm, state, book)
-                    HighlightsSection(vm, state, book)
-                    if (clipCount == 0) { VSpace(16); Quiet("No highlights yet. Snap page adds one from a photo of the page.", color = c.faint) }
+                    HighlightsSection(vm, state, book, onSnap = { highlighting = true })
+                    if (clipCount == 0) {
+                        VSpace(16)
+                        Quiet("No highlights yet. Take a photo of a page and pick the lines to keep.", color = c.faint)
+                        VSpace(8)
+                        PillButton("Snap a page", { highlighting = true })
+                    }
                 
             } else {
                     // What the book is about, and how it reads.
@@ -1173,13 +1219,9 @@ private fun BookSheet(
                     // Your journal for this book: a notebook open on its page (18 Dec: on the Book tab, not a tab of its own).
                     BookSection("Journal")
                     JournalNotebook(vm, state, book, startWriting = journalFirst)
-                    FeelCard(state.facts[book.document])
-                    // Awards it was up for, from ISFDB (SF, fantasy and horror).
-                    AwardsCard(state.facts[book.document])
-                    // The series as a whole: how it stands, and its reading order with where you are.
+                    // About the book in one card (how it feels, awards, on screen); the series after it.
+                    AboutBookCard(state, book)
                     SeriesCard(vm, state, book)
-                    // A film or series of it in the news: read it before you watch.
-                    OnScreenCard(state, book)
                 
                 BookSection("Reading")
                 // A reading session with the timer, and (with the on-device model) who's who so far.
@@ -1187,46 +1229,62 @@ private fun BookSheet(
                     // Back after a while: what was going on where you stopped, before you read on.
                     // lastReadAt is in seconds.
                     val away = ((System.currentTimeMillis() / 1000 - lastReadAt(book)) / 86_400L).toInt()
-                    if (aiReady && book.percent in 1..97 && away >= 10 && lastReadAt(book) > 0) {
-                        VSpace(12)
-                        CpCard {
-                            Column(Modifier.fillMaxWidth().clickable { catchUp = true }.padding(14.dp)) {
-                                Text("Back after $away days?", style = CpType.bodyStrong, color = c.text)
-                                Quiet("Where was I? The story up to your page, nothing past it ›")
-                            }
-                        }
-                    }
+                    // One slim row: a session, who's who, and (back after a while) where you were.
                     VSpace(12)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BigButton("\u23F1 Start a reading session", { timing = true }, Modifier.weight(1.4f), look = KeyKind.INK)
-                        if (aiReady && book.percent in 1..99) BigButton("Remind me who…", { whoIs = true }, Modifier.weight(1f), filled = false)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("\u23F1 Start a session", { timing = true }, outlined = false)
+                        if (aiReady && book.percent in 1..99) PillButton("Remind me who\u2026", { whoIs = true })
+                        if (aiReady && book.percent in 1..97 && away >= 10 && lastReadAt(book) > 0) PillButton("Back after $away days? Where was I", { catchUp = true })
                     }
                 } else {
                     // Finished: the book told in numbers, as a video or a carousel to post.
                     VSpace(12)
-                    BigButton("\u2726 Book recap: video & carousel", { recap = true }, look = KeyKind.INK)
+                    PillButton("\u2726 Book recap: video & carousel", { recap = true }, outlined = false)
                 }
                     // Where the position comes from, how the reading went, and what's linked to it.
-                    ReadingStatsCard(book, state.readingDays[book.document])
-                    BookTimeCard(book, state.readingDays[book.document])
-                    DayByDayCard(state.readingDays[book.document])
-                    FitsYourGap(book, state.readingDays[book.document])
+                    // How the reading went, in one card (it was four).
+                    ReadingDigestCard(book, state.readingDays[book.document])
                 // What's around the book (going deeper, other forms of it, your scores and cards), apart from
                 // how your reading went, which the Reading part had mixed in (UI review, 4 Dec).
                 BookSection("More around it")
                     // The author on it, podcasts, readers' discussions, and the food in it.
-                    GoDeeperCard(vm, book, aiReady)
-                    if (!book.isMangaOrComic) WebNovelCard(vm, book, state.webNovels[book.document], book.document in state.grewAt, storyLink) { storyLink = it }
-                    AudiobookCard(vm, state, book)
-                    // Your rubric scores for it (when you've set up a rubric under Activity › Rating rubric).
-                    RubricCard(vm, state, book)
-                    // The book's share cards (the cover card among them: its cover large, your stars, rubric and
-                    // review; and where you are, a boarding pass, its days stamped, its heartbeat…); and its journal page.
+                    // A row of tiles (only the ones with something for this book); one opens its card below.
                     run {
                         var cards by remember(book.document) { mutableStateOf(false) }
+                        var around by remember(book.document) { mutableStateOf<String?>(null) }
+                        val audio = remember(state.links, state.services, book.document) { vm.audiobookLinks(state, book.document).isNotEmpty() }
+                        val tiles = buildList {
+                            if (book.status == ReadStatus.FINISHED || book.percent >= 50) add(Triple("deeper", "Go deeper", R.drawable.lucide_sparkles))
+                            if (audio) add(Triple("audio", "Audiobook", R.drawable.lucide_headphones))
+                            if (!book.isMangaOrComic && state.webNovels[book.document] != null) add(Triple("web", "Web novel", R.drawable.lucide_globe))
+                            if (state.rubric.isNotEmpty() && (book.status == ReadStatus.FINISHED || book.status == ReadStatus.DNF || book.rating != null)) add(Triple("rubric", "Rubric", R.drawable.lucide_list_checks))
+                            add(Triple("cards", "Share cards", R.drawable.lucide_image))
+                        }
                         VSpace(12)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton("Share cards", { cards = true })
+                        // Only Share cards: a button, not a lone tile across the page.
+                        if (tiles.size == 1) PillButton("Share cards", { cards = true })
+                        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for ((id, label, icon) in tiles) {
+                                val on = around == id
+                                Column(
+                                    Modifier.weight(1f).clip(CpShapes.control)
+                                        .background(if (on) c.accentTint else c.surface)
+                                        .border(1.dp, if (on) c.accentRing else c.hairline, CpShapes.control)
+                                        .clickable(onClickLabel = label) { if (id == "cards") cards = true else around = if (on) null else id }
+                                        .padding(vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    LucideIcon(icon, Modifier.size(20.dp), if (on) c.accentText else c.text)
+                                    VSpace(4)
+                                    Text(label, style = CpType.small.copy(fontSize = 11.sp), color = if (on) c.accentText else c.textMid, maxLines = 1)
+                                }
+                            }
+                        }
+                        when (around) {
+                            "deeper" -> GoDeeperCard(vm, book, aiReady)
+                            "audio" -> AudiobookCard(vm, state, book)
+                            "web" -> WebNovelCard(vm, book, state.webNovels[book.document], book.document in state.grewAt, storyLink) { storyLink = it }
+                            "rubric" -> RubricCard(vm, state, book)
                         }
                         if (cards) BookCardsSheet(state, book) { cards = false }
                     }
@@ -1244,14 +1302,6 @@ private fun BookSheet(
                             BigButton("Send to my trackers", { vm.sendHeld(book.document) }, enabled = allLinked.any { it.id != book.origin })
                         }
                     }
-                } else if (linked.isNotEmpty()) {
-                    VSpace(16)
-                    BigButton("Sync this book now", { vm.syncBook(book.document); onClose() })
-                    val anyPaused = linked.any { state.link(it.id, book.document)?.source == io.github.prithirajn.readync.data.LinkSource.NONE }
-                    if (anyPaused) {
-                        VSpace(8)
-                        BigButton("Enable all trackers for this book", { vm.enableAllTrackers(book.document) }, filled = false)
-                    }
                 }
                 VSpace(20)
                 if (linked.isEmpty() && !book.held) {
@@ -1262,15 +1312,24 @@ private fun BookSheet(
                         else -> "Link a tracker under Sync first."
                     })
                 }
-                // Several first matches to check: confirm them together once you've looked.
+                // The trackers as a row of tiles, a dot each for how it stands; one opens below for its match and what to do.
                 val unconfirmed = linked.filter { t -> state.link(t.id, book.document)?.let { it.externalId != null && !it.confirmed && it.source != LinkSource.NONE } == true }
-                if (unconfirmed.size > 1) {
-                    BigButton("All ${unconfirmed.size} matches are right", { vm.confirmAllMatches(book.document) })
-                    VSpace(12)
-                }
                 if (linked.isNotEmpty()) CpCard {
-                    linked.forEachIndexed { i, t ->
-                        if (i > 0) RowDivider()
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)) {
+                        if (!book.held) TrackersInStep(state, book, linked) { comparing = true }
+                        VSpace(10)
+                        TrackerTiles(state, book, linked, openTracker) { id -> openTracker = if (openTracker == id) null else id }
+                        VSpace(12)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!book.held) PillButton("Sync this book now", { vm.syncBook(book.document); onClose() }, outlined = false)
+                            if (linked.any { state.link(it.id, book.document)?.source == LinkSource.NONE }) PillButton("Turn all on", { vm.enableAllTrackers(book.document) })
+                            if (unconfirmed.size > 1) PillButton("All ${unconfirmed.size} matches are right", { vm.confirmAllMatches(book.document) })
+                            if (!book.held) PillButton("Compare", { comparing = true })
+                        }
+                    }
+                    linked.forEachIndexed { _, t ->
+                        if (t.id != openTracker) return@forEachIndexed
+                        RowDivider()
                         val link = state.link(t.id, book.document)
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1300,6 +1359,12 @@ private fun BookSheet(
                                         Text("Is this the right book? Nothing is sent to ${t.name} until you confirm.", style = CpType.small, color = c.warn)
                                     }
                                     link?.takeIf { it.externalId != null }?.note?.let { Quiet(it, color = c.faint) }
+                                    WaitingSend.of(state, t.id, book)?.let { w ->
+                                        VSpace(4)
+                                        Text(WaitingSend.text(w), style = CpType.small, color = c.warn)
+                                        VSpace(6)
+                                        PillButton("Send now", { vm.syncBook(book.document) })
+                                    }
                                     // What was sent there: progress from → to, pages, highlights; tap for earlier ones.
                                     val history = state.sent[io.github.prithirajn.readync.data.Link.key(t.id, book.document)].orEmpty()
                                     history.lastOrNull()?.let { last ->
@@ -1420,7 +1485,7 @@ private fun BookSheet(
     if (whoIs) WhoIsSheet(vm, book) { whoIs = false }
     if (catchUp) CatchUpSheet(vm, book) { catchUp = false }
     if (recap) BookRecapSheet(vm, state, state.books[book.document] ?: book) { recap = false }
-    if (updating) UpdateProgressSheet(vm, book) { updating = false }
+    if (updating) UpdateProgressSheet(vm, book, startPercent = dragTo) { updating = false; dragTo = null }
     addingTo?.let { first -> AddToTrackerSheet(vm, book, first) { addingTo = null } }
     bookAction?.let { a ->
         if (a == BookAction.DNF) DnfSheet(vm, state, book, onClose = { bookAction = null }, onMarked = {
@@ -1667,42 +1732,6 @@ private fun DeviceKey(icon: Int, label: String, modifier: Modifier = Modifier, s
             VSpace(4)
             Text(label, style = CpType.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = keyText(kind), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
-}
-
-/**
- * One of a book's everyday actions as a stamp: an outline with its icon and word that inks in under
- * your finger, the icon giving a little hop; [filled] inks it in the section's colour over its second ink.
- */
-@Composable
-private fun BookStamp(icon: Int, label: String, modifier: Modifier = Modifier, filled: Boolean = false, onClick: () -> Unit) {
-    val c = Cp.colors
-    val view = androidx.compose.ui.platform.LocalView.current
-    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val ink by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f), label = "stampInk")
-    val hop by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f), label = "stampHop")
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 18.dp, topEnd = 7.dp, bottomEnd = 18.dp, bottomStart = 7.dp)
-    val fg = if (filled) c.onAccent else androidx.compose.ui.graphics.lerp(c.text, c.accentText, ink)
-    Column(
-        modifier
-            .height(66.dp)
-            .graphicsLayer { scaleX = 1f - 0.05f * ink; scaleY = 1f - 0.05f * ink }
-            .drawBehind {
-                if (filled) drawShape(shape, c.keyEdge, androidx.compose.ui.geometry.Offset(1.5.dp.toPx(), 3.dp.toPx()))
-            }
-            .clip(shape)
-            .background(if (filled) c.accent else c.accentTint.copy(alpha = 0.25f + 0.75f * ink))
-            .drawBehind {
-                if (!filled) drawShape(shape, c.text.copy(alpha = 0.22f * (1f - ink)), stroke = 1.5.dp.toPx())
-            }
-            .clickable(source, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label) { Haptics.tick(view); onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        LucideIcon(icon, Modifier.size(19.dp).graphicsLayer { translationY = -4.dp.toPx() * hop; rotationZ = -10f * hop }, fg)
-        VSpace(5)
-        Text(label, style = CpType.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

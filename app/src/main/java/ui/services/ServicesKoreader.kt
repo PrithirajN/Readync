@@ -393,11 +393,12 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
         val methods = listOf(
             KoWay("local", "KOReader on this phone or tablet", "Its own files, no plugin. Everything: where you are, highlights, notes, bookmarks, rating and review, every sync.", state.koLocal != null, localCard),
             KoWay("calibre", "KOReader's Calibre connection", "Kindle, Kobo, PocketBook or another Android. Nothing to install: everything comes in each time you tap Connect in KOReader, on your Wi-Fi or this phone's hotspot.", calibreOn) { KoCalibreCard(vm, state) },
+            KoWay("wifi", "KOReader's highlight export and Cloud sync", "Kindle, Kobo, PocketBook or another Android. Nothing to install: Export highlights sends every book's highlights, notes, status and reading time to this phone; Cloud sync sends its reading statistics.", state.extras.containsKey(io.github.prithirajn.readync.sync.KoWifiReceive.OK_AT)) { KoWifiCard(vm, state) },
             KoWay("ssh", "Over Wi-Fi with KOReader's SSH server", "Kindle, Kobo or PocketBook at home. Nothing to install: everything, every sync while the reader is awake on your Wi-Fi, and your CrossPoint highlights go back to KOReader.", state.koSsh != null) { KoSshCard(vm, state) },
             KoWay("cloud", "A sync plugin on Koofr or WebDAV", "HighlightSync or AnnotationSync in KOReader, uploading to your storage. Highlights and notes from anywhere (with AnnotationSync, where you are too).", state.koHl != null, cloudCard),
         )
         val where = state.extras[KO_WHERE]
-        val recommended = when (where) { "here" -> listOf("local"); "reader" -> listOf("calibre", "ssh"); "plugin" -> listOf("cloud"); else -> emptyList() }
+        val recommended = when (where) { "here" -> listOf("local"); "reader" -> listOf("calibre", "wifi", "ssh"); "plugin" -> listOf("cloud"); else -> emptyList() }
         val inUse = methods.filter { it.on }
         val suggested = recommended.mapNotNull { id -> methods.firstOrNull { it.id == id && !it.on } }
         val others = methods.filter { !it.on && it !in suggested }
@@ -431,6 +432,12 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
                     VSpace(12)
                 }
             }
+        }
+        // KOReader plugins (KOnnotation's labels and stickers, Pencil's handwriting): from KOReader's own files.
+        if (state.koLocal != null || state.koSsh != null) {
+            KoSection("KOReader plugins")
+            KoPluginsCard(vm, state)
+            VSpace(12)
         }
         if (state.koHlUnmatched.isNotEmpty()) {
             VSpace(10)
@@ -994,7 +1001,8 @@ internal fun KoCalibreCard(vm: AppViewModel, state: Snapshot) {
     val x = state.extras
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val until = x[io.github.prithirajn.readync.sync.KoCalibreReceive.UNTIL]?.toLongOrNull() ?: 0L
-    val listening = until > now
+    // Left behind by an update or a stopped app: not listening, whatever "until" says.
+    val listening = until > now && io.github.prithirajn.readync.sync.KoCalibreReceive.running
     // The minutes left kept current while listening.
     androidx.compose.runtime.LaunchedEffect(until) { while (until > System.currentTimeMillis()) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(20_000) }; now = System.currentTimeMillis() }
     var pw by remember { mutableStateOf(x[io.github.prithirajn.readync.sync.KoCalibreReceive.PASSWORD] ?: "") }
@@ -1036,6 +1044,66 @@ internal fun KoCalibreCard(vm: AppViewModel, state: Snapshot) {
     }
 }
 
+
+/**
+ * KOReader over Wi-Fi with nothing installed (24 Dec): its "Export highlights › XMNote" and its
+ * WebDAV cloud storage (the statistics Cloud sync), both pointed at this phone (KoWifiReceive).
+ */
+@Composable
+internal fun KoWifiCard(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val x = state.extras
+    val R = io.github.prithirajn.readync.sync.KoWifiReceive
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val until = x[R.UNTIL]?.toLongOrNull() ?: 0L
+    // Left behind by an update or a stopped app: not listening, whatever "until" says.
+    val listening = until > now && R.running
+    androidx.compose.runtime.LaunchedEffect(until) { while (until > System.currentTimeMillis()) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(20_000) }; now = System.currentTimeMillis() }
+    var pw by remember { mutableStateOf(x[R.PASSWORD] ?: "") }
+    var how by remember { mutableStateOf(false) }
+    val ips = remember(listening) { R.addresses() }
+    val port = io.github.prithirajn.readync.source.KoWifi.PORT
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            Text("KOReader's highlight export and Cloud sync", style = CpType.label, color = c.text)
+            VSpace(4)
+            Quiet("Nothing to install on the reader. KOReader's own Export highlights (its XMNote choice) sends each book's highlights, notes, status and reading time per day to this phone; its Cloud sync (WebDAV) sends its reading statistics. On the same Wi-Fi or this phone's hotspot.")
+            val okAt = x[R.OK_AT]?.toLongOrNull()
+            x[R.INFO]?.let { info -> VSpace(8); Quiet(info + (okAt?.let { " \u00B7 ${ago(it)}" } ?: ""), color = c.faint) }
+            x[R.ERROR]?.let { VSpace(6); Quiet(it, color = c.errorText) }
+            VSpace(10)
+            if (listening) {
+                val left = ((until - now) / 60_000L).coerceAtLeast(0) + 1
+                Quiet("Listening, about $left min left. This phone: " + (ips.joinToString(" or ").ifEmpty { "not on Wi-Fi: join the reader's Wi-Fi or turn on this phone's hotspot" }) + ", port $port.", color = c.textMid)
+                VSpace(8)
+                PillButton("Stop listening", { vm.koWifiStop() })
+            } else {
+                PillButton("Receive from KOReader", { vm.koWifiStart() }, outlined = false)
+            }
+            VSpace(8)
+            PillButton(if (how) "Hide the steps" else "How to set up KOReader", { how = !how })
+            if (how) {
+                val ip = ips.firstOrNull() ?: "this phone's address"
+                VSpace(8)
+                Text("Highlights, notes, status and reading time", style = CpType.bodyStrong, color = c.text)
+                Quiet("Once: KOReader's top menu \u203A Tools \u203A Export highlights \u203A Choose formats and services \u203A XMNote \u203A Set XMNote IP: $ip")
+                Quiet("Each time: tap Receive from KOReader here, then in KOReader Export highlights \u203A Export from all books in history (or one book's \u201CExport all notes in current book\u201D). A gesture can run it in one swipe.")
+                Quiet("Colours, styles and exact places: also tick Json in Choose formats and services. After an export, in KOReader's Cloud storage open Readync (set up as below) \u203A + \u203A Upload file, and pick the .json in KOReader's clipboard folder. Newer KOReader can do it by itself: Json \u203A Upload to cloud storage \u203A Readync. Each highlight then keeps its style and colour, at its place in the book.")
+                Quiet("Not carried this way: KOnnotation's label names, stickers, handwriting; use KOReader's Calibre connection or SSH for those.", color = c.faint)
+                VSpace(10)
+                Text("Reading statistics", style = CpType.bodyStrong, color = c.text)
+                Quiet("Once: KOReader's Cloud storage \u203A + \u203A WebDAV: address http://$ip:$port, any user name, the password below (or any, if none). Then Reading statistics \u203A Settings \u203A Cloud sync: pick it.")
+                Quiet("Each time: Receive from KOReader here, then Reading statistics \u203A Synchronize now. Any file you Upload in KOReader's Cloud storage comes here too.")
+                Quiet("The phone's address can change; if KOReader can't connect, check the one shown here while listening.", color = c.faint)
+                VSpace(10)
+                CpTextField(pw, { pw = it; vm.setExtra(R.PASSWORD, it.takeIf { v -> v.isNotBlank() }) }, "WebDAV password (optional)", placeholder = "Asked of KOReader's Cloud storage")
+            }
+        }
+    }
+}
+
+/** Whether KOReader's own data comes in by any of its ways: a folder here, a sync plugin, SSH, Calibre or its exports. */
+internal fun koReaderOn(state: Snapshot): Boolean = state.koSsh != null || io.github.prithirajn.readync.sync.KoCalibreReceive.readerOn(state)
 
 /** Where you read in KOReader, as picked on the KOReader page ("here", "reader", "plugin"), in [Snapshot.extras]. */
 internal const val KO_WHERE = "ko.where"

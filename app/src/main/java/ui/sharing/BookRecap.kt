@@ -415,7 +415,10 @@ object BookRecap {
         if (review != null) slide(0.35f) { cv ->
             Ink.line(cv, title, 90f, 140f, f.interBold, 34f, Ink.DIM, w - 180f)
             Ink.line(cv, "MY TAKE", 90f, 250f, f.mono, 30f, Ink.DIM, w - 180f, spacing = 0.16f)
-            d.rating?.let { Ink.line(cv, stars(it), 90f, 370f, f.interBold, 84f, Ink.SIGNAL, w - 180f, spacing = 0.08f) }
+            d.rating?.let {
+                val sw = drawStars(cv, it, 90f, 370f, 84f, w - 400f, Ink.SIGNAL, f.interBold)
+                Ink.line(cv, ratingLabel(it), 90f + sw + 30f, 370f, f.interBold, 60f, Ink.SIGNAL, 200f)
+            }
             val rp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.lora; color = Ink.TEXT }
             val top = if (d.rating != null) 450f else 320f
             Ink.text(cv, Ink.fit(review, rp, CW - 180, (1200 - top).toInt(), 56f, 30f, 1.35f), 90f, top)
@@ -423,7 +426,7 @@ object BookRecap {
             slide(0.35f) { cv ->
                 Ink.line(cv, title, 90f, 140f, f.interBold, 34f, Ink.DIM, w - 180f)
                 Ink.line(cv, "MY RATING", 90f, 250f, f.mono, 30f, Ink.DIM, w - 180f, spacing = 0.16f)
-                Ink.line(cv, stars(r), 84f, 560f, f.interBold, 190f, Ink.SIGNAL, w - 160f, spacing = 0.04f)
+                drawStars(cv, r, 90f, 560f, 170f, w - 180f, Ink.SIGNAL, f.interBold)
                 Ink.line(cv, "${if (r % 1.0 == 0.0) r.toInt().toString() else r.toString()} out of 5", 94f, 700f, f.interBold, 84f, Ink.TEXT, w - 180f)
             }
         }
@@ -710,21 +713,12 @@ object BookRecap {
             val r = d.rating
             val y = if (review != null) 560f else 900f
             if (r != null) {
-                // To the nearest half (a 4.8 shows five), with the exact number after.
-                val halves = Math.round(r * 2).toInt().coerceIn(0, 10)
-                val full = halves / 2; val half = halves % 2 == 1
-                val total = full + if (half) 1 else 0
-                val size = 150f
-                for (i in 0 until total) {
-                    val k = settle((lt - 0.25f - i * 0.18f) / 0.45f)
-                    if (k <= 0f) continue
-                    cv.save(); cv.translate(160f + i * 175f, y - size * 0.35f); cv.scale(k, k)
-                    Ink.line(cv, if (i == full) "½" else "★", 0f, size * 0.35f, f.interBold, size, Ink.SIGNAL, 300f, Paint.Align.CENTER)
-                    cv.restore()
-                }
-                // The exact number after the last star, once they've all landed.
-                val kn = ease((lt - 0.25f - total * 0.18f) / 0.45f)
-                if (kn > 0f) Ink.line(cv, ratingLabel(r), 160f + total * 175f - 40f, y + size * 0.3f, f.interBold, size * 0.6f, Ink.alpha(Ink.SIGNAL, (255 * kn).toInt()), 300f)
+                // Each star filled as far as the rating goes (a 4.8: four, and the fifth to 80%), landing
+                // one by one; the exact number after them, all inside the frame.
+                val size = 130f
+                val sw = drawStars(cv, r, 110f, y + size * 0.3f, size, w - 400f, Ink.SIGNAL, f.interBold) { i -> settle((lt - 0.25f - i * 0.18f) / 0.45f) }
+                val kn = ease((lt - 0.25f - 5 * 0.18f) / 0.45f)
+                if (kn > 0f && review != null) Ink.line(cv, ratingLabel(r), 110f + sw + 36f, y + size * 0.3f, f.interBold, size * 0.6f, Ink.alpha(Ink.SIGNAL, (255 * kn).toInt()), 220f)
                 if (review == null) {
                     val k = ease((lt - 1.4f) / 0.5f)
                     Ink.line(cv, "${if (r % 1.0 == 0.0) r.toInt().toString() else r.toString()} out of 5", 104f, y + 140f, f.inter, 48f, Ink.alpha(Ink.TEXT, (255 * k).toInt()), w - 200f)
@@ -861,7 +855,12 @@ fun BookRecapSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () ->
                                 } else {
                                     val list = slides
                                     if (list == null) CircularProgressIndicator(Modifier.size(28.dp), color = c.accent, strokeWidth = 2.dp)
-                                    else LazyRow(
+                                    else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    // Each picture whole on screen (25 Dec: sized by height only, a 4:5 picture was wider
+                                    // than the phone, so its left and right were cut off and it looked broken).
+                                    val ratio = BookRecap.CW.toFloat() / BookRecap.CH
+                                    val itemH = minOf(maxHeight * 0.92f, maxWidth * 0.86f / ratio)
+                                    LazyRow(
                                         Modifier.fillMaxSize(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         contentPadding = PaddingValues(horizontal = 4.dp),
@@ -871,7 +870,7 @@ fun BookRecapSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () ->
                                             val picks = xPick
                                             val n = picks?.indexOf(i)?.takeIf { it >= 0 }?.plus(1)
                                             Box(
-                                                Modifier.fillMaxHeight(0.92f).aspectRatio(BookRecap.CW.toFloat() / BookRecap.CH)
+                                                Modifier.height(itemH).aspectRatio(ratio)
                                                     .then(if (picks != null) Modifier.bouncyClickable(RoundedCornerShape(14.dp), onClickLabel = if (n != null) "Leave out" else "Pick for X") {
                                                         Haptics.tick(view)
                                                         xPick = if (n != null) picks - i else if (picks.size < XPost.MAX_PICTURES) picks + i else picks
@@ -890,6 +889,7 @@ fun BookRecapSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () ->
                                                 ) { Text(n?.toString() ?: "", style = CpType.bodyStrong, color = if (n != null) c.onAccent else androidx.compose.ui.graphics.Color.White) }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

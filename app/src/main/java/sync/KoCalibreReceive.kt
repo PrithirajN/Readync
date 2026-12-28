@@ -30,6 +30,18 @@ import java.io.File
  * [Snapshot.extras]: the password, and how the last one went.
  */
 object KoCalibreReceive {
+    /** Whether something came in this way, or by KOReader's exports ([KoWifiReceive]): both are kept here and read by the KOReader sync. */
+    fun received(s: io.github.prithirajn.readync.data.Snapshot): Boolean =
+        s.extras.containsKey(OK_AT) || s.extras.containsKey(KoWifiReceive.OK_AT)
+
+    /**
+     * Whether KOReader's own data comes in by any of its ways: a folder here, a sync plugin, SSH, Calibre
+     * or its exports. The one place that says so: the sync had its own list without the exports, so books
+     * received that way alone never reached the library (28 Dec).
+     */
+    fun readerOn(s: io.github.prithirajn.readync.data.Snapshot): Boolean =
+        s.koHl != null || s.koLocal != null || s.koSsh?.enabled == true || received(s)
+
     const val PASSWORD = "koCal.password"
     const val INFO = "koCal.info"
     const val OK_AT = "koCal.okAt"
@@ -39,6 +51,9 @@ object KoCalibreReceive {
     internal const val NOTE = 7311
     private const val WORK = "ko-calibre-receive"
     const val MINUTES = 15
+
+    /** True only while this app's listener runs (an update or a stopped app leaves "until" behind; this says it's gone). */
+    @Volatile var running = false
 
     /** Received books' settings files, kept until read: "<dir>/index.json" (key -> file, time) and the files. */
     @Volatile var dir: File? = null
@@ -59,7 +74,7 @@ object KoCalibreReceive {
     internal fun note(context: Context, text: String): ForegroundInfo {
         channel(context)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_sync)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
             .setContentTitle("Waiting for KOReader")
             .setContentText(text)
             .setOngoing(true)
@@ -69,15 +84,18 @@ object KoCalibreReceive {
     }
 
     /** Keeps what came in, replacing what an earlier connection brought for the same files. */
+    fun save(r: KoCalibre.Received) = saveItems(r.items, r.deviceName)
+
+    /** Keeps books' settings files (also from KOReader's XMNote export over Wi-Fi, [KoWifiReceive]). */
     @Synchronized
-    fun save(r: KoCalibre.Received) {
+    fun saveItems(items: List<KoCalibre.Item>, device: String) {
         val d = dir ?: return
         d.mkdirs()
         val idx = index()
-        for (it in r.items) {
+        for (it in items) {
             val name = Integer.toHexString(it.key.hashCode()) + "-" + it.key.length + ".lua"
             File(d, name).writeText(it.text)
-            idx.put(it.key, JSONObject().put("file", name).put("time", it.time).put("device", r.deviceName))
+            idx.put(it.key, JSONObject().put("file", name).put("time", it.time).put("device", device))
         }
         File(d, "index.json").writeText(idx.toString())
     }
@@ -139,6 +157,7 @@ class KoCalibreWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 store.log(null, "KOReader (Calibre connection): ${e.message}", error = true)
             }
         })
+        KoCalibreReceive.running = true
         try {
             withContext(Dispatchers.IO) { listener.start() }
             while (System.currentTimeMillis() < until && !isStopped) {
@@ -146,6 +165,7 @@ class KoCalibreWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 if (got > 0) runCatching { setForeground(KoCalibreReceive.note(applicationContext, "Received from KOReader $got time${if (got == 1) "" else "s"}. Still listening.")) }
             }
         } finally {
+            KoCalibreReceive.running = false
             listener.stop()
             runCatching { lock?.release() }
             store.update { it.copy(extras = it.extras - KoCalibreReceive.UNTIL) }

@@ -22,7 +22,7 @@ class FirstRunTest {
         assertEquals(listOf("koreader", "paper"), FirstRun.reads(s))
         assertEquals("storygraph", FirstRun.tracker(s))
         assertEquals(null, FirstRun.tracker(s.copy(extras = mapOf(FirstRun.TRACKER to "none"))))
-        assertEquals(AppAction.ServicePage("kosync"), FirstRun.goTo("koreader"))
+        assertEquals(AppAction.ServicePage("kohl"), FirstRun.goTo("koreader"))
         assertEquals(AppAction.ServicePage("link:kobo"), FirstRun.goTo("kobo"))
         assertEquals(AppAction.AddBook, FirstRun.goTo("paper"))
     }

@@ -604,7 +604,7 @@ private fun EditManualSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
  * further there.
  */
 @Composable
-fun UpdateProgressSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
+fun UpdateProgressSheet(vm: AppViewModel, book: Book, startPercent: Int? = null, onClose: () -> Unit) {
     val c = Cp.colors
     val pages = book.pageCount
     // The page now: the one kept, unless the place has moved on from it since (a source reported further).
@@ -614,7 +614,8 @@ fun UpdateProgressSheet(vm: AppViewModel, book: Book, onClose: () -> Unit) {
     }
     var byPage by remember { mutableStateOf(pages != null) }
     var value by remember {
-        mutableStateOf((if (pages != null) pageNow else book.percent).toString())
+        // Picked on the bar: that place, to check and save.
+        mutableStateOf((startPercent?.let { sp -> if (pages != null) Math.round(sp / 100.0 * pages).toInt().coerceIn(0, pages) else sp } ?: if (pages != null) pageNow else book.percent).toString())
     }
     var status by remember { mutableStateOf<ReadStatus?>(null) }
     var busy by remember { mutableStateOf(false) }

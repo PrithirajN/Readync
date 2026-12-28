@@ -25,6 +25,8 @@ object Diagnostics {
         val s = store.snapshot
         val out = StringBuilder()
         fun line(x: String = "") { out.append(x).append('\n') }
+        // Gathering stops looking things up after this, so the file comes in seconds, not minutes.
+        val deadline = System.currentTimeMillis() + 20_000
         val version = runCatching {
             val p = context.packageManager.getPackageInfo(context.packageName, 0)
             "${p.versionName} (${if (Build.VERSION.SDK_INT >= 28) p.longVersionCode else @Suppress("DEPRECATION") p.versionCode.toLong()})"
@@ -53,7 +55,7 @@ object Diagnostics {
         }
         line()
         // KOReader's side (11 Dec): where its plugin's files are read from and what was last seen there. No sign-ins.
-        if (s.koHl != null || s.koLocal != null || s.kosync != null || s.koSsh != null) {
+        if (KoCalibreReceive.readerOn(s) || s.kosync != null || s.koSsh != null) {
             line("== KOReader")
             s.koHl?.let { a ->
                 val host = runCatching { java.net.URI(a.server.trim()).host }.getOrNull() ?: "?"
@@ -79,8 +81,12 @@ object Diagnostics {
                 val session = Session(s.service(id).credential)
                 val links = s.links.values.filter { it.service == id && it.externalId != null }
                     .mapNotNull { l -> s.books[l.document]?.let { b -> l to b } }
-                    .sortedByDescending { it.second.timestamp }.take(8)
+                    // Only books being listened to, or touched in the last two weeks: each one reads its whole
+                    // book copy to line text up with audio, the slowest part of gathering (25 Dec).
+                    .filter { (_, b) -> b.status == io.github.prithirajn.readync.data.ReadStatus.READING || System.currentTimeMillis() / 1000 - b.timestamp < 14 * 86_400L }
+                    .sortedByDescending { it.second.timestamp }.take(4)
                 for ((l, b) in links) {
+                    if (System.currentTimeMillis() > deadline) { line("(the rest skipped: out of time)"); break }
                     line("${b.title} (${id}): here ${pc(b.percentage)} · last sent ${l.lastPercent ?: "-"}%")
                     A.of(session, l)?.let { line("    your point: text ${pc(it.text)} = audio ${pc(it.audio)}") }
                     val map = A.chapterMap(session, l.externalId)
@@ -106,34 +112,50 @@ object Diagnostics {
         for ((k, v) in s.extras.filterKeys { it.startsWith("jump.") || it.startsWith("k:") || it.startsWith("metron.") || it.startsWith("feeds.") }) line("$k = ${v.take(80)}")
         line()
         // What the trackers asked about say right now, for the books being read (or touched in the last month).
-        for (id in probe) {
-            val tr = Trackers.byId(id) ?: continue
-            val svc = s.service(id)
-            line("== Live from ${tr.name}")
-            if (!svc.linked) { line("not linked"); line(); continue }
-            val session = Session(svc.credential)
-            val now = System.currentTimeMillis() / 1000
-            val links = s.links.values.filter { it.service == id && it.externalId != null }
-                .mapNotNull { l -> s.books[l.document]?.let { b -> l to b } }
-                .filter { (_, b) -> b.status == io.github.prithirajn.readync.data.ReadStatus.READING || now - b.timestamp < 30 * 86_400L }
-                .sortedByDescending { it.second.timestamp }.take(12)
-            if (links.isEmpty()) line("no matched books being read")
-            if (id == "storygraph") line("in-browser requests: ${io.github.prithirajn.readync.net.InBrowser.note()}")
-            var sameErrors = 0
-            var lastError: String? = null
-            for ((l, b) in links) {
-                // The same error twice: the rest would only repeat it (and each can take a while).
-                if (sameErrors >= 2) { line("(the rest skipped: same error)"); break }
-                val r = runCatching { tr.state(session, l) }
-                r.exceptionOrNull()?.message?.let { m -> if (m == lastError) sameErrors++ else { lastError = m; sameErrors = 1 } }
-                line("${b.title}: here ${b.status} ${b.percent}% · there " + r.fold({ "${it.status} ${it.percent ?: "-"}%" }, { "ERROR ${it.javaClass.simpleName}: ${it.message?.take(200)}" }))
-                // What the tracker itself holds for it, where it can say (field names and values, no keys).
-                runCatching { tr.diagnose(session, l) }.getOrNull()?.let { line("    $it") }
+        // Trackers and books looked up side by side, inside a time limit (25 Dec: one at a time,
+        // gathering took minutes, mostly StoryGraph's pages for finished books that agreed anyway).
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        try {
+            val sections = probe.map { id -> pool.submit<String> { liveSection(id, s, pool, deadline) } }
+            for (f in sections) {
+                val left = deadline + 5_000 - System.currentTimeMillis()
+                out.append(runCatching { f.get(left.coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrElse { "== Live\n(out of time)\n\n" })
             }
-            line()
-        }
+        } finally { pool.shutdownNow() }
         line("== Sync log (newest first, ${s.log.size})")
         for (e in s.log.sortedByDescending { it.time }.take(600)) line("${t(e.time / 1000)} ${if (e.error) "!" else " "} ${e.service ?: "-"}: ${e.message}")
+        return out.toString()
+    }
+
+    private fun liveSection(id: String, s: io.github.prithirajn.readync.data.Snapshot, pool: java.util.concurrent.ExecutorService, deadline: Long): String {
+        val out = StringBuilder()
+        fun line(x: String = "") { out.append(x).append('\n') }
+        val tr = Trackers.byId(id) ?: return ""
+        val svc = s.service(id)
+        line("== Live from ${tr.name}")
+        if (!svc.linked) { line("not linked"); line(); return out.toString() }
+        val session = Session(svc.credential)
+        val now = System.currentTimeMillis() / 1000
+        val links = s.links.values.filter { it.service == id && it.externalId != null }
+            .mapNotNull { l -> s.books[l.document]?.let { b -> l to b } }
+            .filter { (_, b) -> b.status == io.github.prithirajn.readync.data.ReadStatus.READING || now - b.timestamp < 30 * 86_400L }
+            .sortedByDescending { it.second.timestamp }.take(12)
+        if (links.isEmpty()) line("no matched books being read")
+        if (id == "storygraph") line("in-browser requests: ${io.github.prithirajn.readync.net.InBrowser.note()}")
+        val rows = links.map { (l, b) ->
+            pool.submit<String> {
+                if (System.currentTimeMillis() > deadline) return@submit "${b.title}: (skipped: out of time)\n"
+                val r = runCatching { tr.state(session, l) }
+                val row = StringBuilder("${b.title}: here ${b.status} ${b.percent}% · there " + r.fold({ "${it.status} ${it.percent ?: "-"}%" }, { "ERROR ${it.javaClass.simpleName}: ${it.message?.take(200)}" }) + "\n")
+                // What the tracker itself holds, only where it disagrees or failed (the details are slow to read).
+                val st = r.getOrNull()
+                val agrees = st != null && st.status == b.status && (st.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED || st.percent == null || kotlin.math.abs(st.percent - b.percent) <= 1)
+                if (!agrees && System.currentTimeMillis() < deadline) runCatching { tr.diagnose(session, l) }.getOrNull()?.let { row.append("    $it\n") }
+                row.toString()
+            }
+        }
+        for (f in rows) out.append(runCatching { f.get((deadline + 3_000 - System.currentTimeMillis()).coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrElse { "(one book skipped: out of time)\n" })
+        line()
         return out.toString()
     }
 }

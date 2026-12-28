@@ -162,7 +162,7 @@ class BookEditor(private val store: Store) {
         }
         putBook(b.copy(pageCount = pages))
         // Typed by you: the hardcover lookup leaves it alone (cleared, it's looked up again).
-        store.update { st -> st.copy(extras = if (pages != null) st.extras + (PrintPages.BY_HAND + document to "1") else st.extras - (PrintPages.BY_HAND + document)) }
+        store.update { st -> Journal.repaged(st.copy(extras = if (pages != null) st.extras + (PrintPages.BY_HAND + document to "1") else st.extras - (PrintPages.BY_HAND + document))) }
     }
 
     fun dates(document: String, tzOffsetMinutes: Int): BookDates? {
@@ -245,8 +245,17 @@ class BookEditor(private val store: Store) {
             )
             // Its highlights (from every reader) come along, so they show and send under the one book.
             fun moved(l: List<io.github.prithirajn.readync.source.Clipping>) = if (l.none { it.document == duplicate }) l else l.map { if (it.document == duplicate) it.copy(document = into) else it }
+            // What's kept per book under its id (an ARC's site and dates, BookFunnel, a web novel's story…)
+            // moves too, where the book kept has none of its own (25 Dec: a merged NetGalley ARC lost its label).
+            val extras = s.extras.entries.fold(s.extras) { e, (k, v) ->
+                if (!k.endsWith(".$duplicate")) e else {
+                    val nk = k.removeSuffix(duplicate) + into
+                    if (nk in e) e - k else e - k + (nk to v)
+                }
+            }
             s.copy(
                 books = s.books - duplicate + (into to merged),
+                extras = extras,
                 links = links,
                 pending = s.pending.filterValues { it.document != duplicate },
                 cpClips = moved(s.cpClips), koClips = moved(s.koClips), kindleClips = moved(s.kindleClips), libbyClips = moved(s.libbyClips), hooplaClips = moved(s.hooplaClips), everandClips = moved(s.everandClips),

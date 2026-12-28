@@ -90,14 +90,18 @@ import io.github.prithirajn.readync.ui.theme.CpType
 /** Something that can be added under Sources: a place you read in, with what it does. */
 internal class SourceChoice(val name: String, val note: String, val tags: List<String>, val group: Int, val pick: () -> Unit)
 
-internal val GROUPS = listOf("Reading apps", "Your own servers", "Stores and libraries", "Manga and comics", "Review copies and web novels")
+internal val GROUPS = listOf("Readers and reading apps", "Your own servers", "Stores and libraries", "Manga and comics", "ARC reviews", "Web novels")
 
-/** Which group a source goes in: 0 reading apps, 1 your own servers, 2 stores and libraries, 3 manga and comics. */
-internal fun groupOf(id: String) = when (id) {
-    "audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex", "storyteller" -> 1
-    "kindle", "libby", "audible", "hoopla", "everand", "spotify", "storytel" -> 2
-    "mihon" -> 3
-    "arcs", "webfollows" -> 4
+/**
+ * Which group a source goes in: 0 readers and reading apps, 1 your own servers, 2 stores and libraries,
+ * 3 manga and comics, 4 ARC reviews (one per site, "arc:<site>"), 5 web novels ("web:<site>").
+ */
+internal fun groupOf(id: String) = when {
+    id in setOf("audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex", "storyteller") -> 1
+    id in setOf("kindle", "libby", "audible", "hoopla", "everand", "spotify", "storytel", "bookfunnel") -> 2
+    id == "mihon" -> 3
+    id.startsWith("arc:") -> 4
+    id.startsWith("web:") -> 5
     else -> 0
 }
 
@@ -106,11 +110,17 @@ internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: Li
     val brings = "\u2190 Brings in"; val both = "\u21C4 Two-way"
     val fixed = mapOf(
         "kindle" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
-        "hoopla" to listOf(brings, "Highlights"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
-        "kosync" to listOf(both), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings), "kobofile" to listOf(brings, "Highlights"),
-        "arcs" to listOf(brings, "Beta"), "webfollows" to listOf(both),
+        "hoopla" to listOf(brings, "Highlights"), "bookfunnel" to listOf(brings, "Your library"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
+        "kosync" to listOf(both), "kohl" to listOf(brings, "Highlights"), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings), "kobofile" to listOf(brings, "Highlights"),
     )
-    val out = unset.map { (id, name, note) -> SourceChoice(name, note, fixed[id].orEmpty(), groupOf(id)) { onPage(id) } } +
+    val out = unset.map { (id, name, note) ->
+        val tags = fixed[id] ?: when {
+            id.startsWith("arc:") -> listOf(brings, "Beta")
+            id.startsWith("web:") -> listOf(if (id == "web:novelupdates") brings else both)
+            else -> emptyList()
+        }
+        SourceChoice(name, note, tags, groupOf(id)) { onPage(id) }
+    } +
         apps.map { t ->
             val tags = buildList {
                 add(if (t.writes && t.bringsPositions) both else if (!t.writes) brings else "\u2192 Sends")
@@ -141,7 +151,7 @@ internal fun AddSourceSheet(choices: List<SourceChoice>, onClose: () -> Unit) {
             Quiet("Where you read or listen. \u21C4 Two-way: your place goes there and theirs comes back. \u2190 Brings in: your reading there comes here. Your library: books you read only there come in too.")
             VSpace(10)
             var query by remember { mutableStateOf("") }
-            CpTextField(query, { query = it }, "Search", placeholder = "Kindle, audiobooks, highlights…")
+            CpTextField(query, { query = it }, "Search", placeholder = if (io.github.prithirajn.readync.Edition.full) "Kindle, audiobooks, highlights…" else "Kobo, audiobooks, highlights…")
             val q = query.trim().lowercase()
             val shown = if (q.isEmpty()) choices else choices.filter { ch ->
                 ch.name.lowercase().contains(q) || ch.note.lowercase().contains(q) || ch.tags.any { it.lowercase().contains(q) } || GROUPS[ch.group].lowercase().contains(q)

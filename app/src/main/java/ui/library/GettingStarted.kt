@@ -59,12 +59,13 @@ private fun answeredSteps(s: Snapshot): List<Step>? {
             "kobo", "pocketbook" -> s.service(r).linked
             "mihon" -> s.mihon != null || s.mangaLinks.sendPair != null
             "paper" -> s.books.isNotEmpty()
+            "koreader" -> linkedSource || io.github.prithirajn.readync.sync.KoCalibreReceive.readerOn(s)
             else -> linkedSource
         }
         val name = names[r] ?: "where you read"
         out += Step(if (r == "paper") "Add the book you're reading" else "Connect $name", when (r) {
             "crosspoint" -> "Sign in to CrossPoint Sync"
-            "koreader" -> "AnnotationSync (WebDAV or Koofr) brings your books in; KOSync keeps their places"
+            "koreader" -> "Its books, highlights and notes, with nothing to install on the reader"
             "paper" -> "A photo of its cover or barcode"
             "mihon" -> "Its backups, on this phone or another"
             else -> "Readync reads where you are, nothing else"

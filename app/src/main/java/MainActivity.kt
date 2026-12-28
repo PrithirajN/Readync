@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        waitingForAnswer = false
         io.github.prithirajn.readync.ui.InBrowserPage.restore(this)
         io.github.prithirajn.readync.ai.LocalModel.onScreen = true
         // The recent-apps card wears the same icon colour as the app (not the one it was opened from).
@@ -69,14 +70,53 @@ class MainActivity : ComponentActivity() {
         }, "mihon-send-open").start()
     }
 
+    /** Set when you leave the app yourself (Home, Recents), not when it opens something on top of itself. */
+    private var leftApp = false
+
+    /**
+     * Set while something the app opened for an answer is on top (Google sign-in, a file picker…).
+     * Android calls onUserLeaveHint for those too, and switching the launcher entry then closed the
+     * task with Google's consent screen in it ("Cancelled by user", vivo, 26 Dec).
+     */
+    private var waitingForAnswer = false
+
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        waitingForAnswer = true
+        @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun startIntentSenderForResult(intent: android.content.IntentSender, requestCode: Int, fillInIntent: Intent?, flagsMask: Int, flagsValues: Int, extraFlags: Int, options: Bundle?) {
+        waitingForAnswer = true
+        @Suppress("DEPRECATION") super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags, options)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!waitingForAnswer) leftApp = true
+    }
+
     override fun onStop() {
         super.onStop()
         io.github.prithirajn.readync.ai.LocalModel.onScreen = false
-        // The icon's colour changes only once you've left the app (and not on a rotation).
-        if (!isChangingConfigurations) io.github.prithirajn.readync.ui.IconSwitcher.apply(this)
+        // The icon's colour changes only once you've really left the app: Home, Recents or Back out of it
+        // (onUserLeaveHint, finishing). Not when a picker or another app opens on top of it for a moment:
+        // turning off the launcher entry that opened the task can close it, picker and all (vivo, 24 Dec).
+        // Nor while the Play Books scan has Play Books on top: switching the icon closed Readync (26 Dec).
+        val scanning = io.github.prithirajn.readync.sync.PlayBooksWatcher.scanning.value || io.github.prithirajn.readync.sync.PlayBooksWatcher.sending.value
+        if (!isChangingConfigurations && !scanning && (leftApp || isFinishing)) io.github.prithirajn.readync.ui.IconSwitcher.apply(this)
+        leftApp = false
         // Leaving the app: the last changes written out (off the screen's thread).
         val app = application as ReadyncApp
         Thread({ runCatching { app.store.flush() } }, "store-flush").start()
+    }
+
+    override fun onDestroy() {
+        // Backed out of the app: the sample library goes with it. The process often lives on, and it would
+        // have been there next time in place of your own books, with nothing syncing meanwhile (27 Dec).
+        if (isFinishing) (application as ReadyncApp).store.let { if (it.demo != null) it.endDemo() }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

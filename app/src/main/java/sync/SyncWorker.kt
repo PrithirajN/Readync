@@ -197,7 +197,7 @@ object Notices {
                 nm.notify(
                     300 + (r.key.hashCode() and 0xFFFF),
                     NotificationCompat.Builder(context, RELEASES)
-                        .setSmallIcon(R.drawable.lucide_book_open)
+                        .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle(title)
                         .setContentText(
                             if (r.kind == "author") "New from ${r.series}" + (r.number?.let { " \u00B7 $it" } ?: "")
@@ -214,7 +214,7 @@ object Notices {
                 nm.notify(
                     299,
                     NotificationCompat.Builder(context, RELEASES)
-                        .setSmallIcon(R.drawable.lucide_book_open)
+                        .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle("${news.size - 3} more new and upcoming")
                         .setContentText(news.drop(3).take(4).joinToString(", ") { it.first.title })
                         .setContentIntent(openApp(context, MainActivity.ACTION_RELEASES, code = 29))
@@ -237,7 +237,7 @@ object Notices {
             nm.notify(
                 500 + (item.id.hashCode() and 0xFFFF),
                 NotificationCompat.Builder(context, SFF)
-                    .setSmallIcon(R.drawable.lucide_sparkles)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_sparkles)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle(item.aiHeadline ?: item.title)
                     .setContentText(listOfNotNull(item.source.substringBefore(" ·"), item.matchedLibraryBook?.substringAfter(": ", "")?.takeIf { it.isNotBlank() }).joinToString(" · "))
                     .setContentIntent(openStory(context, item.id, 50 + i))
@@ -277,7 +277,7 @@ object Notices {
             nm.notify(
                 id,
                 NotificationCompat.Builder(context, PRICES)
-                    .setSmallIcon(R.drawable.lucide_bell)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle((if (firstTime) "Now at $shop: " else "Back in stock at $shop: ") + book.displayTitle)
                     .setContentText(listOfNotNull(
                         io.github.prithirajn.readync.util.Format.wholeRupees(p.price ?: 0.0, cur(doc)), p.format,
@@ -297,7 +297,7 @@ object Notices {
             nm.notify(
                 id,
                 NotificationCompat.Builder(context, PRICES)
-                    .setSmallIcon(R.drawable.lucide_bell)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle("${book.displayTitle} is $price")
                     // "was": the lowest it had been before (what the drop is measured from), not the cover price.
                     .setContentText(listOfNotNull(shop, p.format, store.snapshot.priceWatch[doc]?.history?.filter { it.at < p.at && it.inStock }?.mapNotNull { it.price }?.minOrNull()
@@ -314,7 +314,7 @@ object Notices {
         if (shown >= 2) nm.notify(
             898,
             NotificationCompat.Builder(context, PRICES)
-                .setSmallIcon(R.drawable.lucide_bell)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("$shown price alerts")
                 .setContentText("Deals › Alerts has them all")
                 .setGroup(PRICE_GROUP).setGroupSummary(true)
@@ -325,7 +325,7 @@ object Notices {
         if (more > 0) nm.notify(
             899,
             NotificationCompat.Builder(context, PRICES)
-                .setSmallIcon(R.drawable.lucide_bell)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("$more more price alert${if (more == 1) "" else "s"}")
                 .setContentText("All of them are under Deals › Alerts")
                 .setContentIntent(openApp(context, MainActivity.ACTION_DEALS, ALERTS_DOC, 899))
@@ -351,7 +351,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             900 + (t.post.url.hashCode() and 0x3FF),
             NotificationCompat.Builder(context, SHARED)
-                .setSmallIcon(R.drawable.lucide_bell)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text + if (t.books.isNotEmpty()) "\nAdd them to Want to Read or track their prices on Discover › Catalogs › From posts." else ""))
@@ -374,7 +374,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             950 + ((r.document ?: r.message).hashCode() and 0x3FF),
             NotificationCompat.Builder(context, SHARED)
-                .setSmallIcon(R.drawable.lucide_bell)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle(r.message)
                 .setContentText(now)
                 .setStyle(NotificationCompat.BigTextStyle().bigText("$now\n$after"))
@@ -391,7 +391,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             (if (deals) 950 else 900) + (id.hashCode() and 0x3FF),
             NotificationCompat.Builder(context, SHARED)
-                .setSmallIcon(R.drawable.lucide_bell)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_bell)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle(title)
                 .setContentText(why)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(why))
@@ -415,7 +415,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             900 + ((service + what).hashCode() and 0xFFFF),
             NotificationCompat.Builder(context, POSTS)
-                .setSmallIcon(R.drawable.ic_stat_sync)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("Posted to $service")
                 .setContentText(what)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(what))
@@ -433,7 +433,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             800 + (book.document.hashCode() and 0xFFFF),
             NotificationCompat.Builder(context, COPIES)
-                .setSmallIcon(R.drawable.lucide_book_open)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle(if (copy != null) "Kept a copy of ${book.displayTitle}" else "No copy of ${book.displayTitle} yet")
                 .setContentText(
                     if (copy != null) "From ${copy.server}, for the lines around your quotes"
@@ -460,7 +460,7 @@ object Notices {
         NotificationManagerCompat.from(context).notify(
             499,
             NotificationCompat.Builder(context, SFF)
-                .setSmallIcon(R.drawable.lucide_sparkles)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_sparkles)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle("Your probe is back from $where")
                 .setContentText(listOfNotNull("$stories ${if (stories == 1) "story" else "stories"}", book?.let { "and a find: ${it.title}" }).joinToString(" "))
                 .setContentIntent(openStory(context, null, 49))
@@ -491,7 +491,7 @@ object Notices {
             nm.notify(
                 1,
                 NotificationCompat.Builder(context, SIGN_IN)
-                    .setSmallIcon(R.drawable.ic_stat_sync)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle("Sign in again")
                     .setContentText("${result.needsAttention.joinToString(", ")} stopped syncing until you sign in again.")
                     .setContentIntent(openApp(context, MainActivity.ACTION_SERVICES))
@@ -508,7 +508,7 @@ object Notices {
                 nm.notify(
                     2,
                     NotificationCompat.Builder(context, PROBLEMS)
-                        .setSmallIcon(R.drawable.lucide_triangle_alert)
+                        .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_triangle_alert)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle("Sync had a problem")
                         .setContentText(result.message)
                         .setStyle(NotificationCompat.BigTextStyle().bigText(result.message))
@@ -524,7 +524,7 @@ object Notices {
         sffNews(context, store)
         probeBack(context, store)
         // Another source has a different position: that book's trackers wait for your choice, so say so (once per position).
-        val asks = store.snapshot.progressAsks
+        val asks = store.snapshot.progressAsks.filter { (d, a) -> store.snapshot.books[d]?.let { io.github.prithirajn.readync.sync.Primary.stale(store.snapshot, it, a) } != true }
         // A jump back is said once (not again with every page turned below it); one further along, once per position.
         fun askKey(d: String, a: io.github.prithirajn.readync.data.ProgressAsk, st: io.github.prithirajn.readync.data.Snapshot) =
             if (st.books[d]?.let { a.fraction < it.percentage } == true) "${a.source}|back" else "${a.source}|${a.percent}"
@@ -539,7 +539,7 @@ object Notices {
                     nm.notify(
                         300 + (doc.hashCode() and 0xFFFF),
                         NotificationCompat.Builder(context, POSITIONS)
-                            .setSmallIcon(R.drawable.lucide_book_open)
+                            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                             .setContentTitle(if (back) "${Primary.name(a.source)} went back to ${a.percent}%" else "${Primary.name(a.source)} has a different position")
                             .setContentText(if (back) "${b.displayTitle}: kept at ${b.percent}%. Open the book to use the new position or keep this one."
                                 else "${b.displayTitle}: ${a.percent}% there, ${b.percent}% here. Its trackers wait until you choose.")
@@ -562,7 +562,7 @@ object Notices {
                     nm.notify(
                         300 + ("reread:$doc".hashCode() and 0xFFFF),
                         NotificationCompat.Builder(context, POSITIONS)
-                            .setSmallIcon(R.drawable.lucide_book_open)
+                            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                             .setContentTitle("Reading it again?")
                             .setContentText("${b.displayTitle} is at ${a.percent}% on ${Primary.name(a.source)}. It stays finished until you say yes.")
                             .setContentIntent(openApp(context, MainActivity.ACTION_OPEN_BOOK, doc, code = 40 + i))
@@ -583,7 +583,7 @@ object Notices {
                 nm.notify(
                     100 + (doc.hashCode() and 0xFFFF),
                     NotificationCompat.Builder(context, FINISHED)
-                        .setSmallIcon(R.drawable.lucide_book_open)
+                        .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                         .setContentTitle("You finished $title")
                         .setContentText("Rate it, and your rating and review go to your trackers.")
                         .setContentIntent(openApp(context, MainActivity.ACTION_RATE, doc, code = 10 + i))

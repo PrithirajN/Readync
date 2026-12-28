@@ -46,9 +46,13 @@ object Exports {
     /** Each book here with its highlights and notes, in reading order (where in the book, then when). */
     fun books(s: Snapshot): List<Pair<Book, List<Highlights.Item>>> =
         s.books.values.filter { !it.held }.mapNotNull { b ->
-            val items = Highlights.forBook(s, b.document).filter { it.clip.text.isNotBlank() }
+            // A handwritten note goes out only once you've marked it to send (its words checked).
+            val items = Highlights.forBook(s, b.document).filter { it.clip.text.isNotBlank() &&
+                !(io.github.prithirajn.readync.source.KoPencil.isNote(it.clip.id) && SpoilerCheck.blocked(s, it.clip.id)) }
+            // KOReader plugins' labels go along as you chose (and in the form you see them), or not at all.
+            val labels = io.github.prithirajn.readync.source.KoPluginPrefs.exportLabels(s.extras)
             if (items.isEmpty()) null
-            else b to items.sortedWith(compareBy<Highlights.Item> { it.clip.percent ?: 2.0 }.thenBy { it.clip.createdAt })
+            else b to items.map { it.copy(clip = it.clip.copy(tag = if (labels) io.github.prithirajn.readync.source.KoPluginPrefs.shown(s.extras, it.clip.tag) else null)) }.sortedWith(compareBy<Highlights.Item> { it.clip.percent ?: 2.0 }.thenBy { it.clip.createdAt })
         }
 
     private fun isNote(id: String) = KoHighlightSync.isNote(id)
@@ -239,7 +243,7 @@ object Exports {
         val c = i.clip
         val out = ArrayList<JSONObject>()
         val day = if (c.createdAt > 0) java.time.Instant.ofEpochSecond(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() else null
-        val where = listOfNotNull(chapterName(c), HighlightPosition.label(c), day, i.from).joinToString(" · ")
+        val where = listOfNotNull(c.tag, chapterName(c), HighlightPosition.label(c), day, i.from).joinToString(" · ")
         if (isNote(c.id)) {
             out += block("callout", JSONObject().put("rich_text", rich(c.text.trim())).put("icon", JSONObject().put("type", "emoji").put("emoji", "📝")))
         } else {
@@ -336,7 +340,7 @@ object Exports {
         for (i in items) {
             val c = i.clip
             val day = if (c.createdAt > 0) java.time.Instant.ofEpochSecond(c.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() else null
-            val where = listOfNotNull(chapterOf(c)?.let { "[${io.github.prithirajn.readync.source.WebChapters.label(it).replace("]", ")")}](${it.url})" } ?: c.chapter?.takeIf { it.isNotBlank() }, HighlightPosition.label(c), day).joinToString(" · ")
+            val where = listOfNotNull(chapterOf(c)?.let { "[${io.github.prithirajn.readync.source.WebChapters.label(it).replace("]", ")")}](${it.url})" } ?: c.chapter?.takeIf { it.isNotBlank() }, HighlightPosition.label(c), day, c.tag).joinToString(" · ")
             if (isNote(c.id)) {
                 appendLine("> [!note] Note" + (if (where.isNotBlank()) " · $where" else ""))
                 c.text.trim().lines().forEach { appendLine("> $it") }

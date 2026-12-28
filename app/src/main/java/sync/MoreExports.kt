@@ -103,7 +103,7 @@ object MoreExports {
     // ---- the text of a highlight ----
 
     private fun isNote(i: Highlights.Item) = KoHighlightSync.isNote(i.clip.id)
-    private fun place(i: Highlights.Item) = listOfNotNull(i.clip.chapter, i.clip.page?.let { "p. $it" }, i.clip.percent?.let { "${Math.round(it * 100)}%" }).joinToString(" · ").ifBlank { null }
+    private fun place(i: Highlights.Item) = listOfNotNull(i.clip.tag, i.clip.chapter, i.clip.page?.let { "p. $it" }, i.clip.percent?.let { "${Math.round(it * 100)}%" }).joinToString(" · ").ifBlank { null }
     private fun byLine(b: Book) = listOfNotNull(b.displayTitle, b.author).joinToString(" — ")
     private fun day(sec: Long) = java.time.Instant.ofEpochSecond(sec).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
 

@@ -244,6 +244,37 @@ object QuoteCard {
         cv.drawText(text, left, y, p)
     }
 
+    /** Where a sticker sits on a card. */
+    enum class StickerAt(val label: String) { BOTTOM_RIGHT("Bottom right"), BOTTOM_LEFT("Bottom left"), TOP_RIGHT("Top right") }
+
+    /**
+     * [card] with a KOnnotation sticker stuck on it: [sticker] about a fifth of the card wide, at
+     * [at], tilted a little as if pressed on by hand, with a soft shadow. A new picture; [card] is left as it is.
+     */
+    fun withSticker(card: Bitmap, sticker: Bitmap, at: StickerAt = StickerAt.BOTTOM_RIGHT): Bitmap {
+        val out = card.copy(Bitmap.Config.ARGB_8888, true)
+        val cv = Canvas(out)
+        val side = out.width * 0.2f
+        val scale = side / maxOf(sticker.width, sticker.height).toFloat()
+        val w = sticker.width * scale
+        val h = sticker.height * scale
+        val margin = out.width * 0.05f
+        val left = if (at == StickerAt.BOTTOM_LEFT) margin else out.width - margin - w
+        val top = if (at == StickerAt.TOP_RIGHT) margin + out.height * 0.04f else out.height - margin - h - out.height * 0.04f
+        cv.save()
+        cv.rotate(if (at == StickerAt.BOTTOM_LEFT) -7f else 7f, left + w / 2, top + h / 2)
+        val dst = RectF(left, top, left + w, top + h)
+        // A soft shadow under it, from its own outline.
+        val shadow = sticker.extractAlpha()
+        cv.drawBitmap(shadow, null, RectF(dst.left + 4, dst.top + 8, dst.right + 4, dst.bottom + 8), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x40000000; maskFilter = android.graphics.BlurMaskFilter(14f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        })
+        cv.drawBitmap(sticker, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        cv.restore()
+        shadow.recycle()
+        return out
+    }
+
     /** Draws the card. Blocking; call off the main thread. */
     fun render(
         context: Context?, content0: Content, look: Look, cover: Bitmap?, coverSeed: Int?, mark: Boolean = true, size: Size = Size.POST,

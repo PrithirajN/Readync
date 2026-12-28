@@ -83,7 +83,7 @@ object UpdateNotice {
             androidx.core.app.NotificationManagerCompat.from(c).notify(
                 7_950,
                 androidx.core.app.NotificationCompat.Builder(c, "app-update")
-                    .setSmallIcon(io.github.prithirajn.readync.R.drawable.lucide_book_open)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(io.github.prithirajn.readync.R.drawable.lucide_book_open)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle("Readync ${f.version} is out")
                     .setContentText("You have ${current()}. Tap to see what's new.")
                     .setContentIntent(Notices.openApp(c, null, null, 95))

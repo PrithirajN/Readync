@@ -120,7 +120,9 @@ internal fun TrackerName(t: Tracker) {
 // Where your reading is recorded (shelves, dates, stars, reviews), not where you read. Open Library,
 // Literal and BookWyrm joined on 4 Dec: they had been listed under Sources. Google Books stays a source
 // (it is Play Books, where you read, with its place both ways).
-internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm", "kitsu", "neodb", "popfeed", "understory", "oku")
+internal val BOOK_TRACKERS = setOf("hardcover", "fable", "pagebound", "storygraph", "goodreads", "seekquel", "librarything", "microblog", "openlibrary", "literal", "bookwyrm", "kitsu", "neodb", "popfeed", "understory", "oku",
+    // Embertale only receives (progress, finishes, ratings, reading time): a tracker, not a source (25 Dec).
+    "embertale")
 internal fun isBookTracker(t: Tracker) = t.id in BOOK_TRACKERS
 
 /** Which way a reading app goes: both ways, or only bringing your place in. */
@@ -194,7 +196,10 @@ internal fun AvailableRow(t: Tracker, onServer: Boolean = false, onLink: () -> U
 @Composable
 internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose: () -> Unit, onUnlink: () -> Unit) {
     var previewing by remember { mutableStateOf(false) }
-    if (previewing) ImportPreviewSheet(vm, t) { previewing = false }
+    if (previewing) {
+        if (t.id == io.github.prithirajn.readync.trackers.GoogleBooksTracker.id) GooglePicksSheet(vm, state, t) { previewing = false }
+        else ImportPreviewSheet(vm, t) { previewing = false }
+    }
     val c = Cp.colors
     val svc = state.service(t.id)
     val waiting = state.pending.values.count { it.service == t.id }
@@ -226,7 +231,7 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
 
             // What's happening, only when there's something to say.
             val status = listOfNotNull(
-                if (t.id in state.serverLinked) "Also linked on your CrossPoint server: it sends your CrossPoint books to ${t.name}, and Readync sends the rest (Kindle, Libby, Audible, KOReader, physical books), so nothing goes twice." else null,
+                if (t.id in state.serverLinked) "Also linked on your CrossPoint server: it sends your CrossPoint books to ${t.name}, and Readync sends the rest (${if (io.github.prithirajn.readync.Edition.full) "Kindle, Libby, Audible, " else ""}KOReader, physical books), so nothing goes twice." else null,
                 if (waiting > 0) "$waiting book${if (waiting == 1) "" else "s"} waiting to sync" + (if (failed > 0) ", $failed retrying" else "") else null,
                 if (review > 0) "Match needed: ${io.github.prithirajn.readync.sync.Health.titles(state, toMatch)}. Nothing goes to ${t.name} until ${if (review == 1) "it's" else "they're"} confirmed." else null,
             )
@@ -256,8 +261,15 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                 }
             }
 
+            // Google Books: progress only through the Play Books screen reader, and books put on shelves by hand.
+            if (t.id == io.github.prithirajn.readync.trackers.GoogleBooksTracker.id) {
+                VSpace(16)
+                PlayBooksReaderRow(vm, t, state)
+                VSpace(12)
+                BigButton("Choose shelves for your Play Books books", { previewing = true }, filled = false)
+            }
             // Without CrossPoint, what you read in this app is the point: offered first.
-            if (state.account == null && t.readsLibrary && !svc.importReading) {
+            if (state.account == null && t.readsLibrary && !svc.importReading && t.id != io.github.prithirajn.readync.trackers.GoogleBooksTracker.id) {
                 VSpace(16)
                 CpCard {
                     Column(Modifier.padding(16.dp)) {

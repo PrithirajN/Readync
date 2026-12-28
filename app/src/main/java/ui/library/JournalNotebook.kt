@@ -162,20 +162,13 @@ internal fun JournalNotebook(vm: AppViewModel, state: Snapshot, book: Book, star
                 Writing(vm, book, handStyle, pencil, ink, startWriting, Modifier.onRules(), onKept = { id -> fresh = id; Haptics.thud(view, 0.45f) })
             }
         }
-        VSpace(12)
+        // One slim line under the notebook (it was two rows): the page as a picture, and asking after a session.
+        VSpace(10)
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton("Journal page", { picture = true })
             HSpace(12)
-            Quiet("This book's page as a picture, to keep or share.", Modifier.weight(1f), color = c.faint, maxLines = 2)
-        }
-        VSpace(12)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Ask after I read", style = CpType.bodyStrong, color = c.text)
-                Quiet("A notification when a reading session ends: tap a feeling or write a line right there.", color = c.faint)
-            }
-            HSpace(12)
-            CpToggle(Journal.asks(state), { Journal.setAsks(vm.store, it) }, "Ask after I read")
+            Text("Ask after I read", style = CpType.small, color = c.textMid, modifier = Modifier.weight(1f), maxLines = 1)
+            CpToggle(Journal.asks(state), { Journal.setAsks(vm.store, it) }, "Ask after I read: a notification when a reading session ends, to tap a feeling or write a line")
         }
     }
     editing?.let { e -> JournalEditSheet(vm, book, e) { editing = null } }

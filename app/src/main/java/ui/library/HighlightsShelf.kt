@@ -268,7 +268,7 @@ fun LazyListScope.highlightShelf(
                 VSpace(6)
                 Quiet(
                     if (query.isNotBlank()) "Search looks in passages, notes, chapters, titles and authors."
-                    else "Highlights from CrossPoint, Kindle and Libby land here on their own. For a paper book, open it and use Snap page.",
+                    else "Highlights from ${if (io.github.prithirajn.readync.Edition.full) "CrossPoint, Kindle and Libby" else "CrossPoint, KOReader and Kobo"} land here on their own. For a paper book, open it and use Snap page.",
                 )
             }
         }
@@ -464,10 +464,15 @@ private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () ->
         Column(Modifier.weight(1f)) {
             val said = item.clip.text.trim().removePrefix("\u2018").removePrefix("\u201C").removeSuffix("\u2019").removeSuffix("\u201D")
             val passageStyle = CpType.body.copy(fontFamily = CpType.section.fontFamily, fontSize = CpType.body.fontSize * 1.08f, lineHeight = CpType.body.lineHeight * (if (hi) 1.3f else 1.12f))
-            // Highlighter: the passage marked line by line as you marked it, in the book's colour.
-            if (hi) HiMarkedPassage(
+            // As the reader drew it (KOReader's style and colour), when it says; else, in the Highlighter
+            // look, the passage marked line by line in the book's colour.
+            val look = rememberClipLook(item.clip)
+            if (hasLook(look)) StyledPassage(said, look, item.clip.id.hashCode(), passageStyle, c.text, maxLines = 7)
+            else if (hi) HiMarkedPassage(
                 said, ink.copy(alpha = if (c.isDark) 0.32f else 0.3f), seed = item.clip.id.hashCode(), style = passageStyle, color = c.text, maxLines = 7,
             ) else Text(said, style = passageStyle, color = c.text, maxLines = 7, overflow = TextOverflow.Ellipsis)
+            ClipPicture(item.clip, Modifier.padding(top = 8.dp))
+            ClipSticker(item.clip, Modifier.padding(top = 6.dp))
             item.clip.note?.let {
                 VSpace(6)
                 Row(verticalAlignment = Alignment.Top) {
@@ -478,6 +483,7 @@ private fun HighlightRow(item: Highlights.Item, coverUrl: String?, onOpen: () ->
             }
             VSpace(6)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ClipTag(item.clip, ink, Modifier.weight(1f, fill = false).padding(end = 8.dp))
                 item.clip.chapter?.takeIf { it.isNotBlank() }?.let { ch ->
                     Text(
                         ch, style = CpType.mono.copy(fontSize = 11.sp), color = c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,

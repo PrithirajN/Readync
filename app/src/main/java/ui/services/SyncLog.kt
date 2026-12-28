@@ -154,7 +154,10 @@ fun DiagnosticsRow(onLog: (() -> Unit)?) {
                     val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching {
                             val app = context.applicationContext as io.github.prithirajn.readync.ReadyncApp
-                            io.github.prithirajn.readync.sync.Diagnostics.build(context, app.store)
+                            // Held as a background job if you leave while it gathers (25 Dec: closed for its CPU at 07:33).
+                            io.github.prithirajn.readync.sync.AppBusy.track(app, "Gathering diagnostics") {
+                                io.github.prithirajn.readync.sync.Diagnostics.build(context, app.store)
+                            }
                         }.getOrElse { "Couldn't gather diagnostics: ${it.message}" }
                     }
                     gathering = false

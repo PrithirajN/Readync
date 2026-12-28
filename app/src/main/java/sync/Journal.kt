@@ -95,6 +95,26 @@ object Journal {
         s.copy(journal = if (list.isEmpty()) s.journal - document else s.journal + (document to list))
     }
 
+    /**
+     * Entries' pages worked out again from their percent when the book's print page count changed
+     * (25 Dec: Binti's count went from crosspoint-sync's 311 to 112, and an entry at 20% still said
+     * p.61, after the p.49 you're on now). Only for books whose place comes as a percent (no reader
+     * page), so a page the reader itself gave is never changed. Same snapshot when nothing moved.
+     */
+    fun repaged(s: io.github.prithirajn.readync.data.Snapshot): io.github.prithirajn.readync.data.Snapshot {
+        var changed = false
+        val j = s.journal.mapValues { (doc, list) ->
+            val b = s.books[doc]
+            val n = b?.pageCount?.takeIf { it > 0 }
+            if (b == null || n == null || b.currentPage != null) list
+            else list.map { e ->
+                val want = e.percent?.takeIf { it > 0 }?.let { Math.round(it * n).toInt().coerceIn(1, n) }
+                if (want != null && e.page != null && e.page != want) { changed = true; e.copy(page = want) } else e
+            }
+        }
+        return if (changed) s.copy(journal = j) else s
+    }
+
     /** One line for the entry's place: "p. 143 · 72%", "72%", or null. */
     fun placeLabel(e: JournalEntry): String? = listOfNotNull(
         e.page?.let { "p. $it" },
@@ -173,7 +193,7 @@ object Journal {
         NotificationManagerCompat.from(context).notify(
             id,
             NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_sync)
+                .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                 .setContentTitle(title)
                 .setContentText("How did it go? Tap an answer or write a line for your journal.")
                 .setContentIntent(open)
@@ -206,7 +226,7 @@ object Journal {
             nm.notify(
                 id,
                 NotificationCompat.Builder(context, CHANNEL)
-                    .setSmallIcon(R.drawable.ic_stat_sync)
+                    .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
                     .setContentTitle("In your journal")
                     .setContentText("${preset ?: said} · $title")
                     .setTimeoutAfter(4000)

@@ -209,6 +209,13 @@ object Primary {
             }
             if (source == primary) {
                 if (!moved(ob, nb)) continue
+                // Finished there, but at a place behind this one (Seekquel's Read with a stale 26%): the
+                // book is finished at the furthest place, never moved back.
+                if (nb.status == ReadStatus.FINISHED && nb.percentage < ob.percentage) {
+                    books()[doc] = nb.copy(percentage = ob.percentage, timestamp = maxOf(nb.timestamp, ob.timestamp))
+                    fresh += doc
+                    continue
+                }
                 val grew = new.grewAt[doc] != old.grewAt[doc] || new.webNovels[doc]?.ongoing == true
                 val drop = ob.percentage - nb.percentage
                 if (drop > BIG_DROP && nb.status != ReadStatus.FINISHED && !grew && !nb.isMangaOrComic && !trusted(new, doc, source)) {
@@ -310,6 +317,10 @@ object Primary {
             }
         }
         if (sameAsHere.isNotEmpty()) sameAsHere.forEach { asks().remove(it) }
+        run {
+            val now = new.copy(books = books ?: new.books, primaries = primaries ?: new.primaries)
+            (asks ?: new.progressAsks).filter { (doc, a) -> now.books[doc]?.let { stale(now, it, a) } == true }.keys.forEach { asks().remove(it) }
+        }
         if (books == null && primaries == null && asks == null && pending == null && streaks == null && rereadAsks == null && denied == null) return new
         return new.copy(
             books = books ?: new.books, primaries = primaries ?: new.primaries, sourceRanks = ranks ?: new.sourceRanks,
@@ -317,6 +328,20 @@ object Primary {
             toCrossPoint = toCp, toKosync = toKo,
             rereadAsks = rereadAsks ?: new.rereadAsks, progressDenied = denied ?: new.progressDenied,
         )
+    }
+
+    /**
+     * A card that's out of date. Either the book has been finished here since (24 Dec: "Seekquel
+     * went back to 26%" still showing on a finished book; reading it again is asked separately,
+     * rereadAsks), or the book here has since moved past the place a source other than its main one
+     * offered (25 Dec: Seekquel offered 26% while the book was behind that, CrossPoint, the main
+     * source, then took it to 99%, and the card stayed and read "went back"). A main source's own
+     * jump back stays until answered.
+     */
+    fun stale(s: Snapshot, b: Book, a: ProgressAsk): Boolean {
+        if (a.status == ReadStatus.FINISHED) return false
+        if (b.status == ReadStatus.FINISHED && a.fraction < b.percentage) return true
+        return a.source != of(s, b.document) && a.fraction < b.percentage - 0.0005
     }
 
     /** Whether [source]'s positions for [doc] are taken without asking. */
@@ -327,7 +352,7 @@ object Primary {
         val connected = buildList {
             if (s.account != null) add("crosspoint")
             if (s.kosync != null) add("kosync")
-            if (s.koHl != null || s.koLocal != null) add("koreader")
+            if (KoCalibreReceive.readerOn(s)) add("koreader")
             if (s.service("seekquel").linked) add("seekquel")
             if (s.kindle != null) add("kindle")
             if (s.libby != null) add("libby")

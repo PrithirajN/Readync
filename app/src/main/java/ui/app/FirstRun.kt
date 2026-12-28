@@ -73,7 +73,7 @@ internal object FirstRun {
         Reader("pocketbook", "PocketBook", "PocketBook's e-readers"),
         Reader("app", "A reading app", "Moon+ Reader, Librera, Readest…"),
         Reader("mihon", "Mihon", "Manga and comics"),
-        Reader("audio", "Audiobooks", "Audiobookshelf, Libby, Spotify…"),
+        Reader("audio", "Audiobooks", if (io.github.prithirajn.readync.Edition.full) "Audiobookshelf, Libby, Spotify…" else "Audiobookshelf, Spotify, Storytel…"),
         Reader("paper", "Paper books", "A photo of the page you're on"),
     )
 
@@ -99,7 +99,7 @@ internal object FirstRun {
 
     /** Where setting up a place you read starts: a Sync page, a tracker's sign-in, or adding a book. */
     fun goTo(reader: String): AppAction = when (reader) {
-        "koreader" -> AppAction.ServicePage("kosync")
+        "koreader" -> AppAction.ServicePage("kohl")
         "kindle" -> AppAction.ServicePage("kindle")
         "kobo" -> AppAction.ServicePage("link:kobo")
         "pocketbook" -> AppAction.ServicePage("link:pocketbook")

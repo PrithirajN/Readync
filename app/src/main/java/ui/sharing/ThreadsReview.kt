@@ -94,19 +94,14 @@ fun ThreadsHighlightsToggle(vm: AppViewModel, state: Snapshot, book: Book) {
     if (state.threadsToken == null) return
     val c = Cp.colors
     val on = ThreadsAuto.posting(state, book.document)
-    VSpace(12)
-    CpCard {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Post to Threads", style = CpType.bodyStrong, color = c.text)
-                Quiet(
-                    if (on) "New highlights, quotes and notes from this book go to @${state.threadsUser ?: "you"} after each sync, each as a Book card."
-                    else "Off for this book. Turn it on and its new highlights go to Threads by themselves (ones already here aren't posted).",
-                    color = c.faint,
-                )
-            }
-            CpToggle(on, { vm.setThreadsForBook(book.document, it) }, "Post this book's highlights to Threads")
-        }
+    // One slim line (it was a card): what it does is in the switch's description.
+    VSpace(8)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (on) "New highlights go to Threads (@${state.threadsUser ?: "you"})" else "Post new highlights to Threads",
+            style = CpType.small, color = c.textMid, modifier = Modifier.weight(1f), maxLines = 1,
+        )
+        CpToggle(on, { vm.setThreadsForBook(book.document, it) }, "Post this book's new highlights, quotes and notes to Threads after each sync, each as a Book card")
     }
 }
 

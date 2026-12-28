@@ -687,7 +687,7 @@ internal object Play {
     private fun money(s: Snapshot, today: LocalDate): Out {
         val loans = CardStats.loans(s, today.minusDays(365) to today)
         val watched = s.priceWatch.size
-        if (loans.isEmpty() && watched == 0) return no("Needs Libby loans or books with prices watched", "Link Libby under Sync, or follow a book's price on Deals.")
+        if (loans.isEmpty() && watched == 0) return if (io.github.prithirajn.readync.Edition.full) no("Needs Libby loans or books with prices watched", "Link Libby under Sync, or follow a book's price on Deals.") else no("Needs books with prices watched", "Follow a book's price on Deals.")
         val drops = s.priceWatch.mapNotNull { (doc, w) -> val p = w.history.mapNotNull { it.price }.filter { it > 0 }; if (p.size >= 2) Triple(s.books[doc], p.max(), p.last()) else null }
         val best = drops.maxByOrNull { it.second - it.third }
         return ok(Result(Look.ROWS, "Book money · last 12 months", if (loans.isNotEmpty()) "${loans.size} borrowed free" else "$watched watched", ink = 1,

@@ -28,7 +28,8 @@ import java.time.ZoneId
 object Arcs {
     enum class Site(val key: String, val title: String, val start: String, val shelf: String, val link: Regex, val host: String) {
         NETGALLEY(
-            "netgalley", "NetGalley", "https://www.netgalley.com/auth/login?redirectTo=%2Fbookshelf", "https://www.netgalley.com/bookshelf",
+            // The shelf moved to /member/shelf (25 Dec: /bookshelf is a "Page not found" now).
+            "netgalley", "NetGalley", "https://www.netgalley.com/auth/login?redirectTo=%2Fmember%2Fshelf", "https://www.netgalley.com/member/shelf",
             Regex("""href="((?:https?://(?:www\.)?netgalley\.(?:com|co\.uk))?/(?:catalog/book|book)/(\d+)[^"]*)""", RegexOption.IGNORE_CASE), "netgalley",
         ),
         EDELWEISS(
@@ -36,11 +37,13 @@ object Arcs {
             Regex("""href="([^"]*[#?&]sku=(\d{6,})[^"]*)""", RegexOption.IGNORE_CASE), "edelweiss",
         ),
         BOOKSIRENS(
-            "booksirens", "BookSirens", "https://booksirens.com/login", "https://booksirens.com/reader/books",
+            // Sign-in moved to the reviewer page, the shelf to /reviewer/books (27 Dec: /login and /reader/books are 404s).
+            "booksirens", "BookSirens", "https://booksirens.com/become-a-book-reviewer?source=login&redirect=%2Freviewer%2Fbooks", "https://booksirens.com/reviewer/books",
             Regex("""href="((?:https?://(?:www\.)?booksirens\.com)?/book/([A-Z0-9]{5,10})[^"]*)""", RegexOption.IGNORE_CASE), "booksirens",
         ),
         BOOKSPROUT(
-            "booksprout", "Booksprout", "https://booksprout.co/login", "https://booksprout.co/reviewer/my-arcs",
+            // 27 Dec: /login is the authors' sign-in now and /reviewer/my-arcs a 404; readers sign in at /reviewer/login.
+            "booksprout", "Booksprout", "https://booksprout.co/reviewer/login", "https://booksprout.co/reviewer/my-review-copies",
             Regex("""href="((?:https?://(?:www\.)?booksprout\.co)?/reviewer/review-copy/(?:view/)?(\d+)[^"]*)""", RegexOption.IGNORE_CASE), "booksprout",
         ),
         ;
@@ -58,12 +61,14 @@ object Arcs {
         val past: Boolean = false,
         /** "Will Not Give Feedback": you set it aside. */
         val dnf: Boolean = false,
+        /** An audiobook ARC (NetGalley marks them "Audiobook" under the title). */
+        val audio: Boolean = false,
     )
 
     data class Shelf(val items: List<Item>, val ratio: Int? = null, val approved: Int? = null, val sent: Int? = null)
 
     /** What's kept beside a book that came from an ARC site. */
-    data class Info(val site: Site, val url: String, val archive: Long?, val due: Long?, val pub: Long?, val feedback: Boolean) {
+    data class Info(val site: Site, val url: String, val archive: Long?, val due: Long?, val pub: Long?, val feedback: Boolean, val audio: Boolean = false) {
         /** The date that matters most: your review due, else when it archives. */
         val deadline: Long? get() = due ?: archive
     }
@@ -81,7 +86,7 @@ object Arcs {
             Info(
                 Site.of(o.optString("s")) ?: return null, o.optString("u"),
                 o.optLong("a", -1).takeIf { it >= 0 }, o.optLong("d", -1).takeIf { it >= 0 }, o.optLong("p", -1).takeIf { it >= 0 },
-                o.optBoolean("f", false),
+                o.optBoolean("f", false), o.optBoolean("au", false),
             )
         }.getOrNull()
     }
@@ -107,8 +112,8 @@ object Arcs {
         return when (site) {
             Site.NETGALLEY -> "/bookshelf" in u || "/shelf" in u
             Site.EDELWEISS -> "reviewCopies" in u || "review-copies" in u.lowercase() || "drc" in u.lowercase()
-            Site.BOOKSIRENS -> "/reader" in u || "/my" in u
-            Site.BOOKSPROUT -> "/reviewer" in u && "/review-copy/" !in u
+            Site.BOOKSIRENS -> "/reviewer" in u || "/reader" in u || "/my" in u
+            Site.BOOKSPROUT -> "/reviewer" in u && "/review-copy/" !in u && "/login" !in u
         }
     }
 
@@ -162,20 +167,34 @@ object Arcs {
             val linkText = ANCHOR_TEXT.find(html.substring(m.range.last + 1, (m.range.last + 600).coerceAtMost(html.length)))
                 ?.groupValues?.get(1)?.let { Html.text(it.replace(TAG, " ")).trim() }.orEmpty()
             val img = IMG.find(block)
+            // NetGalley's cover alt is "book cover for <title>" (25 Dec: books came in titled that way).
             val alt = img?.value?.let { ALT.find(it)?.groupValues?.get(1) }?.let { Html.text(it).trim() }
-                ?.removePrefix("Cover of ")?.removePrefix("cover of ")?.removeSuffix(" cover")
-            val title = linkText.takeIf { it.length in 2..200 && !it.equals("view", true) && !it.contains("give feedback", true) }
-                ?: alt?.takeIf { it.length in 2..200 } ?: return@forEachIndexed
+                ?.replace(COVER_WORDS, "")?.removeSuffix(" cover")?.removeSuffix(" book cover")?.trim()
+            val fromLink = linkText.takeIf { it.length in 2..200 && !it.equals("view", true) && !it.contains("give feedback", true) }
+            val title = fromLink ?: alt?.takeIf { it.length in 2..200 } ?: return@forEachIndexed
             val prev = items[id]
+            val cols = tableDates(html, m.range.first)
             val url = m.groupValues[1].let { if (it.startsWith("http")) it else site.origin + (if (it.startsWith("/")) "" else "/") + it }
+            // The cell's own words after the title: NetGalley puts the format ("Audiobook") and then the
+            // author there, with no "by".
+            val cell = cellText(html, m.range.first)
+            val audio = (prev?.audio ?: false) || Regex("""\baudiobook\b""", RegexOption.IGNORE_CASE).containsMatchIn(cell ?: "")
+            val cellAuthor = cell?.let { c ->
+                c.replace(title, "", ignoreCase = true).replace(Regex("""\b(audiobook|ebook|e-book|kindle|epub|pdf|give feedback|view)\b""", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("\\s+"), " ").trim().takeIf { it.length in 3..60 && !it.any(Char::isDigit) }
+            }
             items[id] = Item(
-                site, id, url.substringBefore('"'), prev?.title?.takeIf { it.length >= title.length } ?: title,
-                author = prev?.author ?: BY.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..60 },
-                cover = prev?.cover ?: img?.groupValues?.get(1)?.takeIf { it.startsWith("http") && !it.endsWith(".svg") },
-                archive = prev?.archive ?: ARCHIVE.find(text)?.groupValues?.get(1)?.let(::day),
-                due = prev?.due ?: DUE.find(text)?.groupValues?.get(1)?.let(::day),
-                pub = prev?.pub ?: PUB.find(text)?.groupValues?.get(1)?.let(::day),
-                feedback = (prev?.feedback ?: false) || SENT.containsMatchIn(text),
+                site, id, url.substringBefore('"'),
+                // The link's own words win over a cover's alt text.
+                fromLink ?: prev?.title ?: title,
+                author = prev?.author ?: BY.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 3..60 } ?: cellAuthor,
+                // NetGalley's shelf shows a tiny cover ("-micro"); its large one (536 px) is at the same place.
+                cover = prev?.cover ?: img?.groupValues?.get(1)?.takeIf { it.startsWith("http") && !it.endsWith(".svg") }?.replace("-micro.", "-large."),
+                audio = audio,
+                archive = prev?.archive ?: ARCHIVE.find(text)?.groupValues?.get(1)?.let(::day) ?: cols["archive"],
+                due = prev?.due ?: DUE.find(text)?.groupValues?.get(1)?.let(::day) ?: cols["due"],
+                pub = prev?.pub ?: PUB.find(text)?.groupValues?.get(1)?.let(::day) ?: cols["pub"],
+                feedback = (prev?.feedback ?: false) || SENT.containsMatchIn(text) || cols["sent"] != null,
             )
         }
         val plain = Html.text(html.replace(TAG, " ")).replace(Regex("\\s+"), " ")
@@ -183,10 +202,51 @@ object Arcs {
         return Shelf(items.values.toList(), ratio = num(RATIO)?.takeIf { it in 0..100 }, approved = num(APPROVED), sent = num(SENT_COUNT))
     }
 
+    private val COVER_WORDS = Regex("""^(?:book\s+)?cover(?:\s+image)?\s+(?:for|of)\s+""", RegexOption.IGNORE_CASE)
+
+    /** The words of the table cell a link sits in (a NetGalley shelf row's title cell), or null outside a table. */
+    private fun cellText(html: String, at: Int): String? {
+        val start = html.lastIndexOf("<td", at, ignoreCase = true).takeIf { it >= 0 } ?: return null
+        if (html.lastIndexOf("</td>", at, ignoreCase = true) > start) return null
+        val end = html.indexOf("</td>", at, ignoreCase = true).takeIf { it >= 0 } ?: return null
+        return Html.text(html.substring(start, end).replace(TAG, " ")).replace(Regex("\\s+"), " ").trim()
+    }
+
+    private val TH = Regex("""<th[^>]*>(.*?)</th>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val TD = Regex("""<td[^>]*>(.*?)</td>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val ONLY_DATE = Regex("""^\s*$DATE\s*$""")
+
+    /**
+     * Dates from a table row whose columns are named only in its header (NetGalley, 25 Dec: "Title |
+     * Pub Date | Archive Date | Downloaded on", cells "Sep 1 2026 | Dec 21 2026 | Dec 18 2026"). The
+     * row's date cells are matched in order to the header's date columns (a row can have an extra
+     * cell for its cover, so cells aren't counted from the left). Keys: pub, archive, due, sent.
+     */
+    internal fun tableDates(html: String, at: Int): Map<String, Long> {
+        val rowStart = html.lastIndexOf("<tr", at, ignoreCase = true).takeIf { it >= 0 } ?: return emptyMap()
+        val rowEnd = html.indexOf("</tr>", at, ignoreCase = true).takeIf { it >= 0 } ?: return emptyMap()
+        val tableStart = html.lastIndexOf("<table", rowStart, ignoreCase = true).takeIf { it >= 0 } ?: return emptyMap()
+        val heads = TH.findAll(html.substring(tableStart, rowStart)).map { Html.text(it.groupValues[1].replace(TAG, " ")).trim().lowercase() }.toList()
+        val dateHeads = heads.filter { h -> "date" in h || h.endsWith(" on") || h.startsWith("due") }
+        if (dateHeads.isEmpty()) return emptyMap()
+        val dates = TD.findAll(html.substring(rowStart, rowEnd)).map { Html.text(it.groupValues[1].replace(TAG, " ")).trim() }
+            .filter { ONLY_DATE.matches(it) }.mapNotNull { day(it) }.toList()
+        val out = HashMap<String, Long>()
+        dateHeads.zip(dates).forEach { (h, d) ->
+            when {
+                "pub" in h || "release" in h -> out.putIfAbsent("pub", d)
+                "archiv" in h -> out.putIfAbsent("archive", d)
+                "due" in h || "deadline" in h -> out.putIfAbsent("due", d)
+                "review" in h || "opinion" in h || "feedback" in h -> out.putIfAbsent("sent", d)
+            }
+        }
+        return out
+    }
+
     // ---- your shelf's history ----
 
     /** Which part of the shelf a page is: what's waiting, feedback sent, or set aside. */
-    enum class Part { WAITING, SENT, SET_ASIDE }
+    enum class Part { WAITING, SENT, SET_ASIDE, SET_ASIDE_ALL }
 
     private val SECTION = Regex("""<a[^>]*href="([^"#]+)"[^>]*>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
 
@@ -197,6 +257,14 @@ object Arcs {
      */
     fun parts(site: Site, html: String): List<Pair<String, Part>> {
         if (site != Site.NETGALLEY) return emptyList()
+        // NetGalley's shelf (25 Dec, seen signed in): /member/shelf opens Give Feedback; approved books not
+        // opened yet are under Start Reading, history under Feedback Sent, and the ones you set aside
+        // have their own page (Not Active itself is your pending requests: never read).
+        if ("/member/shelf" in html || "/member/" in site.shelf) return listOf(
+            site.origin + "/member/shelf/read" to Part.WAITING,
+            site.origin + "/member/shelf/feedback_sent" to Part.SENT,
+            site.origin + "/member/shelf/inactive/no_feedback" to Part.SET_ASIDE_ALL,
+        )
         val out = LinkedHashMap<String, Part>()
         for (m in SECTION.findAll(html)) {
             val words = Html.text(m.groupValues[2].replace(TAG, " ")).trim().lowercase()
@@ -222,6 +290,7 @@ object Arcs {
     fun inPart(items: List<Item>, part: Part, html: String): List<Item> = when (part) {
         Part.WAITING -> items
         Part.SENT -> items.map { it.copy(feedback = true, past = true) }
+        Part.SET_ASIDE_ALL -> items.map { it.copy(past = true, dnf = true) }
         Part.SET_ASIDE -> {
             val text = Html.text(html.replace(TAG, " ")).lowercase()
             val starts = items.map { text.indexOf(it.title.lowercase()) }.filter { it >= 0 }.sorted()
@@ -274,17 +343,47 @@ object Arcs {
                         added++
                     }
             }.getOrNull() ?: continue
+            // Brought in before with the cover's alt as its title ("book cover for …", 25 Dec): renamed, and the
+            // site's own cover put back (one was looked up from that wrong title).
+            val item = it
+            if (store.snapshot.books[doc]?.title?.let { t -> COVER_WORDS.containsMatchIn(t) } == true) {
+                store.update { x -> x.books[doc]?.let { b -> x.copy(books = x.books + (doc to b.copy(title = item.title, author = b.author ?: item.author, coverUrl = item.cover ?: b.coverUrl))) } ?: x }
+            }
             val o = JSONObject().put("s", site.key).put("u", it.url).put("at", nowMs / 1000)
             it.archive?.let { v -> o.put("a", v) }; it.due?.let { v -> o.put("d", v) }; it.pub?.let { v -> o.put("p", v) }
             o.put("f", it.feedback)
+            if (it.audio) o.put("au", true)
             store.update { x -> x.copy(extras = x.extras + (key(doc) to o.toString())) }
         }
+        mergeTwins(store)
         store.update { x ->
             var e = x.extras + (onKey(site) to "1") + (atKey(site) to (nowMs / 1000).toString()) - outKey(site)
             if (shelf.ratio != null || shelf.approved != null) e = e + (ratioKey(site) to "${shelf.ratio ?: ""}|${shelf.approved ?: ""}|${shelf.sent ?: ""}")
             x.copy(extras = e)
         }
         return added
+    }
+
+    /**
+     * A book made here for an ARC that's also in your library under its real title (25 Dec: past ARCs
+     * brought in with "book cover for …" as their title didn't match, so KRISHNA and Eden's Rise came in
+     * twice once renamed). The ARC's dates move to the book that was already here and the copy made here
+     * goes, when it was sent nowhere.
+     */
+    fun mergeTwins(store: Store) {
+        val s = store.snapshot
+        for ((doc, _) in all(s)) {
+            val b = s.books[doc] ?: continue
+            if (b.origin != "manual" || b.title == null) continue
+            if (s.links.values.any { it.document == doc && it.externalId != null }) continue
+            val twin = s.books.values.firstOrNull { o ->
+                o.document != doc && o.title != null && key(o.document) !in s.extras &&
+                    (Matcher.baseTitle(o.title) == Matcher.baseTitle(b.title) || Matcher.sameBook(b.title, b.author, o.title, o.author))
+            } ?: continue
+            val raw = s.extras[key(doc)] ?: continue
+            store.update { x -> x.copy(extras = x.extras - key(doc) - toldKey(doc) + (key(twin.document) to raw)) }
+            ManualBooks.remove(store, doc)
+        }
     }
 
     /** Stops reading that site; the books and their dates stay. */

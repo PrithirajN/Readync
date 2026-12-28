@@ -92,7 +92,7 @@ fun SignInScreen(vm: AppViewModel) {
         // Reading only in other apps (Readest, Kindle, Audiobookshelf, Kavita…): in without CrossPoint.
         BigButton("I don't use CrossPoint", { vm.startWithoutCrossPoint() }, filled = false)
         VSpace(4)
-        Quiet("Read in Readest, Kindle, Libby, Audiobookshelf, Kavita, KOReader or another app? Start with that, and add CrossPoint later if you get one.")
+        Quiet("Read in Readest, ${if (io.github.prithirajn.readync.Edition.full) "Kindle, Libby, " else "Kobo, "}Audiobookshelf, Kavita, KOReader or another app? Start with that, and add CrossPoint later if you get one.")
         VSpace(16)
         Quiet(
             "Your password is turned into the same key the reader sends and stored encrypted on this phone. " +
