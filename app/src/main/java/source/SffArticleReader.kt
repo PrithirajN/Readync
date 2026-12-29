@@ -684,7 +684,7 @@ object SffArticleReader {
     }
 
     /** Quizzes, polls and other widgets set into an article (8 Dec: Collider's "Which Iconic Romance…" quiz came out as text, every question and answer; then its "Add Collider on Google" buttons and "Sign in to your Collider account" link). */
-    private val WIDGET_OPEN = Regex("(?is)<(div|section|aside|figure|a)\\b[^>]*\\b(?:class|id)=[\"'](?:[^\"']*[\\s_-])?(?:quiz|poll|survey|trivia|dynamic-widget-placement|display-card-vignette|google-addus|preferred-source|follow-us|user-box|login-button)(?:[\\s_-][^\"']*)?[\"'][^>]*>")
+    private val WIDGET_OPEN = Regex("(?is)<(div|section|aside|figure|a)\\b[^>]*\\b(?:class|id)=[\"'](?:[^\"']*[\\s_-])?(?:entry-meta|post-meta|quiz|poll|survey|trivia|dynamic-widget-placement|display-card-vignette|google-addus|preferred-source|follow-us|user-box|login-button)(?:[\\s_-][^\"']*)?[\"'][^>]*>")
 
     /** The page without its interactive widgets, each removed whole (nested tags counted to its own closing tag). */
     internal fun withoutWidgets(html: String): String {
@@ -804,6 +804,7 @@ object SffArticleReader {
         }
 
         // 3. Extract structured rich blocks in document order
+        html = withoutLayoutTables(html)
         val tokenRegex = Regex(
             "(?is)<(figure|h[1-4]|p|blockquote|ul|ol|table|pre|hr)\\b[^>]*>(.*?)</\\1>|<img\\b[^>]+/>"
         )
@@ -827,6 +828,12 @@ object SffArticleReader {
             val inner = m.groupValues[2]
             when (tag) {
                 "figure" -> {
+                    // WordPress puts its tables in a <figure>.
+                    if (inner.contains("<table", true)) {
+                        tableHtml(inner)?.let { out += it }
+                        Regex("(?is)<figcaption\\b[^>]*>(.*?)</figcaption>").find(inner)?.groupValues?.get(1)?.let { cleanInlineHtml(it) }?.takeIf { Html.text(it).isNotBlank() }?.let { out += "<p><em>$it</em></p>" }
+                        continue
+                    }
                     val imgMatch = Regex("<img\\b[^>]+/>", RegexOption.IGNORE_CASE).find(inner)?.value ?: continue
                     val src = Regex("src=\"([^\"]+)\"").find(imgMatch)?.groupValues?.get(1) ?: continue
                     if (!seenImages.add(src)) continue
@@ -853,16 +860,7 @@ object SffArticleReader {
                         out += "<$tag>" + items.joinToString("") { "<li>$it</li>" } + "</$tag>"
                     }
                 }
-                "table" -> {
-                    val rows = Regex("(?is)<tr\\b[^>]*>(.*?)</tr>").findAll(inner).mapNotNull { tr ->
-                        val cells = Regex("(?is)<(th|td)\\b[^>]*>(.*?)</\\1>").findAll(tr.groupValues[1]).map { c ->
-                            val cTag = c.groupValues[1].lowercase()
-                            "<$cTag>${cleanInlineHtml(c.groupValues[2]).trim()}</$cTag>"
-                        }.toList()
-                        if (cells.isEmpty()) null else "<tr>${cells.joinToString("")}</tr>"
-                    }.toList()
-                    if (rows.isNotEmpty()) out += "<div class=\"table-wrap\"><table>${rows.joinToString("")}</table></div>"
-                }
+                "table" -> tableHtml(inner)?.let { out += it }
                 "pre" -> {
                     val code = escapeHtml(Html.text(inner).trim())
                     if (code.isNotEmpty()) out += "<pre><code>$code</code></pre>"
@@ -884,6 +882,51 @@ object SffArticleReader {
             if (out.size >= 120) break
         }
         return out.joinToString("\n")
+    }
+
+    private val ROW = Regex("(?is)<tr\\b[^>]*>(.*?)(?=<tr\\b|</tr>|$)")
+    private val CELL = Regex("(?is)<(th|td)\\b([^>]*)>(.*?)(?=<t[hd]\\b|</t[hd]>|$)")
+    private val COLSPAN = Regex("(?i)\\bcolspan=[\"']?(\\d{1,2})")
+
+    /** A table's cells, row by row: heading or not, how many columns it covers, and its content. */
+    private fun tableRows(html: String): List<List<Triple<Boolean, Int, String>>> = ROW.findAll(html).map { tr ->
+        CELL.findAll(tr.groupValues[1]).map { c -> Triple(c.groupValues[1].equals("th", true), COLSPAN.find(c.groupValues[2])?.groupValues?.get(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1, c.groupValues[3]) }.toList()
+    }.filter { it.isNotEmpty() }.toList()
+
+    private fun tableHtml(inner: String): String? {
+        val rows = tableRows(inner).filter { r -> r.any { Html.text(it.third).isNotBlank() } }
+        if (rows.isEmpty()) return null
+        return "<div class=\"table-wrap\"><table>" + rows.withIndex().joinToString("") { (n, r) ->
+            // The first row names the columns, marked up as such or not.
+            "<tr>" + r.joinToString("") { (head, span, t) -> (if (head || (n == 0 && rows.size > 2 && r.size > 1) || (r.size == 1 && span > 1)) "th" else "td").let { "<$it${if (span > 1) " colspan=\"$span\"" else ""}>${cleanInlineHtml(t.replace(RX_23, ""))}</$it>" } } + "</tr>"
+        } + "</table></div>"
+    }
+
+    /**
+     * [html] with tables used only as a box around something (a single cell: Locus's opening paragraph with
+     * its cover) opened up into what they hold, and a paragraph left open right before a table closed.
+     */
+    internal fun withoutLayoutTables(html: String): String {
+        if (!html.contains("<table", true)) return html
+        var s = Regex("(?i)<p\\b[^>]*>\\s*(?=<table\\b)").replace(html, "")
+        var from = 0
+        // Innermost first: each closing tag with the last opening one before it.
+        while (true) {
+            val end = s.indexOf("</table", from, ignoreCase = true); if (end < 0) break
+            val start = s.lastIndexOf("<table", end, ignoreCase = true)
+            val close = s.indexOf('>', end).let { if (it < 0) s.length else it + 1 }
+            if (start < 0) { from = close; continue }
+            val cells = tableRows(s.substring(start, end)).flatten()
+            if (cells.size != 1) { from = close; continue }
+            val t = cells[0].third
+            val open = if (Regex("(?i)<(p|div|h[1-6]|ul|ol|figure|table|blockquote)\\b").containsMatchIn(t)) t else {
+                val pics = Regex("(?is)<img\\b[^>]*>").findAll(t).joinToString("") { it.value }
+                "$pics<p>${t.replace(Regex("(?is)<img\\b[^>]*>"), "")}</p>"
+            }
+            s = s.substring(0, start) + open + s.substring(close)
+            from = start + open.length
+        }
+        return s
     }
 
     /**
@@ -968,6 +1011,12 @@ object SffArticleReader {
             val b = block.trim()
             if (b.isEmpty()) return@mapNotNull null
             when {
+                b.startsWith("| ") -> {
+                    val rows = b.lines().map { it.trim() }.filter { it.startsWith("|") }.map { it.removePrefix("|").removeSuffix("|").split("|").map { c -> c.trim() } }
+                    val wide = rows.maxOf { it.size }
+                    // A row with one cell is a heading across the table ("Hardcovers").
+                    "<div class=\"table-wrap\"><table>" + rows.withIndex().joinToString("") { (n, r) -> val c = if (n == 0 && rows.size > 2) "th" else "td"; "<tr>" + (if (r.size == 1 && wide > 1) "<th colspan=\"$wide\">${formatInlineMd(r[0])}</th>" else r.joinToString("") { "<$c>${formatInlineMd(it)}</$c>" }) + "</tr>" } + "</table></div>"
+                }
                 b.startsWith("### ") -> "<h3>${formatInlineMd(b.removePrefix("### "))}</h3>"
                 b.startsWith("## ") -> "<h2>${formatInlineMd(b.removePrefix("## "))}</h2>"
                 b.startsWith("# ") -> "<h2>${formatInlineMd(b.removePrefix("# "))}</h2>"
@@ -1173,7 +1222,8 @@ object SffArticleReader {
                     .body code { font-size: .85em; background: $surfaceHex; border-radius: 5px; padding: 1px 5px; }
                     .table-wrap { overflow-x: auto; margin: 1.4em 0; border-radius: 12px; border: 1px solid $borderHex; }
                     table { width: 100%; border-collapse: collapse; font-family: $sans; font-size: 14px; }
-                    th, td { padding: 8px 12px; border-bottom: 1px solid $borderHex; text-align: left; }
+                    th, td { padding: 8px 12px; border-bottom: 1px solid $borderHex; text-align: left; vertical-align: top; min-width: 3.4em; }
+                    tr > :first-child:not([colspan]) { min-width: 8.5em; }
                     th { background: $surfaceHex; font-weight: 700; }
                     pre { background: $surfaceHex; border-radius: 12px; padding: 12px; overflow-x: auto; font-size: 13px; }
                     .end { text-align: center; color: $accentHex; font-size: 14px; margin: 8px 0 26px 0; }
@@ -1277,10 +1327,17 @@ object SffArticleReader {
 
     /** Converts HTML blocks (`<h2>`, `<p>`, `<blockquote>`, `<li>`) into clean Markdown for AI prompts. */
     internal fun htmlToMarkdown(rawHtml: String, fallbackSummary: String? = null): String {
-        val blockRegex = Regex("(?is)<(h[1-4]|p|blockquote|li)\\b[^>]*>(.*?)</\\1>")
+        val blockRegex = Regex("(?is)<(h[1-4]|p|blockquote|li|table)\\b[^>]*>(.*?)</\\1>")
         val blocks = ArrayList<String>()
-        for (m in blockRegex.findAll(rawHtml)) {
+        for (m in blockRegex.findAll(withoutLayoutTables(rawHtml))) {
             val tag = m.groupValues[1].lowercase()
+            if (tag == "table") {
+                // A line for each row, "| a | b |": shown as a table again by markdownToHtml.
+                tableRows(m.groupValues[2]).filter { r -> r.any { Html.text(it.third).isNotBlank() } }.takeIf { it.isNotEmpty() }?.let { rows ->
+                    blocks += rows.joinToString("\n") { r -> "| " + r.joinToString(" | ") { Html.text(it.third.replace(RX_39, " ")).replace(RX_13, " ").replace("|", "/").trim() } + " |" }
+                }
+                continue
+            }
             val inner = m.groupValues[2]
                 .replace(RX_37) { "**${Html.text(it.groupValues[2]).trim()}**" }
                 .replace(RX_38) { "*${Html.text(it.groupValues[2]).trim()}*" }

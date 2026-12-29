@@ -257,7 +257,13 @@ internal fun AppViewModel.bookDetails(document: String, link: String? = null, do
             }
             if (kalpaId != null && "KalpaDB" !in d.found) throw IllegalStateException("KalpaDB didn't send that book; try again in a minute (its server wakes slowly)")
             if (storyLink != null && d.web == null) throw IllegalStateException("Couldn't read that story's page; check the link, or try again later")
-            d.web?.let { w -> store.update { s -> s.copy(webNovels = s.webNovels + (document to w)) } }
+            d.web?.let { w ->
+                store.update { s ->
+                    // The same story again keeps what's known of your copy, and whether you chose it or it was found.
+                    val had = s.webNovels[document]?.takeIf { io.github.prithirajn.readync.source.WebNovels.canonical(it.url) == io.github.prithirajn.readync.source.WebNovels.canonical(w.url) }
+                    s.copy(webNovels = s.webNovels + (document to (had?.refreshedFrom(w) ?: w.copy(found = true)).let { if (storyLink != null) it.copy(found = false) else it }))
+                }
+            }
             val grId = store.snapshot.link("goodreads", document)?.externalId
             val grUrl = grId?.let { "https://www.goodreads.com/book/show/" + it }
             val asinVal = if (document.startsWith("kindle:")) document.removePrefix("kindle:") else null
@@ -347,7 +353,7 @@ internal fun AppViewModel.addStory(link: String, done: (String?, String?) -> Uni
 internal fun AppViewModel.setStoryLink(document: String, link: String, done: (String?) -> Unit) {
     val l = link.trim()
     if (l.isEmpty()) {
-        store.update { s -> s.copy(webNovels = s.webNovels - document) }
+        io.github.prithirajn.readync.sync.Stories.unlink(store, document, forGood = true)
         detailsCache.remove(document)
         done(null); return
     }

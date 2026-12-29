@@ -871,6 +871,20 @@ internal fun AppViewModel.releaseSeen(key: String?) {
     }
 }
 
+/** "Wrong story": the new chapters are another writer's story, not your book. Unlinked, and not looked for again. */
+internal fun AppViewModel.wrongStory(key: String) {
+    viewModelScope.launch {
+        io {
+            val s = store.snapshot
+            val r = s.releases[key] ?: return@io
+            val docs = s.webNovels.keys.filter { d -> s.books[d]?.let { io.github.prithirajn.readync.sync.Releases.chaptersOf(r, it.displayTitle) } == true }
+            docs.forEach { io.github.prithirajn.readync.sync.Stories.unlink(store, it, forGood = true) }
+            store.update { it.copy(releases = it.releases - key) }
+        }
+        notify("Unlinked", "That story isn't your book: its chapters won't show here again.")
+    }
+}
+
 /** "Not this one": this release isn't shown (or found again); the rest of its series still is. */
 internal fun AppViewModel.skipRelease(key: String) {
     val r = store.snapshot.releases[key] ?: return

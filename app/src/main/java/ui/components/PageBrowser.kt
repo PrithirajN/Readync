@@ -24,7 +24,7 @@ object PageBrowser {
         io.github.prithirajn.readync.source.WebNovels.cleanBrowser = { url -> fetch(app, url, clean = true) }
         io.github.prithirajn.readync.source.SeekquelWeb.browser = { url -> fetch(app, url) }
         io.github.prithirajn.readync.source.SffSocials.browser = { url -> fetch(app, url) }
-        io.github.prithirajn.readync.source.SffArticleReader.browser = { url -> fetch(app, url) }
+        io.github.prithirajn.readync.source.SffArticleReader.browser = { url -> fetch(app, url, early = true) }
         io.github.prithirajn.readync.source.SffSources.browser = { url -> fetch(app, url, timeoutMs = 18_000) }
         io.github.prithirajn.readync.source.BookPrices.browser = { url -> fetch(app, url, timeoutMs = 20_000) }
         io.github.prithirajn.readync.source.BookPrices.browserUntil = { url, ready -> fetch(app, url, timeoutMs = 25_000, ready = ready) }
@@ -158,7 +158,8 @@ object PageBrowser {
         return out
     }
 
-    fun fetch(context: Context, url: String, timeoutMs: Long = 25_000, ready: Regex? = null, clean: Boolean = false): String? {
+    /** [early]: the page's own text is enough (an article), so it isn't waited for until every advert and picture has loaded. */
+    fun fetch(context: Context, url: String, timeoutMs: Long = 25_000, ready: Regex? = null, clean: Boolean = false, early: Boolean = false): String? {
         if (Looper.myLooper() == Looper.getMainLooper()) return null // never block the screen
         // A browser with none of your sign-ins: only where the phone's WebView can keep one apart.
         if (clean && !androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) return null
@@ -185,13 +186,14 @@ object PageBrowser {
             var waiting = false
             fun grab() {
                 if (latch.count == 0L) return
-                w.evaluateJavascript("(function(){return document.title+'\\u0001'+document.documentElement.outerHTML})()") { raw ->
+                w.evaluateJavascript("(function(){return document.readyState+'\\u0001'+document.title+'\\u0001'+document.documentElement.outerHTML})()") { raw ->
                     waiting = false
                     val s = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
-                    val title = s.substringBefore('\u0001')
-                    val page = s.substringAfter('\u0001', "")
+                    val loading = s.substringBefore('\u0001') == "loading"
+                    val title = s.substringAfter('\u0001', "").substringBefore('\u0001')
+                    val page = s.substringAfter('\u0001', "").substringAfter('\u0001', "")
                     val checking = title.contains("just a moment", true) || title.contains("attention required", true) || page.length < 500
-                    val notYet = ready != null && !ready.containsMatchIn(page)
+                    val notYet = (early && loading) || ready != null && !ready.containsMatchIn(page)
                     if (!checking && !notYet) { html = page; latch.countDown() }
                     else if (++tries < (timeoutMs / 1200).toInt().coerceAtLeast(3)) { waiting = true; main.postDelayed({ grab() }, 1200) }
                     else { if (!checking && page.length >= 500) html = page; latch.countDown() }
@@ -201,8 +203,13 @@ object PageBrowser {
                 override fun onPageFinished(v: WebView?, u: String?) {
                     if (!waiting) { waiting = true; main.postDelayed({ grab() }, 500) }
                 }
+                override fun onPageCommitVisible(v: WebView?, u: String?) {
+                    if (early && !waiting) { waiting = true; main.postDelayed({ grab() }, 700) }
+                }
             }
             w.loadUrl(url)
+            // Looked at after a few seconds whether or not the page says it's shown.
+            if (early) main.postDelayed({ if (!waiting) { waiting = true; grab() } }, 3_500)
         }
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         // Finished with on the main thread, after anything already waiting there: a page made late is never left running.

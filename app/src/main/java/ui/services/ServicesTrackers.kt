@@ -367,6 +367,8 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                 }
             }
 
+            if (t.id == io.github.prithirajn.readync.trackers.CalibreTracker.id) { VSpace(16); CalibreColumnsCard(vm, state) }
+
             if (isBeta(t)) {
                 VSpace(12)
                 Quiet(

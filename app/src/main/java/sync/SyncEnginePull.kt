@@ -623,7 +623,8 @@ internal fun SyncEngine.pullPositions() {
                         if (seen == null || kotlin.math.abs(seen - p.fraction) >= 0.0005) store.update { s -> s.copy(extras = s.extras + (key to p.fraction.toString())) }
                     }
                     if (p.updatedAt <= now.timestamp && !older) continue
-                    if (p.fraction <= now.percentage + 0.005 && !(done && now.status != ReadStatus.FINISHED)) continue
+                    // Opened there while it was only Want to read here: it's being read now, even at 0%.
+                    if (p.fraction <= now.percentage + 0.005 && !(done && now.status != ReadStatus.FINISHED) && now.status != ReadStatus.TO_READ) continue
                     val at = System.currentTimeMillis()
                     store.update { s ->
                         val b = s.books[book.document] ?: return@update s
@@ -639,7 +640,8 @@ internal fun SyncEngine.pullPositions() {
                         s.copy(
                             books = s.books + (book.document to b.copy(
                                 percentage = if (done) 1.0 else p.fraction.coerceIn(0.0, 1.0),
-                                status = if (done) ReadStatus.FINISHED else b.status ?: ReadStatus.READING,
+                                status = if (done) ReadStatus.FINISHED else begun(b, p.updatedAt).status ?: ReadStatus.READING,
+                                startedAt = begun(b, p.updatedAt).startedAt,
                                 // An older place that counts is stamped just after the book's own, so that one doesn't undo it.
                                 timestamp = if (older) b.timestamp + 1 else p.updatedAt,
                                 currentPage = null,
@@ -1258,7 +1260,7 @@ internal fun SyncEngine.findWebNovels() {
     val deadline = System.currentTimeMillis() + WEB_SEARCH_BUDGET_MS
     val s0 = store.snapshot
     val todo = s0.books.values
-        .filter { b -> b.title != null && b.isbn == null && !b.held && !b.isMangaOrComic && b.document !in s0.webNovels && webSearchDue(s0, b.document) }
+        .filter { b -> b.title != null && !b.author.isNullOrBlank() && b.isbn == null && !b.held && !b.isMangaOrComic && b.document !in s0.webNovels && webSearchDue(s0, b.document) }
         .sortedWith(compareBy<Book> { if (it.status == ReadStatus.READING) 0 else 1 }.thenByDescending { it.timestamp })
         .take(WEB_SEARCHES_PER_RUN)
     for (b in todo) {

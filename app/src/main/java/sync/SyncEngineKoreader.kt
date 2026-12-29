@@ -55,6 +55,9 @@ private val RX_2 = Regex("""\.\d+$""")
  * updates the book and goes to the trackers like any CrossPoint change. Problems only
  * turn the server's light red; the rest of the sync carries on.
  */
+/** A book on your Want to read list, now being read somewhere: Reading, from [at]. */
+internal fun begun(b: io.github.prithirajn.readync.data.Book, at: Long) = if (b.status != ReadStatus.TO_READ) b else b.copy(status = ReadStatus.READING, startedAt = b.startedAt ?: at)
+
 internal fun SyncEngine.pullKosync() {
     val account = store.snapshot.kosync ?: return
     val client = KosyncClient(account)
@@ -81,13 +84,19 @@ internal fun SyncEngine.pullKosync() {
     val found = ArrayList<io.github.prithirajn.readync.source.KosyncProgress>()
     // Positions there come from KOReader (or an app using its sync), not from this app.
     val fromKo = ArrayList<String>()
+    var failed = 0
     try {
         for (b in inProgress + turn) {
             // The book's own ID and any linked by hand: the newest position among them counts.
             val ids = listOf(b.document) + (store.snapshot.kosyncIds[b.document] ?: emptyList())
             // Its main source already reported a new position this sync: KOSync isn't asked for this book.
             if (b.document in Primary.fresh && Primary.of(store.snapshot, b.document) != "kosync") continue
-            val p = ids.mapNotNull { client.progress(it) }.maxByOrNull { it.timestamp }?.copy(document = b.document) ?: continue
+            // A book the server fails on is passed over, not the end of it for the others (a wrong sign-in or no connection still is).
+            val asked = runCatching { ids.mapNotNull { client.progress(it) } }.getOrElse { e ->
+                if (e !is io.github.prithirajn.readync.net.ServiceException || e is AuthException || ++failed > 3) throw e
+                emptyList()
+            }
+            val p = asked.maxByOrNull { it.timestamp }?.copy(document = b.document) ?: continue
             if (p.device == null || KoreaderDevice.isKoreader(p.device, null)) fromKo += b.document
             if (p.timestamp > b.timestamp && kotlin.math.abs(p.percentage - b.percentage) > 0.0005) found.add(p)
         }
@@ -104,7 +113,7 @@ internal fun SyncEngine.pullKosync() {
         val syntheticChanges = ArrayList<io.github.prithirajn.readync.source.Change>()
         for (p in found) {
             val b = books[p.document] ?: continue
-            books[p.document] = b.copy(percentage = p.percentage, timestamp = p.timestamp, currentPage = null)
+            books[p.document] = begun(b, p.timestamp).copy(percentage = p.percentage, timestamp = p.timestamp, currentPage = null)
             syntheticChanges.add(io.github.prithirajn.readync.source.Change(document = p.document, aliases = emptyList(), percentage = p.percentage, timestamp = p.timestamp, device = null, spine = null))
             for (t in Trackers.all) {
                 val svc = s.service(t.id)

@@ -6,6 +6,7 @@ import io.github.prithirajn.readync.data.Visibility
 import io.github.prithirajn.readync.net.AuthException
 import io.github.prithirajn.readync.net.Http
 import io.github.prithirajn.readync.net.HttpResponse
+import io.github.prithirajn.readync.net.NetworkException
 import io.github.prithirajn.readync.net.ServiceException
 import io.github.prithirajn.readync.net.SkipException
 import io.github.prithirajn.readync.util.int
@@ -269,9 +270,43 @@ object UnderstoryTracker : Tracker {
             e == null -> add(session, n, type, link.document)
             // Starting and finishing the way the app does (finishing is what grows your garden).
             status == ReadStatus.READING && e.type == "want_to_read" -> send(session, "POST", "/start_reading/", body(session, e))
-            status == ReadStatus.FINISHED -> send(session, "POST", "/finished_reading/", body(session, e))
-            else -> move(session, e, type)
+            status == ReadStatus.FINISHED -> finish(session, link, n, e)
+            else -> {
+                move(session, e, type)
+                // Reading it again: its next finish is a new one.
+                session.data.optJSONArray("finishSaid")?.let { a ->
+                    val said = (0 until a.length()).map { a.optString(it) }
+                    if (e.id in said) session.put("finishSaid", JSONArray(said - e.id))
+                }
+            }
         }
+    }
+
+    /**
+     * Finishing takes two steps (28 Dec, a user's report): /finished_reading/ posts it to the feed and
+     * grows the garden but leaves the book on Currently reading, so the next sync saw it unfinished and
+     * posted it again, every time. It's said once per book, and the move to Finished is made and checked.
+     */
+    private fun finish(session: Session, link: Link, isbn: String, e: Entry) {
+        val said = session.data.optJSONArray("finishSaid")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        // Finished already sent by an earlier version (it stands on the link): only the move is missing.
+        if (e.id !in said && link.lastStatus != ReadStatus.FINISHED) {
+            // Kept before it's sent: an answer lost on the way back mustn't post it twice.
+            session.put("finishSaid", JSONArray((said + e.id).takeLast(300)))
+            try {
+                send(session, "POST", "/finished_reading/", body(session, e))
+            } catch (x: Exception) {
+                // Plainly refused, or never sent: said again next time. Anything unsure stays said.
+                val refused = x is AuthException || x is ServiceException && "HTTP 4" in x.message.orEmpty() || x is NetworkException && !x.maybeSent
+                if (refused) session.put("finishSaid", JSONArray(said))
+                throw x
+            }
+        }
+        val now = entry(session, isbn) ?: return
+        if (done(now.type)) return
+        move(session, now, "finished_reading")
+        val after = entry(session, isbn)?.type
+        if (!done(after)) throw ServiceException("Understory kept the book on ${after?.replace('_', ' ') ?: "no shelf"} after it was finished")
     }
 
     override fun setDates(session: Session, link: Link, started: java.time.LocalDate?, finished: java.time.LocalDate?) {

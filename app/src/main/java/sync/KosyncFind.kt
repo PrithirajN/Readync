@@ -20,8 +20,27 @@ import io.github.prithirajn.readync.source.KosyncProgress
 object KosyncFind {
     /** Requests a run may make for the guesses (each is one tiny GET). */
     const val MAX_GUESSES = 400
+    /** Files fetched from BookOrbit in a run for their fingerprint, and books it's asked about. */
+    const val MAX_FILES = 3
+    const val MAX_ASKED = 40
     /** A book looked for and not found is looked for again after this (a new file name, a new book). */
     const val RETRY_S = 7 * 86_400L
+    /** One you're reading now is looked for every day: KOReader may only have sent its place since. */
+    const val RETRY_READING_S = 20 * 3600L
+
+    /** Whether [b] is due to be looked for on the server. */
+    fun due(s: io.github.prithirajn.readync.data.Snapshot, b: Book, now: Long): Boolean =
+        now - (s.extras["kosync.tried3.${b.document}"]?.toLongOrNull() ?: 0L) > if (b.status == ReadStatus.READING) RETRY_READING_S else RETRY_S
+
+    /** A book you've started that KOSync hasn't been asked about at all: no waiting for the daily look. */
+    fun newOne(s: io.github.prithirajn.readync.data.Snapshot): Boolean = s.books.values.any { b ->
+        b.status == ReadStatus.READING && !b.held && b.title != null && b.origin != null && b.origin != ORIGIN && b.document !in s.kosyncIds && "kosync.tried3.${b.document}" !in s.extras
+    }
+
+    /** BookOrbit's number for [b], when it came from there or is matched there. */
+    internal fun bookOrbitId(s: io.github.prithirajn.readync.data.Snapshot, b: Book): String? =
+        if (b.origin == "bookorbit") b.document.removePrefix("bookorbit:")
+        else s.link("bookorbit", b.document)?.takeIf { it.confirmed && it.source != LinkSource.NONE }?.externalId
     const val ORIGIN = "kosync"
 
     data class Report(
@@ -153,7 +172,8 @@ object KosyncFind {
  * one, the books here under their usual file names, and [typed] file names. Found books are linked
  * to their ID (books here) or added (new ones), and their place comes in on the next sync.
  */
-internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true): KosyncFind.Report {
+/** [again]: you asked, so books looked for lately are looked for again too. */
+internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true, again: Boolean = false): KosyncFind.Report {
     val account = store.snapshot.kosync ?: throw io.github.prithirajn.readync.net.ServiceException("Add your KOSync server first")
     val client = KosyncClient(account)
     val now = System.currentTimeMillis() / 1000
@@ -199,16 +219,30 @@ internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true)
     if (guess) {
         var budget = KosyncFind.MAX_GUESSES
         val todo = snap.books.values
-            .filter { b -> b.title != null && b.origin != KosyncFind.ORIGIN && b.document !in snap.kosyncIds && b.status != ReadStatus.TO_READ }
-            .filter { b -> now - (snap.extras["kosync.tried3.${b.document}"]?.toLongOrNull() ?: 0L) > KosyncFind.RETRY_S }
-            .sortedByDescending { it.timestamp }
+            .filter { b -> b.title != null && b.origin != KosyncFind.ORIGIN && b.document !in snap.kosyncIds && !(b.status == ReadStatus.TO_READ && b.held) }
+            .filter { b -> again || KosyncFind.due(snap, b, now) }
+            .sortedWith(compareByDescending<Book> { it.status == ReadStatus.READING }.thenByDescending { it.timestamp })
+        // BookOrbit has the very file KOReader reads: its own name, and its fingerprint for a book you're reading.
+        val T = io.github.prithirajn.readync.trackers.BookOrbitTracker; val svc = snap.service(T.id)
+        val orbit = if (svc.linked && svc.enabled && !svc.needsReauth) io.github.prithirajn.readync.trackers.Session(svc.credential) else null
+        var files = KosyncFind.MAX_FILES; var asked = 0
+        val patterns by lazy { orbit?.let { runCatching { T.koreaderPatterns(it) }.getOrNull() }.orEmpty() }
+        fun fileIds(b: Book): List<String> {
+            val bo = orbit?.let { KosyncFind.bookOrbitId(snap, b) } ?: return emptyList()
+            if (asked++ >= KosyncFind.MAX_ASKED) return emptyList()
+            // The file's fingerprint is worked out once; its name is asked for each time (you can change how readers' files are named).
+            val kept = snap.extras["kosync.file.${b.document}"]?.split(' ')?.lastOrNull()
+            val whole = kept == null && b.status == ReadStatus.READING && files-- > 0
+            val ids = runCatching { T.koreaderIds(orbit, bo, bytes = whole, patterns = patterns) }.getOrDefault(emptyList())
+            if (whole && ids.isNotEmpty()) tried["kosync.file.${b.document}"] = ids.last()
+            return ids + listOfNotNull(kept)
+        }
         for (b in todo) {
             if (budget <= 0) break
             val names = KosyncFind.namesFor(b.title!!, b.author, snap.links.values.filter { it.document == b.document && it.source != LinkSource.NONE }.map { it.title to it.author }, snap.facts[b.document]?.seriesNumber)
             var hit: String? = null
-            for (n in names) {
+            for (id in (fileIds(b) + names.map(KosyncFind::idOf)).distinct()) {
                 if (budget-- <= 0) break
-                val id = KosyncFind.idOf(n)
                 if (id in taken) continue
                 if (client.progress(id) != null) { hit = id; break }
             }

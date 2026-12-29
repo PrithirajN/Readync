@@ -97,7 +97,7 @@ internal val GROUPS = listOf("Readers and reading apps", "Your own servers", "St
  * 3 manga and comics, 4 ARC reviews (one per site, "arc:<site>"), 5 web novels ("web:<site>").
  */
 internal fun groupOf(id: String) = when {
-    id in setOf("audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibreweb", "stump", "plex", "storyteller") -> 1
+    id in setOf("audiobookshelf", "jellyfin", "emby", "kavita", "komga", "bookorbit", "booklore", "calibre", "calibreweb", "stump", "plex", "storyteller") -> 1
     id in setOf("kindle", "libby", "audible", "hoopla", "everand", "spotify", "storytel", "bookfunnel") -> 2
     id == "mihon" -> 3
     id.startsWith("arc:") -> 4

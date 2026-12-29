@@ -54,14 +54,14 @@ Read on your e-reader, a reading app, audiobooks or paper. Readync marks your pr
 </td>
 <td width="25%" valign="top">
 
-**🖍️ Highlights as you drew them**<br>
-<sub>Underlines, wavy lines and colours kept, with labels, stickers and handwriting from KOReader plugins, and a Notebook view.</sub>
+**📚 A live bookshelf**<br>
+<sub>All of your reading on one page in Notion or Obsidian: shelves, log, goals, highlights and charts, kept up to date by itself. <a href="#the-live-bookshelf">Set it up</a>.</sub>
 
 </td>
 <td width="25%" valign="top">
 
-**⭐ Ratings, both ways**<br>
-<sub>Your stars go to CrossPoint Sync and come back from it. BookFunnel joins your sources, and Stats has three clear views.</sub>
+**🖥️ calibre, both ways**<br>
+<sub>Your place, highlights, status, dates, ratings and your own columns, through calibre's Content server. Nothing to install in calibre.</sub>
 
 </td>
 </tr>
@@ -110,7 +110,7 @@ Stats that tell you something, an animated **Wrapped** you can save as a video o
 | Stats, Wrapped and things to share | ✅ | — | — |
 | Free, no account of ours, sign-ins on your phone | ✅ | ✅ | varies |
 
-**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books ([through Obtainium only](#the-play-books-version)) · Readest · Embertale · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
+**Works with** Hardcover · Goodreads · StoryGraph · Fable · Pagebound · Seekquel · LibraryThing · Literal · BookWyrm · Open Library · CrossPoint · KOReader · Moon+ Reader · Librera · Kobo · PocketBook · Google Play Books ([through Obtainium only](#the-play-books-version)) · Readest · Embertale · Audiobookshelf · Jellyfin · Plex · Kavita · Komga · calibre · Calibre-Web · Readwise · Notion · Obsidian · Logseq · AnkiDroid · Threads · Bluesky · Mastodon · and [more](#supported-services).
 
 ## How it works
 
@@ -214,7 +214,12 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Ratings with CrossPoint Sync**: your stars on CrossPoint books go to CrossPoint Sync, and ones you set there come back to Readync (and on to your trackers).
 - Hardcover, StoryGraph and Seekquel get highlights by default; Goodreads, Pagebound and Fable when you turn them on.
 - A spoiler goes behind Fable's, Pagebound's and Threads' spoiler tap, to private journals as it is, and to Goodreads and Micro.blog held back or with a warning, as you choose. Waiting highlights show on the Highlight of the day card and each book's Highlights tab.
+- **A live bookshelf in Notion or Obsidian**: one page with all of your reading, kept up to date after each sync. What you're on, your shelves, a log of each day, goals with achievements, highlights in their own colours, challenges and charts, and a page for every book. Three looks. [How to set it up](#the-live-bookshelf).
+
+  <img src="assets/notion/looks.png" alt="The bookshelf's three looks: Print shop, Midnight library and Garden shelf" width="100%">
+
 - Readwise gets them for its daily review; Notion gets a page per book with its cover; Obsidian gets a Markdown note per book, keeping anything you write around it.
+- **calibre, both ways**, through its own Content server on your network. Your place, highlights with notes and colours, and bookmarks meet in calibre's browser reader and in Readync; your columns give and take progress, status, dates, rating, review and reading time. Only books already in calibre are changed, only books you've started come from it, and nothing you typed yourself on either side is replaced.
 - Screvi gets them too once you approve a code in Screvi (beta): CrossPoint books land on the same file there when it came from Screvi's catalog.
 - Readwise's own highlights (Kindle, Apple Books, Kobo, paper) can come back onto the same books here, with a switch on its export page; books that aren't in your library aren't added.
 </details>
@@ -244,7 +249,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **BookFunnel**: the books in your BookFunnel library (reader magnets, review copies, bonus stories) come in on Want to read with their covers, read from my.bookfunnel.com after you sign in there, and every 12 hours after. A book from it has Read on BookFunnel and its download page. Readync only reads it (Sync › Sources › BookFunnel).
 - **Your alerts** (Discover › Releases › Settings): follow any author, read or not, and genres; you hear of their newly announced books once, and, with NetGalley linked, when it lists a new book by an author you follow.
 - **Send to CrossPoint** over your Wi-Fi (Sync › Devices): a book's copy, an EPUB from any app or catalog, or a web novel. **Find a web novel** on Royal Road, Scribble Hub or AO3 (search, a link, or Royal Road's lists by genre), download it as one EPUB with a cover, and **Update** / **Check all** / **Update all** add only new chapters, with your reading place and highlights kept.
-- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Readwise Books, Storyteller, Spotify, Storytel, hoopla, Everand and Micro.blog.
+- **Reading apps and audiobooks**: Audiobookshelf, Jellyfin, Emby, BookFusion, BookOrbit, Kavita, Komga, Grimmory (BookLore), calibre, Calibre-Web, Stump, Kobo, PocketBook, Plex, Readest, Readwise Reader, Readwise Books, Storyteller, Spotify, Storytel, hoopla, Everand and Micro.blog.
 - **Manga and comics from Mihon**: its backups become volumes on your trackers ("Chainsaw Man, Vol. 5" at 49%; comics by the collected volume that holds each issue; trades, graphic novels and one-shots as books of their own, by your page in them), down to the page. On this phone, share a backup to Readync or pick Mihon's backup folder. On a tablet or another phone, the small **Send to Readync** app sends each backup there, made by you (saved in Mihon's folder: within seconds) or automatically, sealed with a key only your two devices have. AniList and MyAnimeList lists come in too.
 - **More trackers**: Literal, BookWyrm (any instance) and Open Library's Reading Log, and MyAnimeList, Kitsu and MangaDex for manga and light novels (MangaDex gets chapters you read marked read, through your own personal API client). Google Play Books is a reading app under Sources, only in the [Play Books version](#the-play-books-version), which you get through Obtainium: your ebooks, audiobooks and progress are read from the Play Books app on the same phone through two optional permissions. A screen reader that only sees Play Books gives progress from its library, a one-time scan, and Send to Play Books, which opens a book there and moves it to your page. For audiobooks, Notification access follows Play Books' player to the second and jumps straight to your spot. There's no Google sign-in.
 
@@ -517,6 +522,7 @@ It's the same app and installs over `Readync.apk`, so don't uninstall anything: 
 | Kavita | both ways | both ways (with your notes) | Bookmarks both ways, deletions too; matched by the file itself, no title guessing; sign in with an API key |
 | Komga | both ways (to the chapter) | — | Through Komga's KOReader sync (1.23+); needs the KOReader Sync role |
 | Grimmory / BookLore | both ways | — | Through Grimmory's (or BookLore's) KOReader sync; the KOReader username and password made there |
+| calibre | both ways | both ways | Its own Content server on your network. Also bookmarks, status, dates, rating, review and reading time, through your library's columns; waits quietly while calibre is closed |
 | Calibre-Web | both ways | — | Through Calibre-Web Automated's KOReader sync (3.1+); your own Calibre-Web sign-in |
 | Stump | both ways | — | Through Stump's KOReader sync; an API key made in Stump |
 | Kobo | brought in; your exact place goes back when Readync has the same edition's EPUB (as Kobo keeps places, to the sentence) | brought in (Kobo store books) | Your Kobo account's reading states, signed in with a code at kobo.com/activate; the e-reader and app pick it up when they sync. Without an exact place, Kobo's own is left alone |
@@ -539,8 +545,8 @@ It's the same app and installs over `Readync.apk`, so don't uninstall anything: 
 | Service | What it gets |
 | --- | --- |
 | Readwise | Every highlight with your notes, page and date, for its daily review |
-| Notion | A page per book: cover, highlights as quotes, notes in callouts |
-| Obsidian | A Markdown note per book in a vault folder you pick |
+| Notion | A page per book: cover, highlights as quotes, notes in callouts. Or [the live bookshelf](#the-live-bookshelf), with all of your reading on one page |
+| Obsidian | A Markdown note per book in a vault folder you pick, and [the live bookshelf](#the-live-bookshelf) over them if you like |
 | Logseq | A page per book in your graph's pages folder, as an outline (anything you add is kept) |
 | AnkiDroid | A flashcard per highlight in a Readync deck (needs AnkiDroid on the phone) |
 | Google Docs | A Doc per book in your Drive (uses the Google sign-in Readync is registered for, with the Docs API on) |
@@ -552,6 +558,32 @@ It's the same app and installs over `Readync.apk`, so don't uninstall anything: 
 | Telegram · Discord | Each new highlight posted to a chat or channel of yours |
 | Webhook | Your reading as JSON events with a token: progress, started and finished, ratings and reviews, new highlights. For Home Assistant, n8n, Node-RED, Zapier, Make or your own script |
 | Files | All of them at once as Markdown, CSV or Kindle's “My Clippings.txt” |
+
+### The live bookshelf
+
+One page with all of your reading, in Notion or in Obsidian (or both), kept up to date after each sync. Pick a look, Print shop, Midnight library or Garden shelf; they show the same things, and you can change it later.
+
+<p align="center"><img src="assets/notion/live.gif" alt="You read, and the page in Notion and in Obsidian fills itself in; then the three looks" width="480"></p>
+
+**In Notion** (easiest on a computer; a free account is enough):
+
+1. In Readync, open **Sync › Sharing › Notion** and tap **Get the template** (or open [the template](https://readync.github.io/notion) here). Press **Duplicate** on the page that opens (the two squares, top right), and it's copied into your Notion. Wait until Notion says the template is ready, about a minute.
+2. At [notion.so/my-integrations](https://www.notion.so/my-integrations), make a new connection with an API token, and copy the token.
+3. On your copy: **⋯ › Connections**, and add that connection.
+4. Copy the page's link, paste it with the token in Readync, and tap **Connect**. It starts filling in Print shop; **Change look** gives it another.
+
+The sample books go out and yours come in. The first time, everything goes in at once: a few minutes for a small library, longer for a big one. A live alert shows how far it has got, with Stop, and you can leave the app meanwhile. Each book's page has its cover as the banner. Rename, move or restyle what you like, but leave the tables' names as they are until Readync has found them.
+
+<table><tr>
+<td width="50%" valign="top"><img src="assets/notion/page.png" alt="My Bookshelf in Notion, with sample books"><br><sub>The page</sub></td>
+<td width="50%" valign="top"><img src="assets/notion/book.png" alt="A book's page in Notion: its cover, progress, time read and reading log"><br><sub>A book's page, on its reading log</sub></td>
+</tr></table>
+
+**In Obsidian** (1.9 or later): under **Sync › Sharing › Obsidian**, choose a folder in your vault and pick a look. The page is called “My Bookshelf”, with a note for every book. Tap a shelf's name for its other views (to review, reading history, authors, series and more). Tick *up_next*, *this_month* or *read_again* in a book's properties to put it on those shelves.
+
+<img src="assets/notion/obsidian.png" alt="My Bookshelf in Obsidian on a phone: the page, the reading log and charts, goals and highlights" width="100%">
+
+It goes one way: what you change there doesn't come back to Readync, so change a rating or your progress in Readync. What only you fill in, like up next, challenges and your own notes, is left alone, and what you delete stays deleted. If you edit something Readync fills in, your change is written over the next time that book changes.
 
 <details>
 <summary><b>Web novels, sharing, importing, catalogs and price tracking</b></summary>

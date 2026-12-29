@@ -312,6 +312,12 @@ interface Tracker {
     /** The line under a beta service's settings (a default one is shown when null). */
     val betaNote: String? get() = null
 
+    /**
+     * It's often off or out of reach (calibre on your computer): not answering is no error, it's left alone
+     * for a while and caught up the next time, however long that takes.
+     */
+    val oftenAway: Boolean get() = false
+
     /** One line under its name in the list, before it's linked. */
     val hint: String? get() = null
 
@@ -682,7 +688,7 @@ object Trackers {
             // Reading apps and servers, as crosspoint-sync connects them.
             ReadwiseReaderTracker, ReadwiseBooksTracker, StorytellerTracker, BookFusionTracker, AudiobookshelfTracker, JellyfinTracker, EmbyTracker,
             BookOrbitTracker, SpotifyTracker, ReadestTracker, EmbertaleTracker, KavitaTracker, KomgaTracker, MicroblogTracker,
-            BookLoreTracker, CalibreWebTracker, StumpTracker, KoboTracker, PocketBookTracker, PlexTracker, StorytelTracker,
+            BookLoreTracker, CalibreWebTracker, StumpTracker, KoboTracker, PocketBookTracker, PlexTracker, StorytelTracker, CalibreTracker,
         )
     fun byId(id: String): Tracker? = all.firstOrNull { it.id == id }
 }

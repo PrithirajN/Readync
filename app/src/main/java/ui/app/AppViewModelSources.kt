@@ -493,7 +493,7 @@ internal fun AppViewModel.unlinkKosync(document: String, id: String) {
 /** Looks for your books on the KOSync server (its list, your books under their file names, [names] typed); then a sync. */
 internal fun AppViewModel.findOnKosync(names: List<String>, onDone: (io.github.prithirajn.readync.sync.KosyncFind.Report?, String?) -> Unit) {
     viewModelScope.launch {
-        val r = runCatching { io { io.github.prithirajn.readync.sync.SyncEngine(store).findOnKosync(names) } }
+        val r = runCatching { io { io.github.prithirajn.readync.sync.SyncEngine(store).findOnKosync(names, again = true) } }
         onDone(r.getOrNull(), r.exceptionOrNull()?.message)
         if (r.getOrNull()?.let { it.listed + it.named + it.guessed } ?: 0 > 0) syncNow(quiet = true)
     }
@@ -528,6 +528,7 @@ internal fun AppViewModel.removeKindle() {
     viewModelScope.launch {
         io {
             store.update { it.copy(kindle = null, kindleOkAt = 0L, kindleError = null, kindleClips = emptyList()) }
+            io.github.prithirajn.readync.source.KindleSent.forget(getApplication<Application>())
         }
         notify("Kindle disconnected", "Your books remain in your library.")
     }

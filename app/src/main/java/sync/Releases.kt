@@ -510,7 +510,7 @@ object Releases {
     }
 
     /** New chapters of a web novel you follow, seen when its page was looked at again. */
-    fun webNovelGrew(store: Store, document: String, title: String, from: Int, to: Int, url: String, site: String, latest: String? = null) {
+    fun webNovelGrew(store: Store, document: String, title: String, from: Int, to: Int, url: String, site: String, latest: String? = null, cover: String? = null) {
         if (!store.snapshot.releaseSettings.let { it.enabled && it.webNovels } || to <= from) return
         val now = System.currentTimeMillis() / 1000
         // Chapters seen earlier and still listed fold into this one ("3 new chapters", not three rows).
@@ -528,8 +528,37 @@ object Releases {
             key = "$base|web$to", kind = "webnovel", series = title,
             title = "$count new chapter${if (count == 1) "" else "s"} of $title", number = "Chapter $to", date = now,
             // The newest chapter's name, shown under it (and in the alert).
-            source = site, url = url, seenAt = now, author = latest?.let { "Latest: $it" },
+            source = site, url = url, seenAt = now, author = latest?.let { "Latest: $it" }, coverUrl = cover,
         ))
+    }
+
+    /** Whether [r] is the new-chapters card of the web novel [title]. */
+    internal fun chaptersOf(r: Release, title: String) = r.kind == "webnovel" && r.key.startsWith("${Matcher.baseTitle(title)}|web")
+
+    /**
+     * Web novels whose story's cover hasn't been looked for yet: ones with a card and no picture first,
+     * then ones whose book has none.
+     */
+    internal fun coversWanted(s: io.github.prithirajn.readync.data.Snapshot): List<String> = s.webNovels.entries.mapNotNull { (doc, w) ->
+        val b = s.books[doc] ?: return@mapNotNull null
+        // A link still to be checked (see Stories) may be another writer's story.
+        if (w.coverUrl != null || Stories.unsure(w)) return@mapNotNull null
+        val card = s.releases.values.any { it.coverUrl.isNullOrBlank() && chaptersOf(it, b.displayTitle) }
+        if (card || b.coverUrl.isNullOrBlank() && !b.held) doc to card else null
+    }.sortedByDescending { it.second }.map { it.first }
+
+    /** The stories' covers put where one is missing: on their new-chapters cards, and on the book itself. Yours is never replaced. */
+    internal fun withStoryCovers(s: io.github.prithirajn.readync.data.Snapshot): io.github.prithirajn.readync.data.Snapshot {
+        val books = HashMap(s.books); val releases = HashMap(s.releases)
+        var changed = false
+        for ((doc, w) in s.webNovels) {
+            val b = s.books[doc] ?: continue
+            if (Stories.unsure(w)) continue
+            val cover = b.coverUrl?.takeIf { it.isNotBlank() } ?: w.cover ?: continue
+            if (b.coverUrl.isNullOrBlank()) { books[doc] = b.copy(coverUrl = cover); changed = true }
+            for ((k, r) in s.releases) if (r.coverUrl.isNullOrBlank() && chaptersOf(r, b.displayTitle)) { releases[k] = r.copy(coverUrl = cover); changed = true }
+        }
+        return if (changed) s.copy(books = books, releases = releases) else s
     }
 
     /**

@@ -242,7 +242,8 @@ internal fun ReleaseMore(vm: AppViewModel, state: Snapshot, r: Release, now: Lon
                 }, next())
             }
             if (r.date != null && !r.isOut(now)) PillButton("Add to calendar", { addToCalendar(context, r) }, next())
-            PillButton("Not this one", { vm.skipRelease(r.key) }, next())
+            if (r.kind == "webnovel") PillButton("Wrong story", { vm.wrongStory(r.key) }, next())
+            else PillButton("Not this one", { vm.skipRelease(r.key) }, next())
             when {
                 r.kind == "author" -> PillButton("Hide this author", { vm.hideReleaseSeries(r.series) }, next(), danger = true)
                 r.kind == "sff" -> r.author?.let { a -> PillButton("Hide this author", { vm.hideReleaseSeries(a) }, next(), danger = true) }

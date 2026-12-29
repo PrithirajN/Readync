@@ -222,6 +222,36 @@ object BookOrbitTracker : Tracker {
         return chosen
     }
 
+    /**
+     * What KOReader may know this book's file by on a KOSync server: the MD5 of its file name and, with
+     * [bytes] and a file that isn't too big, of the file itself ("Binary", KOReader's own default).
+     */
+    internal fun koreaderIds(session: Session, bookId: String, bytes: Boolean, patterns: List<String> = emptyList()): List<String> {
+        val r = call(session, "GET", "/books/${Http.enc(bookId)}")
+        if (r.code == 404) return emptyList()
+        check(r)
+        val book = jsonOrNull(r.body) ?: return emptyList()
+        val f = pickEpub(book.arr("files")?.objects()?.filter { it.str("format").equals("epub", true) && it.idString("id") != null }.orEmpty()) ?: return emptyList()
+        val out = ArrayList<String>()
+        // The name its KOReader plugin gives the file on the reader, which isn't the one BookOrbit keeps it under.
+        BookOrbitNames.forBook(book, f, patterns).forEach { out += md5Hex(it) }
+        f.str("filename")?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }?.let { out += md5Hex(it) }
+        if (bytes && f.optLong("sizeBytes", 0L) <= KOREADER_ID_MAX) Http.bytes(api(session) + "/books/files/${Http.enc(f.idString("id")!!)}/serve", KOREADER_ID_MAX, mapOf(auth(session)), 60_000)?.let { b ->
+            out += io.github.prithirajn.readync.source.EpubText.partialMd5(b.size.toLong()) { o, n -> b.copyOfRange(o.toInt(), o.toInt() + n) }
+        }
+        return out
+    }
+    private const val KOREADER_ID_MAX = 30_000_000
+
+    /** How this account's KOReader files are named: its own pattern and each reader's. None when BookOrbit won't say (an API key without that permission). */
+    internal fun koreaderPatterns(session: Session): List<String> {
+        fun get(path: String) = runCatching { call(session, "GET", path).takeIf { it.ok }?.body }.getOrNull()
+        val own = get("/koreader/file-naming-pattern")?.let { jsonOrNull(it)?.str("pattern") }
+        val each = get("/koreader/devices")?.let { runCatching { JSONArray(it) }.getOrNull() }.objs()
+            .flatMap { d -> listOf("seriesFileNamingPattern", "standaloneFileNamingPattern", "fileNamingPattern").map { d.str(it) } }
+        return (each + own).mapNotNull { it?.trim()?.takeIf { p -> p.isNotEmpty() } }.distinct().take(8)
+    }
+
     /** The file's position and when it was saved (unix seconds). */
     private fun fileProgress(session: Session, file: String): Pair<Double, Long>? {
         val r = call(session, "GET", "/reading-progress?fileId=${Http.enc(file)}")

@@ -532,10 +532,10 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                                 if (state.readwiseToken != null) "${state.readwiseDone.size} sent" else "Daily review, and Readwise's own exports") { page = "readwise" }
                             RowDivider()
                             ExportRow(state, "notion", "Notion", state.notionToken != null,
-                                if (state.notionToken != null) "${state.notionPages.size} book page${if (state.notionPages.size == 1) "" else "s"} · ${state.notionDone.size} highlights" else "A page per book, inside a page of yours") { page = "notion" }
+                                if (state.notionToken != null) "${state.notionPages.size} book page${if (state.notionPages.size == 1) "" else "s"} · ${state.notionDone.size} highlights" else "A page per book, or a live bookshelf") { page = "notion" }
                             RowDivider()
                             ExportRow(state, "obsidian", "Obsidian", state.obsidianFolder != null,
-                                if (state.obsidianFolder != null) "${state.obsidianHashes.size} book note${if (state.obsidianHashes.size == 1) "" else "s"} in your vault" else "A Markdown note per book in your vault") { page = "obsidian" }
+                                if (state.obsidianFolder != null) io.github.prithirajn.readync.sync.ObsidianShelf.notes(state).let { "$it book note${if (it == 1) "" else "s"} in your vault" } else "A note per book, or a live bookshelf in your vault") { page = "obsidian" }
                         }
                         // Your own copy of everything: backups, moving phones, and history from other apps.
                         VSpace(14)

@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -753,16 +754,63 @@ internal fun AppViewModel.connectNotion(token: String, pageLink: String, done: (
     val parent = io.github.prithirajn.readync.sync.Exports.notionPageId(pageLink) ?: run { done("That isn't a Notion page link. Open the page, Share › Copy link, and paste it."); return }
     viewModelScope.launch {
         val err = io { io.github.prithirajn.readync.sync.Exports.notionCheck(token, parent) }
-        if (err == null) { io { store.update { it.copy(notionToken = token.trim(), notionParent = parent, exportErrors = it.exportErrors - "notion") } }; exportNow() }
+        if (err == null) { io {
+            // Your copy of the bookshelf: that's what goes on it, not a page per book.
+            val copy = io.github.prithirajn.readync.sync.NotionShelf.isCopy(store, token.trim(), parent)
+            store.update { it.copy(notionToken = token.trim(), notionParent = parent, exportErrors = it.exportErrors - "notion") }
+            if (copy) io.github.prithirajn.readync.sync.NotionShelf.choose(store, io.github.prithirajn.readync.sync.NotionArt.Theme.PRINT)
+        }; exportNow() }
         done(err)
     }
 }
+
+/** Something done with calibre, then what went wrong in words (null: nothing). */
+internal fun AppViewModel.withCalibre(run: (io.github.prithirajn.readync.data.Store) -> Unit, done: (String?) -> Unit) {
+    viewModelScope.launch {
+        val err = io { runCatching { run(store); io.github.prithirajn.readync.sync.Calibre.run(store, force = true) }.exceptionOrNull() }
+        done(err?.let { if (it is io.github.prithirajn.readync.sync.Calibre.CalibreException) it.message else if (it is io.github.prithirajn.readync.net.NetworkException) "calibre isn't answering. Is it open, with its Content server running, on this Wi-Fi?" else "Something went wrong talking to calibre (${it.message})." })
+    }
+}
+
+/** The live Notion bookshelf in the look [t]: found, and filled, right away. */
+internal fun AppViewModel.useNotionShelf(t: io.github.prithirajn.readync.sync.NotionArt.Theme, done: () -> Unit) {
+    viewModelScope.launch {
+        io { io.github.prithirajn.readync.sync.NotionShelf.choose(store, t) }
+        exportNow { done() }
+    }
+}
+
+/** Another page for the same connection: your copy of the bookshelf, say. Null when Readync can see it, else why not. */
+internal fun AppViewModel.moveNotion(pageLink: String, done: (String?) -> Unit) {
+    val parent = io.github.prithirajn.readync.sync.Exports.notionPageId(pageLink) ?: run { done("That isn't a Notion page link. Open the page, Share › Copy link, and paste it."); return }
+    viewModelScope.launch {
+        val err = io { store.snapshot.notionToken?.let { io.github.prithirajn.readync.sync.Exports.notionCheck(it, parent) } }
+        if (err == null) { io {
+            val copy = !io.github.prithirajn.readync.sync.NotionShelf.on(store.snapshot) && io.github.prithirajn.readync.sync.NotionShelf.isCopy(store, store.snapshot.notionToken.orEmpty(), parent)
+            store.update { io.github.prithirajn.readync.sync.NotionShelf.moved(it).copy(notionParent = parent, exportErrors = it.exportErrors - "notion") }
+            if (copy) io.github.prithirajn.readync.sync.NotionShelf.choose(store, io.github.prithirajn.readync.sync.NotionArt.Theme.PRINT)
+        }; exportNow() }
+        done(err)
+    }
+}
+
+internal fun AppViewModel.stopNotionShelf() = io.github.prithirajn.readync.sync.NotionShelf.stop(store)
+
+/** The live bookshelf in your vault in the look [t]: made, and filled, right away. */
+internal fun AppViewModel.useObsidianShelf(t: io.github.prithirajn.readync.sync.NotionArt.Theme, done: () -> Unit) {
+    viewModelScope.launch {
+        io { io.github.prithirajn.readync.sync.ObsidianShelf.choose(store, t) }
+        exportNow { done() }
+    }
+}
+
+internal fun AppViewModel.stopObsidianShelf() = io.github.prithirajn.readync.sync.ObsidianShelf.stop(store)
 
 internal fun AppViewModel.setObsidianFolder(uri: android.net.Uri) {
     runCatching {
         getApplication<Application>().contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }
-    store.update { it.copy(obsidianFolder = uri.toString(), obsidianHashes = emptyMap(), exportErrors = it.exportErrors - "obsidian") }
+    store.update { io.github.prithirajn.readync.sync.ObsidianShelf.moved(it).copy(obsidianFolder = uri.toString(), exportErrors = it.exportErrors - "obsidian") }
     exportNow()
 }
 
@@ -770,15 +818,18 @@ internal fun AppViewModel.setObsidianFolder(uri: android.net.Uri) {
 internal fun AppViewModel.stopExport(name: String) = store.update { s ->
     when (name) {
         "readwise" -> s.copy(readwiseToken = null, readwiseDone = emptySet())
-        "notion" -> s.copy(notionToken = null, notionParent = null, notionPages = emptyMap(), notionDone = emptySet())
-        else -> s.copy(obsidianFolder = null, obsidianHashes = emptyMap())
+        "notion" -> io.github.prithirajn.readync.sync.NotionShelf.forget(s).copy(notionToken = null, notionParent = null, notionPages = emptyMap(), notionDone = emptySet())
+        else -> io.github.prithirajn.readync.sync.ObsidianShelf.forget(s).copy(obsidianFolder = null, obsidianHashes = emptyMap())
     }.copy(exportErrors = s.exportErrors - name)
 }
 
 /** Brings every set-up export up to date now. */
 internal fun AppViewModel.exportNow(done: () -> Unit = {}) {
     viewModelScope.launch {
-        io { runCatching { io.github.prithirajn.readync.sync.Exports.run(store) } }
+        // The Notion bookshelf goes on in a job of its own, under a live alert, until everything is in.
+        val job = io.github.prithirajn.readync.sync.ShelfJob
+        if (io.github.prithirajn.readync.sync.NotionShelf.on(store.snapshot) && io.github.prithirajn.readync.sync.PostingDevice.isThis(store.snapshot) && job.start(getApplication())) job.running.first { !it }
+        else io { runCatching { io.github.prithirajn.readync.sync.Exports.run(store) } }
         done()
     }
 }

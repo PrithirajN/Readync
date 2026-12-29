@@ -133,6 +133,7 @@ internal fun KindleCard(vm: AppViewModel, state: Snapshot, onLink: () -> Unit, o
                     }
                     CpToggle(k.syncHighlights, { vm.setKindleHighlights(it) }, "Sync highlights")
                 }
+                KindleSentRow(vm, state)
             }
         }
     }

@@ -37,6 +37,7 @@ object LiveUpdates {
     const val SYNC_ID = 4101
     const val POST_ID = 4102
     const val SHELF_ID = 4103
+    const val BOOKSHELF_ID = 4104
     private const val DOWNLOAD_BASE = 4200
 
     // The app's riso inks: red, yellow, teal, pink.
@@ -329,6 +330,38 @@ object LiveUpdates {
         return n
     }
 
+    /**
+     * Your Notion bookshelf being filled: the step ("Adding your books") with its count on the chip,
+     * a book riding a bar toward the star, and Stop (what's in stays in).
+     */
+    fun bookshelf(context: Context, step: io.github.prithirajn.readync.sync.NotionShelf.Step, show: Boolean = false): Notification {
+        val total = step.total
+        val n = build(context, Live(
+            title = "Filling your bookshelf",
+            text = if (total > 0) "${step.what} · ${step.done} of $total" else step.what,
+            chip = if (total > 0) "${step.done}/$total" else "Notion",
+            open = open(context, 52),
+            bar = if (total > 0) Bar(listOf(total to TEAL), step.done.coerceIn(0, total), R.drawable.live_book, end = R.drawable.live_star)
+                else Bar(listOf(100 to YELLOW), 0, R.drawable.live_book, indeterminate = true),
+            actions = listOf("Stop" to button(context, "bookshelf.stop", 53)),
+        ))
+        if (show && allowed(context)) runCatching { NotificationManagerCompat.from(context).notify(BOOKSHELF_ID, n) }
+        return n
+    }
+
+    /** The bookshelf filled (tap to open it in Notion), or what stopped it. */
+    fun bookshelfDone(context: Context, error: String?, books: Int, link: String?) {
+        if (!allowed(context)) return
+        channel(context)
+        val tap = if (error == null && link != null) PendingIntent.getActivity(context, 54, Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) else open(context, 52)
+        val b = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
+            .setContentTitle(if (error == null) "Your bookshelf is up to date" else "Your bookshelf isn't finished")
+            .setContentText(error ?: "$books book${if (books == 1) "" else "s"} in Notion. Tap to open it.")
+            .setSilent(true).setAutoCancel(true).setContentIntent(tap)
+        runCatching { NotificationManagerCompat.from(context).notify(BOOKSHELF_ID + 1000, b.build()) }
+    }
+
     /** The post's reading done (or stopped): the live alert goes (the result has its own notification). */
     fun postDone(context: Context) = cancel(context, POST_ID)
 
@@ -385,6 +418,7 @@ class LiveUpdateReceiver : BroadcastReceiver() {
                 action.startsWith("timer.") -> LiveUpdates.cancel(context, LiveUpdates.TIMER_ID)
                 action.startsWith("download.cancel:") -> LiveUpdates.cancel(context, LiveUpdates.downloadId(action.removePrefix("download.cancel:")))
                 action.startsWith("post.stop:") -> LiveUpdates.cancel(context, LiveUpdates.POST_ID)
+                action == "bookshelf.stop" -> io.github.prithirajn.readync.sync.ShelfJob.stop(context)
                 action == "shelf.stop" -> { io.github.prithirajn.readync.source.NovelShelf.stop.set(true); LiveUpdates.cancel(context, LiveUpdates.SHELF_ID) }
             }
         }

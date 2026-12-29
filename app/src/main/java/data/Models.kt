@@ -602,7 +602,7 @@ data class SffFeedItem(
         .put("title", title)
         .put("subtitle", subtitle ?: JSONObject.NULL)
         .put("summary", summary ?: JSONObject.NULL)
-        .put("fullContent", fullContent?.take(8_000) ?: JSONObject.NULL)
+        .put("fullContent", fullContent?.let { it.take(if ("\n| " in it) 16_000 else 8_000) } ?: JSONObject.NULL)
         .put("url", url ?: JSONObject.NULL)
         .put("coverUrl", coverUrl ?: JSONObject.NULL)
         .put("author", author ?: JSONObject.NULL)
@@ -1286,7 +1286,13 @@ data class WebNovel(
     val siteReadAt: Long = 0,
     /** The chapter this app last marked read on the site for you (from your reader), so it's sent once. */
     val siteSent: Int? = null,
+    /** The story's cover on its site; "none" when it was looked for and there isn't one. */
+    val coverUrl: String? = null,
+    /** Who wrote it, as its site says; "none" when the page doesn't. A link found by searching is kept only while this agrees with the book's author. */
+    val author: String? = null,
 ) {
+    val cover: String? get() = coverUrl?.takeIf { it.startsWith("http") }
+
     /**
      * The chapter you're about on, from how far through your copy you are: [copyChapters] when
      * known, else the story's chapters. Null when neither is known.
@@ -1309,7 +1315,7 @@ data class WebNovel(
         found = found, copyChapters = copyChapters, copyAt = copyAt,
         latestTitle = latestTitle, latestUrl = latestUrl, latestAt = latestAt, feedSeen = feedSeen, feedAt = feedAt,
         published = published, pubSeries = pubSeries, pubNext = pubNext, pubNextNo = pubNextNo, pubNextAt = pubNextAt, pubUrl = pubUrl, pubCheckedAt = pubCheckedAt,
-        siteRead = siteRead, siteReadTitle = siteReadTitle, siteReadAt = siteReadAt, siteSent = siteSent,
+        siteRead = siteRead, siteReadTitle = siteReadTitle, siteReadAt = siteReadAt, siteSent = siteSent, coverUrl = f.coverUrl ?: coverUrl, author = f.author ?: author,
     )
 
     /** True or false when the site says; null when it doesn't. */
@@ -1338,7 +1344,7 @@ data class WebNovel(
         .put("pubNextNo", pubNextNo ?: JSONObject.NULL).put("pubNextAt", pubNextAt ?: JSONObject.NULL).put("pubUrl", pubUrl ?: JSONObject.NULL)
         .put("pubCheckedAt", pubCheckedAt)
         .put("siteRead", siteRead ?: JSONObject.NULL).put("siteReadTitle", siteReadTitle ?: JSONObject.NULL).put("siteReadAt", siteReadAt)
-        .put("siteSent", siteSent ?: JSONObject.NULL)
+        .put("siteSent", siteSent ?: JSONObject.NULL).put("coverUrl", coverUrl ?: JSONObject.NULL).put("author", author ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject) = WebNovel(
@@ -1351,7 +1357,7 @@ data class WebNovel(
             feedSeen = o.str("feedSeen"), feedAt = o.long("feedAt") ?: 0L,
             published = o.int("published"), pubSeries = o.str("pubSeries"), pubNext = o.str("pubNext"), pubNextNo = o.str("pubNextNo"),
             pubNextAt = o.long("pubNextAt"), pubUrl = o.str("pubUrl"), pubCheckedAt = o.long("pubCheckedAt") ?: 0L,
-            siteRead = o.int("siteRead"), siteReadTitle = o.str("siteReadTitle"), siteReadAt = o.long("siteReadAt") ?: 0L, siteSent = o.int("siteSent"),
+            siteRead = o.int("siteRead"), siteReadTitle = o.str("siteReadTitle"), siteReadAt = o.long("siteReadAt") ?: 0L, siteSent = o.int("siteSent"), coverUrl = o.str("coverUrl"), author = o.str("author"),
         )
     }
 }

@@ -47,6 +47,7 @@ class SyncEngine(internal val store: Store) {
     init {
         // Every source's changes pass each book's main-source check on their way into the store.
         Store.gate = { before, after -> Primary.gate(before, after) }
+        Calibre.library = { store.snapshot }
         // The exact place in a CrossPoint book, from crosspoint-sync's KOSync side (for Readest and
         // other KOSync servers, which need KOReader's own place string, not just a percentage).
         // KOReader's own file for a book, only when it's the very file KOReader reads (its places are in it).
@@ -118,6 +119,8 @@ class SyncEngine(internal val store: Store) {
     }
 
     internal fun netFail(service: String?, message: String, e: Throwable) {
+        // Your computer is off, or you're out: left alone for a while, and said on its own page.
+        if (service != null && Trackers.byId(service)?.oftenAway == true) { busyUntil[service] = System.currentTimeMillis() + 600_000; Calibre.away(store); return }
         when {
             !isOffline(e) -> store.log(service, message, error = true)
             reallyOffline() -> offlineThisRun = true
@@ -251,7 +254,7 @@ class SyncEngine(internal val store: Store) {
             // Your books on a KOSync server that can't list them: looked for once a day (KosyncFind).
             extra("KOSync books") {
                 val at = store.snapshot.extras["kosync.findAt"]?.toLongOrNull() ?: 0L
-                if (store.snapshot.kosync != null && System.currentTimeMillis() / 1000 - at > 86_400) {
+                if (store.snapshot.kosync != null && (System.currentTimeMillis() / 1000 - at > 86_400 || KosyncFind.newOne(store.snapshot))) {
                     store.update { it.copy(extras = it.extras + ("kosync.findAt" to (System.currentTimeMillis() / 1000).toString())) }
                     findOnKosync(emptyList())
                 }
@@ -281,7 +284,7 @@ class SyncEngine(internal val store: Store) {
             extra("Dates again", everyS = 6 * 3600L) { retryDates() }
             // Your BookFunnel library, every 12 hours.
             extra("BookFunnel") { bookFunnelLibrary() }
-            extra("Serials", everyS = 3 * 3600L) { refreshSerials(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
+            extra("Serials", everyS = 3 * 3600L) { checkStories(); refreshSerials(); storyCovers(); publishedSerials(); findWebNovels(); webChapterLists(); webSiteReading() }
             // Books you've read (brought in from a history too): their genres, moods, series,
             // page counts and covers, a few each sync, for Wrapped, recaps and the shelf poster.
             // Every 2 hours; every half hour while books just brought in still wait for a cover.
@@ -387,6 +390,8 @@ class SyncEngine(internal val store: Store) {
                 )) { (name, pull) -> timed(name) { pull() } }
                 step("Tracker shelves")
                 // Books from trackers (Seekquel's…): each from the tracker it came from.
+                // calibre's columns, once it's linked: what its library is read by.
+                if (!resting("calibre")) runCatching { Calibre.prepare(store) }
                 timed("Tracker shelves") { Primary.within(Primary.BY_ORIGIN) { pullSources() } }
                 // Highlights on books read only in a reading app (Readest).
                 timed("Reading app highlights") { runCatching { pullOwnHighlights() } }
@@ -646,7 +651,7 @@ class SyncEngine(internal val store: Store) {
             val session = Session(svc.credential).also { it.visibility = svc.visibility }
             try {
                 for (p in queue) {
-                    if (System.currentTimeMillis() - p.queuedAt > MAX_AGE_DAYS * DAY * 1000) {
+                    if (!tracker.oftenAway && System.currentTimeMillis() - p.queuedAt > MAX_AGE_DAYS * DAY * 1000) {
                         dropPending(p, "Gave up after $MAX_AGE_DAYS days")
                         continue
                     }
@@ -911,6 +916,8 @@ class SyncEngine(internal val store: Store) {
             cp != null && cp in setOf(ReadStatus.FINISHED, ReadStatus.DNF, ReadStatus.PAUSED) -> cp
             else -> ReadStatus.READING
         }
+        // On your Want to read list and not begun: nothing to say it's being read yet.
+        if (cp == ReadStatus.TO_READ && target == ReadStatus.READING && book.percentage <= 0.0) return null
         // Opened, not read (under 1%, a book tapped by mistake or looked into): trackers don't get it as
         // Reading yet. It goes once you pass 1%, or straight away when you set it to Reading yourself.
         if (target == ReadStatus.READING && book.percentage < 0.01 && book.manualAt == null && !rereading && !ManualBooks.isManual(book) &&

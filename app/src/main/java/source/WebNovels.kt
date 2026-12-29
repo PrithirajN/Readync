@@ -296,16 +296,27 @@ object WebNovels {
 
     /**
      * The story, when one site has a clear match: the best across all four sites, read from its
-     * page, and only if the page's author doesn't contradict the one you have.
+     * page, and only if it's by the author you have. Titles are shared (28 Dec: Martha Wells' Exit Strategy
+     * was taken for a Royal Road story of that name), so a book with no author isn't looked for by its
+     * title alone, unless something else says it's a web novel ([titleAlone]: tags like "[LitRPG]").
      */
-    fun search(title: String, author: String?): BookDetails? {
-        val plain = Matcher.plainTitle(title)
+    fun search(title: String, author: String?, titleAlone: Boolean = false): BookDetails? {
+        if (author.isNullOrBlank() && !titleAlone) return null
         for (f in candidates(title, author).filter { it.clear }.take(3)) {
             fetch(f.url)?.let { d ->
-                if (author == null || d.author == null || squash(author) == squash(d.author ?: "") || Matcher.sameBook(plain, author, d.title, d.author) || Matcher.score(plain, author, RemoteBook("", d.title, d.author)) >= 0.7) return d
+                if (author.isNullOrBlank() || sameWriter(author, d.authors.joinToString(", "))) return d
             }
         }
         return null
+    }
+
+    /** Whether a book's author and a story's are the same person: one of the names, or the name as a site handle. */
+    fun sameWriter(book: String?, story: String?): Boolean {
+        if (book.isNullOrBlank() || story.isNullOrBlank()) return false
+        if (Matcher.authorsAgree(book, story) == true) return true
+        val names = book.split(',', '&', ';').map(::squash).filter { it.length >= 4 } + squash(book)
+        val handle = squash(story)
+        return names.any { it == handle || it.length >= 7 && it in handle || handle.length >= 7 && handle in it }
     }
 
     /** "Ico Halliday" and "icohalliday" alike. */
@@ -568,7 +579,7 @@ object WebNovels {
             format = "Ebook",
             source = web.site,
             genres = genres.distinct(),
-            web = web,
+            web = web.copy(author = author?.trim()?.takeIf { it.isNotEmpty() } ?: "none", coverUrl = coverUrl?.takeIf { it.startsWith("http") } ?: "none"),
         )
     }
 

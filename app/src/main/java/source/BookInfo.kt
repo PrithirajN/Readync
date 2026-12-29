@@ -118,7 +118,7 @@ object BookInfo {
         val tagged = Regex("\\[[^\\]]+\\]").containsMatchIn(raw)
         var web = webUrl?.let { runCatching { WebNovels.fetch(it) }.getOrNull() }
         var askedWeb = webUrl != null || tagged
-        if (web == null && tagged) web = runCatching { WebNovels.search(title, book.author) }.getOrNull()
+        if (web == null && tagged) web = runCatching { WebNovels.search(title, book.author, titleAlone = true) }.getOrNull()
         if (web != null) return lookupWeb(book, title, web, seekquel, askedSeekquel, crosspoint, askedCrossPoint)
 
         var kalpa = kalpaId?.let { runCatching { KalpaDB.work(it) }.getOrNull() }

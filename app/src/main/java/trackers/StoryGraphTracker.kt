@@ -696,8 +696,14 @@ object StoryGraphTracker : Tracker {
     override fun diagnose(session: Session, link: Link): String? {
         val id = link.externalId ?: return null
         // Only where the dates didn't go (a few requests per book).
-        if (link.note?.contains("Dates", true) != true) return null
         val page = bookPage(session, link)
+        if (statusFrom(page) == null) {
+            // What the page has where a status would be: class names and button words only.
+            val bits = Regex("""(?is)<(button|a|div|span)\b[^>]*class\s*=\s*"([^"]*(?:read-status|status-label|expand-dropdown)[^"]*)"[^>]*>(.{0,200})""").findAll(page)
+                .map { "${it.groupValues[1]}.${it.groupValues[2].take(80)}: ${Html.text(it.groupValues[3]).replace(Regex("\\s+"), " ").trim().take(60)}" }.distinct().take(6).joinToString(" | ")
+            return "no status on the page (${page.length} chars, signed in ${"sign_out" in page}): ${bits.ifEmpty { "nothing like one" }}"
+        }
+        if (link.note?.contains("Dates", true) != true) return null
         val paths = editReadPaths(page).take(3)
         fun forms(html: String) = Regex("""(?is)<form\b((?:[^"'>]|"[^"]*"|'[^']*')*)>(.*?)</form>""").findAll(html).map { f ->
             val names = Regex("""(?is)\bname\s*=\s*"([^"]+)"""").findAll(f.groupValues[2]).map { it.groupValues[1] }.filter { it != "authenticity_token" }.distinct().take(12).joinToString(",")

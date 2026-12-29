@@ -237,7 +237,8 @@ object Primary {
             }
             if (!moved(ob, nb)) {
                 // Another source changing only the status (Reading, Paused…): the primary's stays.
-                if (nb.status != ob.status || nb.held != ob.held) books()[doc] = nb.copy(status = ob.status, held = ob.held)
+                // (A book you only wanted to read, begun there, is being read.)
+                if ((nb.status != ob.status || nb.held != ob.held) && !(ob.status == ReadStatus.TO_READ && nb.status == ReadStatus.READING)) books()[doc] = nb.copy(status = ob.status, held = ob.held)
                 continue
             }
             // Another source moved it: held back for now.

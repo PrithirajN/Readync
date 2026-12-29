@@ -557,6 +557,50 @@ object EpubCfi {
         }
     }
 
+    // ---- A place by how far through the book it is ----
+
+    /** The place [share] (0–1) of the way through the book's text, by its shown characters ([lengths]). */
+    fun placeAt(book: Book, share: Double, lengths: Lengths): Position {
+        val total = lengths.chars.sum()
+        if (total <= 0) invalid("no text in the book")
+        var left = (share.coerceIn(0.0, 1.0) * total).toLong().coerceAtMost(total - 1)
+        var index = 0
+        while (index < lengths.chars.size - 1 && left >= lengths.chars[index]) { left -= lengths.chars[index]; index++ }
+        return withChapter(book, { _, _, _ -> index }) { ch ->
+            var at: Pair<Node, Int>? = null
+            fun visit(n: Node) {
+                for (c in children(n)) {
+                    if (at != null) return
+                    if (c.nodeType == Node.ELEMENT_NODE) { if (local(c).lowercase() !in NON_VISIBLE) visit(c) }
+                    else if (isText(c)) {
+                        val v = c.nodeValue ?: ""
+                        val size = v.codePointCount(0, v.length)
+                        // Words, not the line breaks between paragraphs.
+                        if (left < size && v.isNotBlank()) at = c to v.offsetByCodePoints(0, left.toInt()) else left = (left - size).coerceAtLeast(0)
+                    }
+                }
+            }
+            visit(ch.body)
+            val packageStep = 2 * (elements(ch.opf).indexOf(ch.spine) + 1)
+            val itemStep = 2 * (elements(ch.spine).indexOf(ch.items[ch.index]) + 1)
+            val inside = at?.let { textPoint(ch.html, it.first, it.second) } ?: "/${2 * (elements(ch.html).indexOf(ch.body) + 1)}"
+            Position(ch.index, share, "epubcfi(/$packageStep/$itemStep!$inside)")
+        }
+    }
+
+    /** How far through the book's text a place ([xpath]) is, the other way round from [placeAt]. */
+    fun shareAt(book: Book, xpath: String, lengths: Lengths): Double {
+        val p = position(book, xpath); val n = lengths.chars.size; val total = lengths.chars.sum()
+        if (total <= 0) return p.inBook
+        val inChapter = (p.inBook * n - p.chapterIndex).coerceIn(0.0, 1.0)
+        return ((lengths.chars.take(p.chapterIndex).sum() + inChapter * lengths.chars[p.chapterIndex]) / total).coerceIn(0.0, 1.0)
+    }
+
+    /** A chapter's file in the EPUB, and the CFI steps that lead to it ("/6/14"). */
+    fun chapterOf(book: Book, index: Int): Pair<String, String> = withChapter(book, { _, _, _ -> index }) { ch ->
+        ch.path to "/${2 * (elements(ch.opf).indexOf(ch.spine) + 1)}/${2 * (elements(ch.spine).indexOf(ch.items[ch.index]) + 1)}"
+    }
+
     /** Whitespace as JavaScript's \\s has it (no-break and other wide spaces too), and soft hyphens. */
     private val JS_SPACE = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF\\u00AD]+")
 

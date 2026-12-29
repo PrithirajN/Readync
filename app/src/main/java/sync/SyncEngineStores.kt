@@ -58,7 +58,9 @@ internal fun SyncEngine.pullKindle(force: Boolean = false) {
     val wasNeverChecked = store.snapshot.kindleOkAt == 0L || store.snapshot.kindleError != null
     val client = io.github.prithirajn.readync.source.KindleClient(account)
     try {
-        val items: List<io.github.prithirajn.readync.trackers.LibraryBook> = client.library()
+        val items: List<io.github.prithirajn.readync.trackers.LibraryBook> = client.library().let { own ->
+            own + io.github.prithirajn.readync.source.KindleSent.books(io.github.prithirajn.readync.source.BookCopies.appContext, force).filter { b -> own.none { it.id == b.id } }
+        }
         val currentBooks = store.snapshot.books
         // Highlights fetched this time (document -> all of that book's), and what they were fetched for.
         val fetchedClips = HashMap<String, List<Clipping>>()
@@ -68,6 +70,7 @@ internal fun SyncEngine.pullKindle(force: Boolean = false) {
             val seen = store.snapshot.kindleSeen
             val sec0 = startedAt / 1000
             for (item in items) {
+                if (item.mediaKind == io.github.prithirajn.readync.source.KindleSent.SENT) continue
                 // Prefer an active CrossPoint reader book if the user moved to CrossPoint
                 val cpMatch = currentBooks.values.firstOrNull { b ->
                     b.origin == null && b.title != null && Matcher.sameBook(item.title, item.author, b.title, b.author)

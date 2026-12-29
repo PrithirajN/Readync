@@ -125,6 +125,21 @@ internal fun SyncEngine.publishedSerials() {
     }
 }
 
+/**
+ * Web novels' covers, from the story's own page (28 Dec: new-chapters cards had none), a few a sync, each
+ * looked for once.
+ */
+internal fun SyncEngine.storyCovers() {
+    for (doc in Releases.coversWanted(store.snapshot).take(SERIAL_PAGES_PER_SYNC)) {
+        val w = store.snapshot.webNovels[doc] ?: continue
+        // No answer (offline, a busy site): looked for again next time.
+        val got = runCatching { io.github.prithirajn.readync.source.WebNovels.fetch(w.url) }.getOrNull() ?: continue
+        store.update { s -> s.webNovels[doc]?.let { s.copy(webNovels = s.webNovels + (doc to it.copy(coverUrl = got.coverUrl ?: "none", author = got.author ?: "none"))) } ?: s }
+    }
+    val with = Releases.withStoryCovers(store.snapshot)
+    if (with !== store.snapshot) store.update { Releases.withStoryCovers(it) }
+}
+
 internal fun SyncEngine.refreshSerials() {
     val now = System.currentTimeMillis() / 1000
     val wn = io.github.prithirajn.readync.source.WebNovels
@@ -167,7 +182,7 @@ internal fun SyncEngine.refreshSerials() {
         store.update { s -> s.copy(webNovels = s.webNovels + (doc to next)) }
         val was = w0.chapters
         val nowCh = next.chapters
-        if (was != null && nowCh != null && nowCh > was) Releases.webNovelGrew(store, doc, book.displayTitle, was, nowCh, next.latestUrl ?: next.url, next.site, next.latestTitle)
+        if (was != null && nowCh != null && nowCh > was) Releases.webNovelGrew(store, doc, book.displayTitle, was, nowCh, next.latestUrl ?: next.url, next.site, next.latestTitle, book.coverUrl?.takeIf { it.isNotBlank() } ?: next.cover)
         if (next.complete == true) {
             store.log(null, "${book.displayTitle} is complete on ${next.site}")
             for (t in Trackers.all) if (store.snapshot.service(t.id).let { sv -> sv.linked && sv.enabled }) queue(store, t.id, listOf(doc))

@@ -45,6 +45,7 @@ object Diagnostics {
         line("== Books (${s.books.size})")
         for (b in s.books.values.sortedByDescending { it.timestamp }) {
             line("[${b.document}] ${b.title} — ${b.author ?: "?"} · ${b.status} ${Math.round(b.percentage * 1000) / 10.0}% · origin=${b.origin ?: "crosspoint"} held=${b.held} updated=${t(b.timestamp)} started=${t(b.startedAt)} finished=${t(b.finishedAt)} pages=${b.pagesRead ?: "-"}/${b.pageCount ?: "-"}")
+            if (s.kosync != null && b.origin != null) line("    kosync id: ${s.kosyncIds[b.document]?.let { it.joinToString().ifEmpty { "its own" } } ?: "none"} · looked for ${t(s.extras["kosync.tried3.${b.document}"]?.toLongOrNull())}")
             for (l in s.links.values.filter { it.document == b.document }.sortedBy { it.service }) {
                 line("    ${l.service}: id=${l.externalId ?: "none"} src=${l.source} confirmed=${l.confirmed} last=${l.lastPercent ?: "-"}% ${l.lastStatus ?: ""} updated=${t(l.updatedAt / 1000)} dates=${l.datesSent ?: "-"} review=${l.reviewSent?.take(12) ?: "-"} note=${l.note ?: "-"}")
             }
@@ -68,6 +69,7 @@ object Diagnostics {
             }
             s.koLocal?.let { line("folder on this phone: read ok ${t(s.koLocalOkAt / 1000)} · error ${s.koLocalError ?: "-"}") }
             s.kosync?.let { line("KOSync server: ${runCatching { java.net.URI(it.server.trim()).host }.getOrNull() ?: "?"} · ok ${t(s.kosyncOkAt / 1000)} · error ${s.kosyncError ?: "-"}") }
+            line("KOSync IDs known for ${s.kosyncIds.size} books · last looked for ${t(s.extras["kosync.findAt"]?.toLongOrNull())}")
             line("read in KOReader: ${s.koreaderDocs.size} books · titles known ${s.koTitles.size}")
             line()
         }
@@ -117,10 +119,13 @@ object Diagnostics {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
         try {
             val sections = probe.map { id -> pool.submit<String> { liveSection(id, s, pool, deadline) } }
+            // Ahead of the books: a long report is sometimes cut off when it's pasted.
+            val live = StringBuilder()
             for (f in sections) {
                 val left = deadline + 5_000 - System.currentTimeMillis()
-                out.append(runCatching { f.get(left.coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrElse { "== Live\n(out of time)\n\n" })
+                live.append(runCatching { f.get(left.coerceAtLeast(1), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrElse { "== Live\n(out of time)\n\n" })
             }
+            out.indexOf("== Books").let { at -> if (at >= 0) out.insert(at, live) else out.append(live) }
         } finally { pool.shutdownNow() }
         line("== Sync log (newest first, ${s.log.size})")
         for (e in s.log.sortedByDescending { it.time }.take(600)) line("${t(e.time / 1000)} ${if (e.error) "!" else " "} ${e.service ?: "-"}: ${e.message}")
@@ -142,6 +147,8 @@ object Diagnostics {
             .sortedByDescending { it.second.timestamp }.take(12)
         if (links.isEmpty()) line("no matched books being read")
         if (id == "storygraph") line("in-browser requests: ${io.github.prithirajn.readync.net.InBrowser.note()}")
+        // Books that agree but whose dates or status wouldn't go: two are enough to see why.
+        val stuck = links.map { it.first }.filter { it.note?.contains("Dates not set") == true || it.note?.contains("didn't say this book's status") == true }.take(2).map { it.document }.toSet()
         val rows = links.map { (l, b) ->
             pool.submit<String> {
                 if (System.currentTimeMillis() > deadline) return@submit "${b.title}: (skipped: out of time)\n"
@@ -150,7 +157,7 @@ object Diagnostics {
                 // What the tracker itself holds, only where it disagrees or failed (the details are slow to read).
                 val st = r.getOrNull()
                 val agrees = st != null && st.status == b.status && (st.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED || st.percent == null || kotlin.math.abs(st.percent - b.percent) <= 1)
-                if (!agrees && System.currentTimeMillis() < deadline) runCatching { tr.diagnose(session, l) }.getOrNull()?.let { row.append("    $it\n") }
+                if ((!agrees || (l.document in stuck)) && System.currentTimeMillis() < deadline) runCatching { tr.diagnose(session, l) }.getOrNull()?.let { row.append("    $it\n") }
                 row.toString()
             }
         }

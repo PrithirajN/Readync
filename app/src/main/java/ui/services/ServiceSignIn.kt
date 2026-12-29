@@ -66,6 +66,9 @@ fun ServerSignInSheet(vm: AppViewModel, t: Tracker, onClose: () -> Unit) {
             Text("Link ${t.name}", style = CpType.section, color = c.text)
             Quiet(login.help)
             VSpace(16)
+            // calibre says on the network where it is.
+            val found = if (t.id == io.github.prithirajn.readync.trackers.CalibreTracker.id) findCalibre() else null
+            if (found != null && server.isBlank()) { PillButton("Found calibre at $found", { server = found; error = null }, outlined = false); VSpace(10) }
             CpTextField(server, { server = it.trim(); error = null }, login.serverLabel, login.serverPlaceholder, keyboard = KeyboardType.Uri)
             login.userLabel?.let { label ->
                 VSpace(12)
