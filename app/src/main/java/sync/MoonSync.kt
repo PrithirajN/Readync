@@ -35,7 +35,8 @@ object MoonSync {
 
     /** The book here that a Moon+ file is: remembered, else matched by title and author (CrossPoint's own copy first). */
     internal fun match(s: Snapshot, fileName: String, guesses: List<Pair<String, String?>> = MoonReaderClient.guesses(fileName)): Book? {
-        s.moonDocs[fileName]?.let { d -> s.books[d]?.let { return it } }
+        // The remembered book, or the one it was merged into (it keeps the old id as an alias).
+        s.moonDocs[fileName]?.let { d -> BookEditor.mergedInto(s.books, d)?.let { return it } }
         val books = s.books.values.filter { it.title != null }
         for ((title, author) in guesses) {
             val hits = books.filter { Matcher.sameBook(title, author, it.title!!, it.author) }
@@ -117,7 +118,8 @@ object MoonSync {
             val (title, author) = g.first()
             val doc = "$origin:" + Integer.toHexString(p.fileName.lowercase().hashCode())
             docs[p.fileName] = doc
-            if (books.containsKey(doc) || s.removedBooks[doc]?.let { p.fraction <= it + 0.001 } == true) continue
+            // An id merged into another book is that book, not a new one to add back.
+            if (BookEditor.mergedInto(books, doc) != null || s.removedBooks[doc]?.let { p.fraction <= it + 0.001 } == true) continue
             takeHighlights(p, doc)
             books[doc] = Book(
                 document = doc,

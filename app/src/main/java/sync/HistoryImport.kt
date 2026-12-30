@@ -497,7 +497,9 @@ object HistoryImport {
         }
         for (e in plan.fresh + (if (withWantToRead) plan.wantToRead else emptyList())) {
             val doc = documentFor(plan.source, e)
-            if (books.containsKey(doc)) continue
+            // Its id is rebuilt from the title and author every time, so a copy merged away
+            // comes back here unless the merge that folded it in counts as still having it.
+            if (BookEditor.mergedInto(books, doc) != null) continue
             val finished = e.status == ReadStatus.FINISHED
             books[doc] = Book(
                 document = doc,
