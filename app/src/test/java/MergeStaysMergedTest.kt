@@ -5,6 +5,7 @@ import io.github.prithirajn.readync.source.MoonPosition
 import io.github.prithirajn.readync.sync.BookEditor
 import io.github.prithirajn.readync.sync.HistoryImport
 import io.github.prithirajn.readync.sync.MoonSync
+import io.github.prithirajn.readync.sync.SyncEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -108,5 +109,33 @@ class MergeStaysMergedTest {
     /** The id is rebuilt the same way every sync, which is why the copy came back every sync. */
     @Test fun theHistoryIdIsTheSameEveryTime() {
         assertEquals(historyDoc, HistoryImport.documentFor(absSource, entry.copy(updatedAt = 99L)))
+    }
+
+    // ---- a tracker's library (the real report: Audiobookshelf beside Moon+, no CrossPoint account) ----
+
+    /**
+     * The library pull asks `books[doc]` and then four checks that each need a book CrossPoint owns
+     * (origin == null). With no CrossPoint account every book has a source origin, so merging two
+     * of them left nothing able to say the book was here. Its id lives in the survivor's aliases.
+     */
+    @Test fun aLibraryIdMergedIntoASourceOwnedBookIsFound() {
+        val absDoc = SyncEngine.importedDocument("audiobookshelf", "d13c04ca-b09b-4d7f-80b0-513cd07fc9f1")
+        val kept = Book(
+            document = moonDoc,
+            title = "A Parade of Horribles",
+            author = "Matt Dinniman",
+            percentage = 1.0,
+            status = ReadStatus.FINISHED,
+            timestamp = 1_700_000_000L,
+            origin = "moonreader",
+            aliases = listOf(absDoc),
+        )
+        val books = mapOf(moonDoc to kept)
+        assertNull("the merged-away id is not a key any more", books[absDoc])
+        assertEquals(moonDoc, BookEditor.mergedInto(books, absDoc)?.document)
+    }
+
+    @Test fun theLibraryIdIsTheSameEveryTime() {
+        assertEquals("audiobookshelf:abc", SyncEngine.importedDocument("audiobookshelf", "abc"))
     }
 }
