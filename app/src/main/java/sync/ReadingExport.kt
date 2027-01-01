@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Snapshot
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -28,7 +29,7 @@ object ReadingExport {
             listOf(
                 b.displayTitle, b.author.orEmpty(), b.status?.label.orEmpty(), date(b.startedAt), date(b.finishedAt),
                 b.rating?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty(),
-                b.review.orEmpty(), b.pageCount?.toString().orEmpty(), f?.series.orEmpty(), f?.seriesNumber.orEmpty(),
+                b.reviewText.orEmpty(), b.pageCount?.toString().orEmpty(), f?.series.orEmpty(), f?.seriesNumber.orEmpty(),
                 f?.genres.orEmpty().joinToString(", "), f?.moods.orEmpty().joinToString(", "), f?.pace.orEmpty(), b.isbn.orEmpty(),
                 b.origin ?: "CrossPoint", (clips[b.document] ?: 0).toString(),
             ) + rubricCols + (if (rubric.isNotEmpty()) listOf(avg?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "") else emptyList())

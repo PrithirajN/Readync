@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -120,7 +121,8 @@ internal class WrappedPlus(
     data class Era(val avgYear: Int, val oldest: Pair<Book, Int>, val newest: Pair<Book, Int>, val share: Int)
 
     companion object {
-        fun of(s: Snapshot, d: Wrapped.Data): WrappedPlus {
+        fun of(whole: Snapshot, d: Wrapped.Data): WrappedPlus {
+            val s = whole.counted()
             val docs = d.finished.map { it.document }.toSet()
             val rubric = { b: Book -> s.rubric.mapNotNull { s.rubricScores[b.document]?.get(it) }.takeIf { it.isNotEmpty() }?.average() ?: -1.0 }
             val marks = runCatching { Highlights.all(s) }.getOrDefault(emptyList()).groupingBy { it.clip.document }.eachCount()

@@ -57,7 +57,18 @@ fun SiteCheck() {
     // real, visible page, so the check passes as it does in Chrome; Bigger if it wants a tap on a box.
     var big by remember(o) { mutableStateOf(false) }
     if (!big) {
-        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        // A window of its own over whatever is open (30 Dec: as a popup it came up under an open book's page,
+        // unseen); what's behind it still takes taps, and nothing is dimmed.
+        Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+            val holder = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect {
+                (holder.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.run {
+                    clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                    addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+                    setGravity(android.view.Gravity.BOTTOM)
+                    setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+            }
             var shown by remember(o) { mutableStateOf(false) }
             androidx.compose.runtime.LaunchedEffect(o) { shown = true }
             androidx.compose.animation.AnimatedVisibility(
@@ -130,6 +141,9 @@ private fun CheckPage(o: String, modifier: Modifier, onPassed: () -> Unit, close
                                     // Goodreads' updates don't go through this browser: its pass is handed to them.
                                     runCatching { java.net.URL(o).host }.getOrNull()?.let { h -> CookieManager.getInstance().getCookie(o)?.let { io.github.prithirajn.readync.net.BotCheck.passedBy(h, it) } }
                                     InBrowserPage.passed(ctx, o)
+                                    // Its pause ends with the check: what waited goes with this sync.
+                                    val id = if (o.contains("goodreads")) "goodreads" else if (o.contains("storygraph")) "storygraph" else null
+                                    if (id != null) { io.github.prithirajn.readync.sync.SyncEngine.busyUntil.remove(id); io.github.prithirajn.readync.sync.SyncEngine.busyStrikes.remove(id) }
                                     io.github.prithirajn.readync.sync.SyncWorker.runNow(ctx.applicationContext)
                                     view.postDelayed({ close() }, 1500)
                                 } else if (++tries < 300) view.postDelayed({ check() }, 1000)

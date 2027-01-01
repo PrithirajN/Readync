@@ -73,9 +73,9 @@ private val RX_1 = Regex("[^\\p{L}\\p{Nd}]+")
 
 // ---- finish flow ----
 
-internal fun AppViewModel.saveReview(document: String, rating: Double?, review: String?, done: (String?) -> Unit) =
-    edit(if (rating != null) "Saved; goes to your trackers on the next sync" else "Review saved", done, syncAfter = true) {
-        FinishFlow.save(store, document, rating, review)
+internal fun AppViewModel.saveReview(document: String, rating: Double?, review: String?, oneLiner: String? = null, done: (String?) -> Unit) =
+    edit(if (rating != null) "Saved; goes to your trackers on the next sync" else if (review.isNullOrBlank() && oneLiner.isNullOrBlank()) "Removed" else "Review saved", done, syncAfter = true) {
+        FinishFlow.save(store, document, rating, review, oneLiner)
     }
 
 internal fun AppViewModel.dismissFinish(document: String) {
@@ -754,6 +754,11 @@ internal fun AppViewModel.connectNotion(token: String, pageLink: String, done: (
     val parent = io.github.prithirajn.readync.sync.Exports.notionPageId(pageLink) ?: run { done("That isn't a Notion page link. Open the page, Share › Copy link, and paste it."); return }
     viewModelScope.launch {
         val err = io { io.github.prithirajn.readync.sync.Exports.notionCheck(token, parent) }
+        // A link to a table of theirs: connected, and nothing is written until its columns are matched.
+        if (err != null && io { io.github.prithirajn.readync.sync.Exports.notionIsTable(token, parent) }) {
+            store.update { io.github.prithirajn.readync.sync.NotionOwn.wait(it).copy(notionToken = token.trim(), notionParent = parent, exportErrors = it.exportErrors - "notion") }
+            done(null); return@launch
+        }
         if (err == null) { io {
             // Your copy of the bookshelf: that's what goes on it, not a page per book.
             val copy = io.github.prithirajn.readync.sync.NotionShelf.isCopy(store, token.trim(), parent)
@@ -796,6 +801,29 @@ internal fun AppViewModel.moveNotion(pageLink: String, done: (String?) -> Unit) 
 
 internal fun AppViewModel.stopNotionShelf() = io.github.prithirajn.readync.sync.NotionShelf.stop(store)
 
+/** The tables your Notion connection can see, or what went wrong. */
+internal fun AppViewModel.notionTables(done: (List<io.github.prithirajn.readync.sync.NotionOwn.Table>?, String?) -> Unit) {
+    viewModelScope.launch {
+        val r = io { runCatching { io.github.prithirajn.readync.sync.NotionOwn.tables(store.snapshot.notionToken.orEmpty()) } }
+        done(r.getOrNull(), r.exceptionOrNull()?.let { if (it is io.github.prithirajn.readync.sync.Exports.ExportException) it.message else "Couldn't reach Notion" })
+    }
+}
+
+internal fun AppViewModel.notionColumns(ds: String, done: (List<io.github.prithirajn.readync.sync.NotionOwn.Column>?, String?) -> Unit) {
+    viewModelScope.launch {
+        val r = io { runCatching { io.github.prithirajn.readync.sync.NotionOwn.columns(store.snapshot.notionToken.orEmpty(), ds) } }
+        done(r.getOrNull(), r.exceptionOrNull()?.let { if (it is io.github.prithirajn.readync.sync.Exports.ExportException) it.message else "Couldn't reach Notion" })
+    }
+}
+
+/** A table of theirs from now on, with these columns: filled right away, under the live alert. */
+internal fun AppViewModel.useNotionOwn(table: io.github.prithirajn.readync.sync.NotionOwn.Table, map: Map<io.github.prithirajn.readync.sync.NotionOwn.Field, String>, highlights: Boolean) {
+    io.github.prithirajn.readync.sync.NotionOwn.choose(store, table, map, highlights)
+    exportNow()
+}
+
+internal fun AppViewModel.stopNotionOwn() = io.github.prithirajn.readync.sync.NotionOwn.stop(store)
+
 /** The live bookshelf in your vault in the look [t]: made, and filled, right away. */
 internal fun AppViewModel.useObsidianShelf(t: io.github.prithirajn.readync.sync.NotionArt.Theme, done: () -> Unit) {
     viewModelScope.launch {
@@ -818,7 +846,7 @@ internal fun AppViewModel.setObsidianFolder(uri: android.net.Uri) {
 internal fun AppViewModel.stopExport(name: String) = store.update { s ->
     when (name) {
         "readwise" -> s.copy(readwiseToken = null, readwiseDone = emptySet())
-        "notion" -> io.github.prithirajn.readync.sync.NotionShelf.forget(s).copy(notionToken = null, notionParent = null, notionPages = emptyMap(), notionDone = emptySet())
+        "notion" -> io.github.prithirajn.readync.sync.NotionOwn.forget(io.github.prithirajn.readync.sync.NotionShelf.forget(s)).copy(notionToken = null, notionParent = null, notionPages = emptyMap(), notionDone = emptySet())
         else -> io.github.prithirajn.readync.sync.ObsidianShelf.forget(s).copy(obsidianFolder = null, obsidianHashes = emptyMap())
     }.copy(exportErrors = s.exportErrors - name)
 }

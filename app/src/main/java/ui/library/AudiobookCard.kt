@@ -39,7 +39,7 @@ private fun clock(ms: Long): String {
 }
 
 /**
- * On a book's page, when it's matched to an audiobook (Audiobookshelf, Spotify, Jellyfin, Emby): where you're
+ * On a book's page, when it's matched to an audiobook (Audiobookshelf, BookOrbit, Spotify, Jellyfin, Emby): where you're
  * listening, Resume in Spotify, and "Not the right spot?" to say which track your reading place is at.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -68,7 +68,7 @@ fun AudiobookCard(vm: AppViewModel, state: Snapshot, book: Book) {
         var editing by remember(t.id, book.document) { mutableStateOf<Int?>(null) }
         var chosen by remember(t.id, book.document) { mutableStateOf<Map<Int, Int>>(emptyMap()) }
         // A Jellyfin or Emby match to an ebook has no audio to show.
-        val noAudio = !loading && tracks == null && error == null && t is MediaBrowserServer
+        val noAudio = !loading && tracks == null && error == null && (t is MediaBrowserServer || t.id == "bookorbit")
         if (!noAudio) {
             VSpace(16)
             CpCard {
@@ -89,11 +89,15 @@ fun AudiobookCard(vm: AppViewModel, state: Snapshot, book: Book) {
                                     if (anchored) " Matched to your reading by the track you picked." else "",
                                 color = c.faint,
                             )
-                            chapterMap?.takeIf { it.pairs.isNotEmpty() }?.let { m ->
+                            chapterMap?.takeIf { !tr.linedUp }?.takeIf { it.pairs.isNotEmpty() }?.let { m ->
                                 VSpace(4)
                                 Quiet("Places go chapter by chapter: ${m.pairs.size} chapters matched" + (if (m.manual) " by you." else " by their titles."), color = c.faint)
                             }
-                            if (otherEdition) {
+                            if (tr.linedUp) {
+                                VSpace(4)
+                                Quiet("${t.name} lines this up with the ebook sentence by sentence, using its read-along file.", color = c.faint)
+                            }
+                            if (otherEdition && !tr.linedUp) {
                                 VSpace(4)
                                 Quiet("The places found by listening don't fit together, so this may be another edition than your book. " +
                                     "Listening has stopped for it; pick \"Not the right spot?\" to start again.", color = c.faint)
@@ -114,8 +118,8 @@ fun AudiobookCard(vm: AppViewModel, state: Snapshot, book: Book) {
                                 }
                             }, outlined = false)
                         }
-                        if (tr != null && tr.tracks.isNotEmpty()) PillButton("Not the right spot?", { picking = !picking })
-                        if (tr != null && tr.tracks.size > 1) PillButton(if (linking) "Close" else "Match chapters", {
+                        if (tr != null && !tr.linedUp && tr.tracks.isNotEmpty()) PillButton("Not the right spot?", { picking = !picking })
+                        if (tr != null && !tr.linedUp && tr.tracks.size > 1) PillButton(if (linking) "Close" else "Match chapters", {
                             linking = !linking; editing = null; linkError = null
                             if (linking && linker == null) vm.audiobookChapters(book.document, t.id) { l, e ->
                                 linker = l; linkError = e

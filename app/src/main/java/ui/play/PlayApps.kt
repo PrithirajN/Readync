@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
@@ -197,8 +198,9 @@ internal object Play {
     fun needs(s: Snapshot, a: App): String? = needOf(s, a)?.why
 
     /** [needs] with how far along you are and what fills it in. */
-    fun needOf(s: Snapshot, a: App): Out? = when (a.step) {
-        Step.NONE -> run(s, a.id).takeIf { it.result == null }
+    fun needOf(whole: Snapshot, a: App): Out? = need(whole.counted(), whole, a)
+    private fun need(s: Snapshot, whole: Snapshot, a: App): Out? = when (a.step) {
+        Step.NONE -> run(whole, a.id).takeIf { it.result == null }
         Step.QUESTION_DRAW -> if (finished(s).isEmpty() || (reading(s).isEmpty() && finished(s).size < 2)) need("Needs 2 finished books (or one finished and one you're reading)", finished(s).size + reading(s).size.coerceAtMost(1), 2, KEEP) else null
         Step.MOOD -> if (pileMoods(s).isEmpty()) no("Needs books on your to-read shelf with moods", MOODS) else null
         Step.CUP -> cupField(s).size.let { n -> if (n < 4) need("Needs 4 finished books", n, 4, KEEP) else null }
@@ -209,13 +211,15 @@ internal object Play {
 
     // ---- the apps ----
 
-    fun run(s: Snapshot, id: String, input: Input = Input()): Out = runCatching {
+    /** Drawn from the books your stats count; a line of the day and your five picks from all of them. */
+    fun run(whole: Snapshot, id: String, input: Input = Input()): Out = runCatching {
+        val s = whole.counted()
         when (id) {
             "vibe" -> vibe(s, input.today)
             "scratch" -> scratch(s, input.today)
             "doors" -> no("Open a door")
             "forecast" -> forecast(s, input.today)
-            "line" -> line(s, input.today)
+            "line" -> line(whole, input.today)
             "battery" -> battery(s, input.today)
             "week" -> week(s, input.today)
             "archetype" -> archetype(s)
@@ -241,7 +245,7 @@ internal object Play {
             "bag" -> bag(s)
             "shelf" -> onShelf(s, input.today)
             "nook" -> nook(s, input.today)
-            "pinned" -> pinnedFive(s)
+            "pinned" -> pinnedFive(whole)
             "thennow" -> thenNow(s, input.today)
             "cup" -> cup(s, input.today)
             "rate" -> rated(s, input.today)
@@ -409,10 +413,10 @@ internal object Play {
             "Quality time" to (sitting / 60.0).coerceIn(0.0, 1.0) to "your sittings run $sitting minutes",
             "Acts of service" to (year.size / (year.size + dnf + 0.0)).coerceIn(0.0, 1.0) to "you finish ${pct(year.size / (year.size + dnf + 0.0))} of what you start",
             "Receiving gifts" to (s.priceWatch.size / 15.0).coerceIn(0.0, 1.0) to "you watch prices on ${s.priceWatch.size} books",
-            "Physical touch" to (paper / year.size.toDouble()).coerceIn(0.0, 1.0) to "$paper of your year's books were paper",
+            "Physical touch" to (paper / year.size.toDouble()).coerceIn(0.0, 1.0) to "$paper of your year's books were physical copies",
         ).sortedByDescending { it.first.second }
         // Signals with nothing behind them yet score 0 and can't win; said, so the answer isn't taken for more than it is.
-        val missing = listOfNotNull("highlights".takeIf { clips == 0 }, "reading times".takeIf { sitting == 0 }, "price watches".takeIf { s.priceWatch.isEmpty() }, "paper books".takeIf { paper == 0 })
+        val missing = listOfNotNull("highlights".takeIf { clips == 0 }, "reading times".takeIf { sitting == 0 }, "price watches".takeIf { s.priceWatch.isEmpty() }, "physical books".takeIf { paper == 0 })
         return ok(Result(Look.BARS, "Reading love language", scores.first().first.first, sub = scores.first().second.replaceFirstChar { it.uppercase() }, ink = 0,
             rows = scores.map { Row(it.first.first, pct(it.first.second), frac = it.first.second.toFloat()) },
             hint = missing.takeIf { it.size >= 2 }?.let { "No ${it.joinToString(", ")} yet, so this leans on the rest. It sharpens as you read." }))

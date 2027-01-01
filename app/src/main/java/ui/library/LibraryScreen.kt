@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import io.github.prithirajn.readync.ui.theme.keyEdge
 import io.github.prithirajn.readync.data.finishDay
 import androidx.compose.animation.core.animateFloat
@@ -163,6 +164,9 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
     val pages = remember(state.books) { Shelves.pagesRead(all) }
     // Today's pages, live: today's starting point, or the last count when today hasn't one yet.
     val today = remember(pages, state.books, state.pagesDay, state.pagesStartF, state.pagesCleared) { Shelves.todayPages(state) }
+    // The month's numbers are without the books left out of your stats.
+    val numbers = remember(state) { state.counted() }
+    val countedToday = remember(today, numbers) { if (numbers === state) today else Shelves.todayPages(numbers) }
     // Where each book stands at home (from shelf photos), so "living room" finds what's on it.
     val homes = remember(state.books, query.isNotBlank()) { if (query.isBlank()) emptyMap() else io.github.prithirajn.readync.data.SpinePhotos.all(listContext).mapNotNull { (d, sp) -> sp.home?.let { h -> d to "${h.shelf}, ${nth(h.pos)} from the left" } }.toMap() }
     val shown = remember(state.books, tab, sort, query, homes) { Shelves.shown(all, tab, sort, query, homes) }
@@ -248,8 +252,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 if (io.github.prithirajn.readync.ui.theme.Look.hi) HiLibraryHeader {
                     if (aiReady) IconCircleButton(R.drawable.lucide_sparkles, "Ask about your reading", { asking = true }, tint = c.textMid)
                     IconCircleButton(R.drawable.lucide_search, "Search", { searching = !searching; if (!searching) query = "" }, tint = if (searching) c.accentText else c.textMid)
-                    IconCircleButton(R.drawable.lucide_plus, "Add a book", { addQuery = ""; adding = true }, tint = c.textMid)
-                    IconCircleButton(R.drawable.ic_ribbon_sync, if (state.running) "Syncing" else "Sync now", { vm.syncNow() }, busy = state.running)
+                    Box(Modifier.tourSpot("add-book")) { IconCircleButton(R.drawable.lucide_plus, "Add a book", { Tour.done("add-book"); addQuery = ""; adding = true }, tint = c.textMid) }
+                    Box(Modifier.tourSpot("ribbon")) { IconCircleButton(R.drawable.ic_ribbon_sync, if (state.running) "Syncing" else "Sync now", { vm.syncNow() }, busy = state.running) }
                 } else
                 TabHeader("your library", greeting()) {
                     // With an on-device model: ask about your reading.
@@ -258,8 +262,8 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     IconCircleButton(R.drawable.lucide_library_big, io.github.prithirajn.readync.RoomEntry.label, { io.github.prithirajn.readync.RoomEntry.open(listContext) }, tint = c.textMid)
                     IconCircleButton(R.drawable.lucide_search, "Search", { searching = !searching; if (!searching) query = "" }, tint = if (searching) c.accentText else c.textMid)
                     // a physical book: added from Hardcover or Seekquel, updated by photo or page.
-                    IconCircleButton(R.drawable.lucide_plus, "Add a book", { addQuery = ""; adding = true }, tint = c.textMid)
-                    IconCircleButton(R.drawable.ic_ribbon_sync, if (state.running) "Syncing" else "Sync now", { vm.syncNow() }, busy = state.running)
+                    Box(Modifier.tourSpot("add-book")) { IconCircleButton(R.drawable.lucide_plus, "Add a book", { Tour.done("add-book"); addQuery = ""; adding = true }, tint = c.textMid) }
+                    Box(Modifier.tourSpot("ribbon")) { IconCircleButton(R.drawable.ic_ribbon_sync, if (state.running) "Syncing" else "Sync now", { vm.syncNow() }, busy = state.running) }
                 }
             }
             // Today's front page: the book you're reading now, printed big.
@@ -302,11 +306,15 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 val needs = io.github.prithirajn.readync.sync.Insights.needs(state).filter {
                     it is io.github.prithirajn.readync.sync.Insights.Need.SignIn || it is io.github.prithirajn.readync.sync.Insights.Need.Source || it is io.github.prithirajn.readync.sync.Insights.Need.Matches
                 }
-                // New here: the first steps; after that, one of the less obvious things each day.
-                if (vm.store.demo == null) {
-                    if (showGettingStarted(state)) item(key = "getting-started") { Box(Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { GettingStartedCard(vm, state) } }
-                    else if (state.extras["tips.hidden"] != "1" && state.extras["tips.away"] != java.time.LocalDate.now().toEpochDay().toString()) item(key = "did-you-know") { Box(Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 12.dp)) { DidYouKnowCard(vm, state) } }
-                }
+                // New here: the first steps; then, once a book has got through, what else Readync does, a bit at a time.
+                val pad = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+                val today = java.time.LocalDate.now().toEpochDay()
+                val help = FirstRun.helpTurn(state, today)
+                if (help != null) item(key = "nothing-synced") { Box(Modifier.animateItem().then(pad)) { NothingSyncedCard(vm, state, help) } }
+                // The day the first book got through, kept: the other features are spread over the two weeks after it.
+                val tip = tipFor(state, today)
+                if (showGettingStarted(state)) item(key = "getting-started") { Box(Modifier.animateItem().then(pad)) { GettingStartedCard(vm, state) } }
+                else if (tip != null) item(key = "did-you-know") { Box(Modifier.animateItem().then(pad)) { DidYouKnowCard(vm, state, tip) } }
                 if (needs.isNotEmpty()) item(key = "needs") { Box(Modifier.animateItem()) { NeedsCard(state, needs, quietWhenEmpty = true) } }
                 // The same book here twice (from two places)?
                 item(key = "dupes") { Box(Modifier.animateItem()) { DuplicatesCard(vm, state) } }
@@ -430,9 +438,9 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     // This month only: pages read and books finished since the 1st (reading is what's open now).
                     Ledger(
                         reading = counts[ReadStatus.READING] ?: 0,
-                        pages = pages?.let { Shelves.pagesThisMonth(state, today) },
-                        today = today,
-                        finished = Shelves.finishedThisMonth(all),
+                        pages = pages?.let { Shelves.pagesThisMonth(numbers, countedToday) },
+                        today = countedToday,
+                        finished = Shelves.finishedThisMonth(numbers.books.values),
                         month = Shelves.monthName(),
                         // Days in a row with pages read (the same count as Stats).
                         streak = runCatching { Shelves.streak(state, today) }.getOrDefault(0),
@@ -465,7 +473,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     }
                 }
             }
-            if (!anyLinked && all.isNotEmpty()) {
+            if (!anyLinked && all.isNotEmpty() && !showGettingStarted(state)) {
                 item {
                     CpCard(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                         Column(Modifier.padding(16.dp)) {
@@ -479,14 +487,21 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                 item {
                     Centered {
                         if (state.running) CircularProgressIndicator(Modifier.size(24.dp), color = c.faint)
-                        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            // A way forward, not only a sentence: where your books can come from, or one added by hand.
-                            Quiet(if (io.github.prithirajn.readync.Edition.full) "No books yet. Connect where you read (CrossPoint, Kindle, KOReader, Libby…) or add a book yourself." else "No books yet. Connect where you read (CrossPoint, KOReader, Kobo, Readest…) or add a book yourself.")
+                        else Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            // A way forward, not only a sentence: where your books can come from, or one added by
+                            // hand. With Getting started above, connecting is already there.
+                            val started = showGettingStarted(state)
+                            Text(
+                                if (started) "No books yet. They'll show here once something above is connected, or add one yourself."
+                                else if (io.github.prithirajn.readync.Edition.full) "No books yet. Connect where you read (CrossPoint, Kindle, KOReader, Libby…) or add a book yourself." else "No books yet. Connect where you read (CrossPoint, KOReader, Kobo, Readest…) or add a book yourself.",
+                                style = CpType.small, color = c.quiet, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                             VSpace(14)
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BigButton("Add a source", { io.github.prithirajn.readync.ui.AppActions.pending.value = io.github.prithirajn.readync.ui.AppAction.Services })
-                                BigButton("Add a book", { addQuery = ""; adding = true }, filled = false)
+                            if (!started) {
+                                BigButton("Add a source", { io.github.prithirajn.readync.ui.AppActions.pending.value = io.github.prithirajn.readync.ui.AppAction.Services }, Modifier.fillMaxWidth())
+                                VSpace(8)
                             }
+                            BigButton("Add a book", { addQuery = ""; adding = true }, Modifier.fillMaxWidth(), filled = false)
                         }
                     }
                 }
@@ -495,7 +510,6 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
                     // Highlights are opened from the Highlight of the day card ("All N"), not a shelf tab.
                     IndexHeading(
                         if (state.running) state.syncStep?.let { "Syncing \u00B7 $it…" } ?: "Syncing…"
-                        else if (io.github.prithirajn.readync.data.Demo.on) "${all.size} sample books \u00B7 out of copyright"
                         else "${all.size} book${if (all.size == 1) "" else "s"} · synced ${ago(state.lastRun)}",
                         grid = grid, onGrid = { grid = it },
                     )
@@ -616,7 +630,7 @@ fun LibraryScreen(vm: AppViewModel, state: Snapshot, home: Int = 0) {
         }
     }
     rating?.let { doc -> state.books[doc]?.let { RateSheet(vm, state, it) { rating = null } } }
-    if (adding) AddBookSheet(vm, initialQuery = addQuery, scanAtOnce = addScan.also { addScan = false }, onClose = { adding = false }, onAdded = { doc -> adding = false; tab = ReadStatus.READING; open = doc },
+    if (adding) AddBookSheet(vm, initialQuery = addQuery, scanAtOnce = addScan.also { addScan = false }, onClose = { adding = false }, onAdded = { doc -> adding = false; tab = ReadStatus.READING; if (state.extras[FirstRun.SETUP] != "1") open = doc /* setting up: back to its page, not the book's */ },
         onLogManga = { adding = false; loggingManga = true })
     if (loggingManga) LogReadingSheet(vm, state, null, onClose = { loggingManga = false })
     if (asking) AskLibrarySheet(vm) { asking = false }
@@ -968,6 +982,9 @@ private fun BookSheet(
     var updating by remember { mutableStateOf(false) }
     var dragTo by remember { mutableStateOf<Int?>(null) } // a percentage picked on the bar, for the progress sheet
     var addingTo by remember { mutableStateOf<String?>(null) }
+    // Being added to Seekquel's catalogue; and what the open tracker has behind this book.
+    var cataloguing by remember { mutableStateOf(false) }
+    var behind by remember { mutableStateOf<io.github.prithirajn.readync.trackers.Behind?>(null) }
     var storyLink by remember { mutableStateOf(false) }
     // The AI helpers are offered when an on-device model is set up.
     val aiReady = remember { vm.aiReady() }
@@ -1040,7 +1057,11 @@ private fun BookSheet(
                         )
                         // The ⋯ menu for editing details, cover, print pages, dates, duplicates, or removing from library.
                         BookMenuButton(state, book, webNovelLinked = state.webNovels[book.document] != null) {
-                            if (it == BookAction.WEBNOVEL) storyLink = true else bookAction = it
+                            when (it) {
+                                BookAction.WEBNOVEL -> storyLink = true
+                                BookAction.UNCOUNT -> vm.setUncounted(book.document, !book.uncounted)
+                                else -> bookAction = it
+                            }
                         }
                     }
                     // The title page: the cover laid on its own colour a little off register, tilted
@@ -1070,7 +1091,7 @@ private fun BookSheet(
                                     ReadStatus.PAUSED -> "paused"
                                     ReadStatus.TO_READ -> "want to read"
                                     else -> "now reading"
-                                }) + if (book.manualAt != null && book.timestamp == book.manualAt && !ManualBooks.isManual(book)) " · set by you" else "",
+                                }) + (if (book.manualAt != null && book.timestamp == book.manualAt && !ManualBooks.isManual(book)) " · set by you" else "") + (if (book.uncounted) " · not in stats" else ""),
                                 style = CpType.eyebrow, color = c.accentText,
                             )
                             VSpace(6)
@@ -1243,7 +1264,7 @@ private fun BookSheet(
                 }
                     // Where the position comes from, how the reading went, and what's linked to it.
                     // How the reading went, in one card (it was four).
-                    ReadingDigestCard(book, state.readingDays[book.document])
+                    ReadingDigestCard(book, state.readingDays[book.document], remember(book, state.readingDays) { io.github.prithirajn.readync.sync.ReadPace.untimed(state, book) })
                 // What's around the book (going deeper, other forms of it, your scores and cards), apart from
                 // how your reading went, which the Reading part had mixed in (UI review, 4 Dec).
                 BookSection("More around it")
@@ -1331,6 +1352,12 @@ private fun BookSheet(
                         if (t.id != openTracker) return@forEachIndexed
                         RowDivider()
                         val link = state.link(t.id, book.document)
+                        // Seekquel takes progress for a book it doesn't have: whether it has it is asked when its card opens.
+                        LaunchedEffect(t.id, link?.externalUuid, addingTo, cataloguing) {
+                            behind = null
+                            if (t.matchesByDocument && link?.externalId != null && link.source != LinkSource.NONE) vm.behind(t, book.document) { behind = it }
+                        }
+                        val nowhere = behind?.kind == io.github.prithirajn.readync.trackers.Behind.Kind.NONE
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ServiceTile(t.name)
@@ -1345,7 +1372,10 @@ private fun BookSheet(
                                         else -> "“${link.title ?: link.externalId}”" + (link.author?.let { " · $it" } ?: "")
                                     }
                                     // A matched book: its title opens it on the tracker's site, to check the book and edition.
-                                    if (link != null && link.source != LinkSource.NONE && link.externalId != null) {
+                                    if (nowhere) {
+                                        Text("${t.name} doesn't have this book yet", style = CpType.small, color = c.warn)
+                                        Quiet("Your progress is kept there, but it has no book page until the book is added.", color = c.faint)
+                                    } else if (link != null && link.source != LinkSource.NONE && link.externalId != null) {
                                         Row(
                                             Modifier.clickable(onClickLabel = "Open on ${t.name}") { vm.openMatchPage(t, book.document) },
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1354,6 +1384,7 @@ private fun BookSheet(
                                                 color = c.textMid, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                         }
                                     } else Quiet(line, maxLines = 2)
+                                    if (behind?.kind == io.github.prithirajn.readync.trackers.Behind.Kind.PRIVATE) Quiet("Your own private book there; only you see it.", color = c.faint)
                                     // A first match: nothing goes there until you say it's the right book.
                                     if (link != null && link.externalId != null && !link.confirmed && link.source != LinkSource.NONE) {
                                         Text("Is this the right book? Nothing is sent to ${t.name} until you confirm.", style = CpType.small, color = c.warn)
@@ -1444,8 +1475,18 @@ private fun BookSheet(
                                     PillButton("Turn on", { vm.resetLink(t, book.document) }, outlined = false)
                                 } else {
                                     if (link != null && link.externalId != null && !link.confirmed) PillButton("It's right", { vm.confirmMatch(t, book.document) }, outlined = false)
-                                    PillButton(if (link?.externalId == null) "Find match" else "Change match", { searching = t }, outlined = link?.externalId != null)
+                                    PillButton(if (link?.externalId == null || nowhere) "Find match" else "Change match", { searching = t }, outlined = link?.externalId != null)
                                     PillButton("Don't sync", { vm.neverSync(t, book.document) }, danger = true)
+                                }
+                            }
+                            // Not in its catalogue: added from here, for everyone where this edition can, or as your own book.
+                            val toCatalogue = t.id == "seekquel" && SEEKQUEL_CATALOGUE && !book.title.isNullOrBlank() &&
+                                (nowhere || behind?.kind == io.github.prithirajn.readync.trackers.Behind.Kind.PRIVATE)
+                            if (toCatalogue || (nowhere && t.addsBooks)) {
+                                VSpace(8)
+                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (toCatalogue) PillButton("Add it to ${t.name}", { cataloguing = true }, outlined = false)
+                                    if (nowhere && t.addsBooks) PillButton(if (toCatalogue) "Only as my own book" else "Add it to ${t.name}", { addingTo = t.id }, outlined = toCatalogue)
                                 }
                             }
                         }
@@ -1472,10 +1513,11 @@ private fun BookSheet(
     }
     searching?.let { t ->
         // Not on that tracker at all: from the search, add it there from the book's details.
-        val canAdd = t.addsBooks && state.link(t.id, book.document)?.externalId == null
+        // (Seekquel's link is there from the first progress sent, book or not.)
+        val canAdd = t.addsBooks && (state.link(t.id, book.document)?.externalId == null || behind?.kind == io.github.prithirajn.readync.trackers.Behind.Kind.NONE)
         SearchSheet(
             vm, t, book, state.link(t.id, book.document)?.externalId,
-            onAdd = if (canAdd) ({ searching = null; addingTo = t.id }) else null,
+            onAdd = if (canAdd) ({ searching = null; if (t.id == "seekquel" && SEEKQUEL_CATALOGUE && !book.title.isNullOrBlank()) cataloguing = true else addingTo = t.id }) else null,
         ) { searching = null }
     }
     if (comparing) CompareSheet(vm, state, book) { comparing = false }
@@ -1486,6 +1528,7 @@ private fun BookSheet(
     if (catchUp) CatchUpSheet(vm, book) { catchUp = false }
     if (recap) BookRecapSheet(vm, state, state.books[book.document] ?: book) { recap = false }
     if (updating) UpdateProgressSheet(vm, book, startPercent = dragTo) { updating = false; dragTo = null }
+    if (cataloguing) SeekquelAddBook(vm, book) { cataloguing = false }
     addingTo?.let { first -> AddToTrackerSheet(vm, book, first) { addingTo = null } }
     bookAction?.let { a ->
         if (a == BookAction.DNF) DnfSheet(vm, state, book, onClose = { bookAction = null }, onMarked = {
@@ -1596,7 +1639,7 @@ private fun MatchRow(r: RemoteBook, best: Boolean, current: Boolean, onPick: () 
             .bouncyClickable(RectangleShape, pressedScale = 0.985f, onClick = onPick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        BookCover(r.coverUrl, r.title, 44.dp, 66.dp)
+        BookCover(r.coverFile?.let { "file:$it" } ?: r.coverUrl, r.title, 44.dp, 66.dp)
         HSpace(12)
         Column(Modifier.weight(1f)) {
             Text(r.title, style = CpType.bodyStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1607,6 +1650,7 @@ private fun MatchRow(r: RemoteBook, best: Boolean, current: Boolean, onPick: () 
                 if (r.onShelf) add(Triple("On your shelf", c.accentText, c.accentTint))
                 if (best) add(Triple("Best match", c.accentText, c.accentTint))
                 r.format?.let { add(Triple(it, c.quiet, c.divider)) }
+                r.kinds.forEach { add(Triple(it, c.quiet, c.divider)) }
             }
             if (labels.isNotEmpty()) {
                 VSpace(6)
@@ -1629,10 +1673,14 @@ private fun MatchRow(r: RemoteBook, best: Boolean, current: Boolean, onPick: () 
                 r.year?.toString(),
                 r.pages?.takeIf { it > 0 }?.let { "$it pages" },
                 r.editions?.takeIf { it > 1 }?.let { "$it editions" },
+                r.minutes?.takeIf { it > 0 }?.let { m -> if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m" },
             )
+            val where = listOfNotNull(r.series, r.library?.let { "in $it" })
+            if (where.isNotEmpty()) Text(where.joinToString(" · "), style = CpType.small, color = c.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             if (facts.isNotEmpty()) {
                 Text(facts.joinToString(" · "), style = CpType.small, color = c.quiet, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
             }
+            r.narrator?.let { Text("Read by $it", style = CpType.small, color = c.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
         }
     }
 }

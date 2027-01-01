@@ -180,8 +180,9 @@ class DeviceSendWorker(context: Context, params: WorkerParameters) : CoroutineWo
             else androidx.work.ForegroundInfo(id, n)
     }
 
-    override suspend fun doWork(): Result {
-        if (io.github.prithirajn.readync.data.Demo.on) return Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Sending a book to your reader") { work() }
+
+    private suspend fun work(): Result {
         val app = applicationContext as ReadyncApp
         val store = app.store
         val ds = DeviceSends

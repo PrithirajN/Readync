@@ -34,6 +34,8 @@ object NeoDBTracker : Tracker {
     override val statuses = setOf(ReadStatus.TO_READ, ReadStatus.READING, ReadStatus.FINISHED, ReadStatus.DNF)
     override val hint = "Your shelf, place, stars and comment on NeoDB (fediverse)"
     override val reviews = ReviewSupport.RATING_AND_TEXT
+    override val titlesReviews = true
+    override fun reviewThere(session: Session, link: Link): String = mark(session, uuid(link))?.str("comment_text")?.trim().orEmpty()
     override val takesDates = true
     override val takesStartAlone = false
     override val serverLogin = ServerLogin(
@@ -191,8 +193,10 @@ object NeoDBTracker : Tracker {
         val m = mark(session, u)
         val shelf = m?.str("shelf_type") ?: "complete"
         val grade = rating?.takeIf { it > 0 }?.let { Math.round(it * 2).toInt().coerceIn(1, 10) }
-        val words = text?.trim()?.takeIf { it.isNotEmpty() }
-        val short = words?.takeIf { it.length <= 500 }
+        val (title, body) = io.github.prithirajn.readync.util.Markdown.titled(text.orEmpty())
+        val words = body.takeIf { it.isNotEmpty() }
+        // A comment has no title: the one-liner is its first line.
+        val short = words?.let { listOfNotNull(title, it).joinToString("\n\n") }?.takeIf { it.length <= 500 }
         putMark(session, u, shelf, m) { b ->
             grade?.let { b.put("rating_grade", it) }
             short?.let { b.put("comment_text", it) }
@@ -200,7 +204,7 @@ object NeoDBTracker : Tracker {
         if (words != null && short == null) {
             call(session, "POST", "/api/me/review/item/${Http.enc(u)}", JSONObject()
                 .put("visibility", if (session.visibility == Visibility.PUBLIC) 0 else 2)
-                .put("title", "Review of ${link.title ?: "this book"}")
+                .put("title", title ?: "Review of ${link.title ?: "this book"}")
                 .put("content", words)
                 .put("post_to_fediverse", false))
         }

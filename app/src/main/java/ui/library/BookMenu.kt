@@ -56,7 +56,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** What the ⋯ menu on a book opens. */
-enum class BookAction { EDIT, COVER, SPINE, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK, SHELVES }
+enum class BookAction { EDIT, COVER, SPINE, DATES, PAGES, MERGE, SEPARATE, REMOVE, REREAD, WEBNOVEL, KOSYNC, DNF, PRICE, COPY, EDIT_BOOK, SHELVES, UNCOUNT }
 
 /**
  * The companion app's ⋯ menu for a book: edit title & author, change cover, reading dates,
@@ -93,6 +93,8 @@ fun BookMenuButton(state: Snapshot, book: Book, webNovelLinked: Boolean = false,
             MenuItem(R.drawable.lucide_bell, if (tracked) "Price tracked (on Deals)" else "Track its price") { pick(BookAction.PRICE) }
             // Only for what looks like a web novel (no ISBN or page count, a username for an author).
             if (!webNovelLinked && looksLikeWebNovel(book)) MenuItem(R.drawable.lucide_globe, "Find it as a web novel") { pick(BookAction.WEBNOVEL) }
+            // Kept as it is, but in no count, wrap-up or chart (his ask, 30 Dec).
+            MenuItem(if (book.uncounted) R.drawable.lucide_eye else R.drawable.lucide_eye_off, if (book.uncounted) "Count in stats again" else "Leave out of stats") { pick(BookAction.UNCOUNT) }
             RowDivider()
             MenuItem(R.drawable.lucide_trash, "Remove from library", danger = true) { pick(BookAction.REMOVE) }
         }
@@ -190,7 +192,7 @@ private fun MenuItem(
 @Composable
 fun BookActionSheet(vm: AppViewModel, state: Snapshot, book: Book, action: BookAction, onClose: () -> Unit, onRemoved: () -> Unit) {
     when (action) {
-        BookAction.WEBNOVEL, BookAction.DNF -> {} // opened on the book itself
+        BookAction.WEBNOVEL, BookAction.DNF, BookAction.UNCOUNT -> {} // opened on the book itself
         BookAction.EDIT_BOOK -> EditBookSheet(vm, state, book, onClose, onRemoved)
         BookAction.PRICE -> androidx.compose.runtime.LaunchedEffect(book.document) { vm.watchPrice(book.document); onClose() }
         BookAction.COPY -> PlainSheet("Copy of the book", onClose) { CopyCard(vm, book, alwaysShow = true) }

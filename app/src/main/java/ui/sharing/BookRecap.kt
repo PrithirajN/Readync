@@ -181,7 +181,7 @@ object BookRecap {
             start = start, finish = finish, days = days,
             pages = book.pageCount?.takeIf { it > 0 },
             daily = daily,
-            minutes = log.sumOf { it.second.minutes ?: 0 },
+            minutes = log.sumOf { it.second.minutes ?: 0 } + io.github.prithirajn.readync.sync.ReadPace.untimed(s, book),
             readingDays = log.count { (it.second.pages ?: 0) > 0 || (it.second.minutes ?: 0) > 0 },
             bestDay = daily.filter { it.second > 0 }.maxByOrNull { it.second },
             highlights = clips.size,

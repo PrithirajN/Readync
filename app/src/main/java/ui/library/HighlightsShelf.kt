@@ -268,7 +268,7 @@ fun LazyListScope.highlightShelf(
                 VSpace(6)
                 Quiet(
                     if (query.isNotBlank()) "Search looks in passages, notes, chapters, titles and authors."
-                    else "Highlights from ${if (io.github.prithirajn.readync.Edition.full) "CrossPoint, Kindle and Libby" else "CrossPoint, KOReader and Kobo"} land here on their own. For a paper book, open it and use Snap page.",
+                    else "Highlights from ${if (io.github.prithirajn.readync.Edition.full) "CrossPoint, Kindle and Libby" else "CrossPoint, KOReader and Kobo"} land here on their own. For a physical book, open it and use Snap page.",
                 )
             }
         }

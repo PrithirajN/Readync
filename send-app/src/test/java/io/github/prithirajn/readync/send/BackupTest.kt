@@ -32,6 +32,8 @@ class BackupTest {
 
     @Test fun matchesTheWebPage() {
         val p = Backup.progress(backup, "Tablet")
+        // The page doesn't send these two yet.
+        p.getJSONArray("s").let { a -> for (i in 0 until a.length()) { a.getJSONObject(i).remove("st"); a.getJSONObject(i).remove("n") } }
         assertTrue("app: ${p.getJSONArray("s")}\npage: $fromPage", same(p.getJSONArray("s"), fromPage))
         assertEquals("Tablet", p.getString("from"))
     }
@@ -63,5 +65,6 @@ class BackupTest {
     @Test fun updatesCompareVersions() {
         assertEquals("1.2.0", Updates.versionIn("Readync 4.91.0. Readync Send 1.2.0 below."))
         assertTrue(Updates.isNewer("1.0.1", "1.0.0")); assertTrue(!Updates.isNewer("1.0.0", "1.0.0")); assertTrue(Updates.isNewer("1.10", "1.9.9"))
+        assertTrue(Updates.isNewer("1.2.0", "1.2.0-test1")); assertTrue(!Updates.isNewer("1.1.0", "1.2.0-test1")); assertTrue(!Updates.isNewer("1.2.0-test1", "1.2.0"))
     }
 }

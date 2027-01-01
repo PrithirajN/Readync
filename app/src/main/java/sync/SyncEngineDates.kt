@@ -7,6 +7,8 @@ import io.github.prithirajn.readync.net.NetworkException
 import io.github.prithirajn.readync.trackers.Session
 import io.github.prithirajn.readync.trackers.Trackers
 
+private const val NO_STATUS = "didn't say this book's status"
+
 /**
  * Read days a tracker didn't keep, tried again once a day (25 Dec diagnostics: Untethered Sky, Time War
  * and Tender Is the Flesh kept "Dates not set on StoryGraph" from before StoryGraph's dates were fixed,
@@ -16,6 +18,32 @@ import io.github.prithirajn.readync.trackers.Trackers
 internal fun SyncEngine.retryDates() {
     if (!PostingDevice.isThis(store.snapshot)) return
     val today = java.time.LocalDate.now().toString()
+    // Finished books a tracker's page had no status for, tried again once a day too: queued, so they go as usual.
+    val stuck = store.snapshot.links.values.filter { l ->
+        val b = store.snapshot.books[l.document]
+        l.externalId != null && l.note?.contains(NO_STATUS) == true && b != null && b.status == ReadStatus.FINISHED && !b.held &&
+            store.snapshot.extras["status.again.${l.key}"] != today
+    }.take(5)
+    // Want to read books a tracker was told you're reading (before 5.30): queued once, to be put back.
+    val wrong = store.snapshot.links.values.filter { l ->
+        val b = store.snapshot.books[l.document]
+        b != null && b.status == ReadStatus.TO_READ && b.percentage <= 0.0 && !b.held && wronglyReading(l) && l.note?.contains("left as is") != true &&
+            store.snapshot.service(l.service).let { it.linked && it.enabled && !it.needsReauth } && "want.back.${l.key}" !in store.snapshot.extras
+    }
+    if (wrong.isNotEmpty()) store.update { s ->
+        val now = System.currentTimeMillis()
+        s.copy(
+            pending = s.pending + wrong.associate { l -> l.key to (s.pending[l.key]?.copy(tries = 0) ?: io.github.prithirajn.readync.data.Pending(l.service, l.document, now)) },
+            extras = s.extras + wrong.associate { "want.back.${it.key}" to today },
+        )
+    }
+    if (stuck.isNotEmpty()) store.update { s ->
+        val now = System.currentTimeMillis()
+        s.copy(
+            pending = s.pending + stuck.associate { l -> l.key to (s.pending[l.key]?.copy(tries = 0) ?: io.github.prithirajn.readync.data.Pending(l.service, l.document, now)) },
+            extras = s.extras + stuck.associate { "status.again.${it.key}" to today },
+        )
+    }
     for (t in Trackers.all) {
         if (!t.takesDates) continue
         val svc = store.snapshot.service(t.id)

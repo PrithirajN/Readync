@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -77,7 +78,7 @@ private class Look(ink: Boolean) {
 private fun yearBooks(s: Snapshot, year: Int): List<Book> {
     val z = ZoneId.systemDefault()
     return s.books.values.filter { b ->
-        b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 && Instant.ofEpochSecond(b.finishedAt!!).atZone(z).year == year
+        !b.uncounted && b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 && Instant.ofEpochSecond(b.finishedAt!!).atZone(z).year == year
     }.sortedBy { it.finishedAt }
 }
 
@@ -123,7 +124,8 @@ private fun drawCover(cv: BitmapCanvas, l: Look, bmp: Bitmap?, b: Book, rect: Re
 
 // ---- the pictures ----
 
-private fun summary(s: Snapshot, year: Int, l: Look): Bitmap {
+private fun summary(whole: Snapshot, year: Int, l: Look): Bitmap {
+    val s = whole.counted()
     val books = yearBooks(s, year)
     val (bmp, cv, top) = page(l, year, "My year", "${books.size} books")
     val z = ZoneId.systemDefault()

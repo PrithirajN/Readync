@@ -1,6 +1,5 @@
 package io.github.prithirajn.readync.sync
 
-import io.github.prithirajn.readync.data.Demo
 import io.github.prithirajn.readync.data.Store
 
 /**
@@ -20,7 +19,6 @@ object SessionKeeper {
     }
 
     fun renewed(store: Store, was: String, now: String) {
-        if (Demo.on) return
         synchronized(lock) {
             val orig = from.remove(was) ?: was
             pending[orig] = now

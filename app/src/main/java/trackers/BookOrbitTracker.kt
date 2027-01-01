@@ -22,7 +22,8 @@ import org.json.JSONObject
  * BookOrbit (bookorbit, a self-hosted library with a web reader): your place both ways, through
  * the REST API its own reader uses (/api/v1). Books are matched by title and author; progress is
  * kept per EPUB file there. CrossPoint books also send KOReader's exact place, which BookOrbit
- * keeps for its KOReader devices. A finished book is marked Read.
+ * keeps for its KOReader devices. A finished book is marked Read. An audiobook there, on its own or
+ * beside the ebook, gets your place too (its time), and where you listened comes back.
  *
  * Signed in with a BookOrbit API key (BookOrbit 3.8+, sent as X-Api-Key: no password kept, no
  * sign-in to renew), or with your username and password once, keeping only the refresh token it
@@ -180,16 +181,78 @@ object BookOrbitTracker : Tracker {
     override fun search(session: Session, title: String, author: String?): List<RemoteBook> {
         val r = call(session, "GET", "/books/search?q=${Http.enc(title.take(500))}&limit=20")
         check(r)
-        return (jsonArrayOrNull(r.body)?.objects() ?: emptyList()).filter { b ->
-            val formats = b.arr("formats")
-            formats == null || formats.length() == 0 || (0 until formats.length()).any { formats.optString(it).equals("epub", true) }
-        }.mapNotNull { b ->
+        return (jsonArrayOrNull(r.body)?.objects() ?: emptyList()).mapNotNull { b ->
             val id = b.idString("id") ?: return@mapNotNull null
             val t = b.str("title") ?: return@mapNotNull null
+            val formats = b.arr("formats")?.let { f -> (0 until f.length()).map { f.optString(it) } }.orEmpty()
+            val text = formats.any { textFile(it) }
+            val audio = formats.any { audioFile(it) }
+            // Neither: a PDF or a comic, whose place can't be kept from here.
+            if (formats.isNotEmpty() && !text && !audio) return@mapNotNull null
             val authors = b.arr("authors")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } } }.orEmpty()
-            RemoteBook(id, t, authors.joinToString(", ").ifEmpty { null })
-        }
+            RemoteBook(
+                id, t, authors.joinToString(", ").ifEmpty { null },
+                kinds = listOfNotNull("Ebook".takeIf { text }, "Audiobook".takeIf { audio }, "Read-along".takeIf { b.optBoolean("hasReadAlong") }),
+                audioOnly = audio && !text, series = b.str("seriesName"), library = b.str("libraryName"),
+            )
+            // The same title several times: the copy with the most in it first, an audiobook alone last.
+        }.sortedWith(compareBy<RemoteBook> { it.audioOnly }.thenByDescending { it.kinds.size })
     }
+
+    /** The first results' covers, years, lengths and narrators: two copies of a book looked the same (31 Dec, Binti). */
+    override fun describe(session: Session, books: List<RemoteBook>): List<RemoteBook> {
+        val first = books.take(DESCRIBED)
+        if (first.isEmpty()) return books
+        // Signed in once before the calls go side by side.
+        val auth = auth(session)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(first.size, 6))
+        try {
+            val jobs = first.map { b -> pool.submit<RemoteBook> { runCatching { described(session, b, auth) }.getOrDefault(b) } }
+            return jobs.mapIndexed { i, j -> runCatching { j.get(20, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(first[i]) } + books.drop(DESCRIBED)
+        } finally { pool.shutdownNow() }
+    }
+
+    private const val DESCRIBED = 12
+
+    private fun described(session: Session, b: RemoteBook, auth: Pair<String, String>): RemoteBook {
+        val o = detail(session, b.id) ?: return b
+        val audio = o.obj("audioMetadata")
+        val series = o.str("seriesName")?.let { s -> o.num("seriesIndex")?.let { n -> "$s #${if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()}" } ?: s }
+        val length = audioTracks(o.arr("files")?.objects().orEmpty()).sumOf { it.second }.takeIf { it > 0 } ?: audio?.num("durationSeconds")
+        val cover = io.github.prithirajn.readync.source.BookCopies.appContext?.let { ctx ->
+            val dir = java.io.File(ctx.cacheDir, "match-covers").apply { mkdirs() }
+            val f = java.io.File(dir, md5Hex("${api(session)}|${b.id}|${o.str("updatedAt")}") + ".jpg")
+            if (f.length() > 0L) f else Http.bytes(api(session) + "/books/${Http.enc(b.id)}/thumbnail", 2_000_000, mapOf(auth), 15_000)?.takeIf { it.size > 100 }?.let { f.writeBytes(it); f }
+        }
+        return b.copy(
+            year = o.num("publishedYear")?.toInt()?.takeIf { it > 0 }, pages = o.num("pageCount")?.toInt()?.takeIf { it > 0 },
+            series = series ?: b.series, minutes = length?.let { Math.round(it / 60).toInt() },
+            narrator = audio?.arr("narrators")?.objects()?.mapNotNull { it.str("name") }?.take(3)?.joinToString(", ")?.ifEmpty { null },
+            coverFile = cover?.path,
+        )
+    }
+
+    /** A book's own page there, kept a minute (its files, chapters and details are read from it one after another). */
+    private val details = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+
+    private fun detail(session: Session, bookId: String): JSONObject? {
+        val key = "${api(session)}|${session.data.str("user")}|$bookId"
+        val now = System.currentTimeMillis()
+        details[key]?.takeIf { it.first > now }?.let { return it.second }
+        val r = call(session, "GET", "/books/${Http.enc(bookId)}")
+        if (r.code == 404) return null
+        check(r)
+        val o = jsonOrNull(r.body) ?: return null
+        details.entries.removeAll { it.value.first <= now }
+        details[key] = (now + 60_000) to o
+        return o
+    }
+
+    /**
+     * An EPUB, or a KEPUB: BookOrbit lists Kobo's kind apart ("kepub"), and takes places and highlights in it
+     * the same way (29 Dec, a report: "This book has no EPUB in BookOrbit" for one whose highlights came from there).
+     */
+    internal fun textFile(format: String?) = format.equals("epub", true) || format.equals("kepub", true)
 
     /** The files picked, by book. "files" held the ones picked before 5.27.4, some of them read-alongs: looked up again. */
     private const val FILES = "epubs"
@@ -205,7 +268,9 @@ object BookOrbitTracker : Tracker {
                 !(it.str("filename") ?: "").lowercase().endsWith(".readaloud.epub")
         }
         val pool = plain.ifEmpty { epubs }
-        return pool.firstOrNull { it.str("role") == "primary" } ?: pool.minByOrNull { it.optLong("sizeBytes", Long.MAX_VALUE) }
+        // A plain EPUB before Kobo's own kind, when a book has both.
+        val epub = pool.filterNot { it.str("format").equals("kepub", true) }.ifEmpty { pool }
+        return epub.firstOrNull { it.str("role") == "primary" } ?: epub.minByOrNull { it.optLong("sizeBytes", Long.MAX_VALUE) }
     }
 
     /** The book's EPUB file (progress is kept per file there): its main one first. Remembered. */
@@ -216,7 +281,7 @@ object BookOrbitTracker : Tracker {
         val r = call(session, "GET", "/books/${Http.enc(bookId)}")
         if (r.code == 404) return null
         check(r)
-        val epubs = jsonOrNull(r.body)?.arr("files")?.objects()?.filter { it.str("format").equals("epub", true) && it.idString("id") != null }.orEmpty()
+        val epubs = jsonOrNull(r.body)?.arr("files")?.objects()?.filter { textFile(it.str("format")) && it.idString("id") != null }.orEmpty()
         val chosen = pickEpub(epubs)?.idString("id") ?: return null
         session.put(FILES, files.put(bookId, chosen))
         return chosen
@@ -231,7 +296,7 @@ object BookOrbitTracker : Tracker {
         if (r.code == 404) return emptyList()
         check(r)
         val book = jsonOrNull(r.body) ?: return emptyList()
-        val f = pickEpub(book.arr("files")?.objects()?.filter { it.str("format").equals("epub", true) && it.idString("id") != null }.orEmpty()) ?: return emptyList()
+        val f = pickEpub(book.arr("files")?.objects()?.filter { textFile(it.str("format")) && it.idString("id") != null }.orEmpty()) ?: return emptyList()
         val out = ArrayList<String>()
         // The name its KOReader plugin gives the file on the reader, which isn't the one BookOrbit keeps it under.
         BookOrbitNames.forBook(book, f, patterns).forEach { out += md5Hex(it) }
@@ -252,8 +317,10 @@ object BookOrbitTracker : Tracker {
         return (each + own).mapNotNull { it?.trim()?.takeIf { p -> p.isNotEmpty() } }.distinct().take(8)
     }
 
-    /** The file's position and when it was saved (unix seconds). */
-    private fun fileProgress(session: Session, file: String): Pair<Double, Long>? {
+    /** Where the ebook is there, when that was saved (unix seconds), and the exact spot when it has one. */
+    private class TextPlace(val fraction: Double, val at: Long, val cfi: String?)
+
+    private fun fileProgress(session: Session, file: String): TextPlace? {
         val r = call(session, "GET", "/reading-progress?fileId=${Http.enc(file)}")
         val row: JSONObject? = if (noRoute(r)) {
             val old = call(session, "GET", "/books/files/${Http.enc(file)}/progress")
@@ -263,59 +330,305 @@ object BookOrbitTracker : Tracker {
         } else {
             check(r)
             jsonOrNull(r.body)?.arr("items")?.optJSONObject(0)?.let { e ->
-                JSONObject().put("percentage", e.opt("percentage")).put("updatedAt", e.opt("updatedAt")).put("textUpdatedAt", e.obj("text")?.opt("updatedAt"))
+                JSONObject().put("percentage", e.opt("percentage")).put("updatedAt", e.opt("updatedAt")).put("textUpdatedAt", e.obj("text")?.opt("updatedAt")).put("cfi", e.obj("text")?.opt("cfi"))
             }
         }
         row ?: return null
         val p = fraction(row.num("percentage"), hundred = true) ?: return null
         val at = isoSeconds(row.opt("textUpdatedAt")).takeIf { it > 0 } ?: isoSeconds(row.opt("updatedAt"))
-        return p to at
+        return TextPlace(p, at, row.str("cfi"))
     }
 
     /**
      * The book's file and its progress. Merging duplicates in BookOrbit deletes one copy's file, so a
      * remembered file that's gone is looked up again from the book once (crosspoint-sync 6d2ce2f).
      */
-    private fun fileWithProgress(session: Session, link: Link): Pair<String, Pair<Double, Long>?>? {
+    private fun fileWithProgress(session: Session, link: Link): Pair<String, TextPlace?>? {
         val file = fileId(session, link) ?: return null
         val first = runCatching { fileProgress(session, file) }
         val gone = first.exceptionOrNull()?.message?.contains("404") == true
         if (!gone) return file to first.getOrThrow()
         val bookId = link.externalId ?: return null
         session.put(FILES, (session.data.optJSONObject(FILES) ?: JSONObject()).apply { remove(bookId) })
+        session.put(COPIES, (session.data.optJSONObject(COPIES) ?: JSONObject()).apply { remove(bookId) })
+        details.clear()
         val again = fileId(session, link) ?: return null
         if (again == file) first.getOrThrow()
         return again to fileProgress(session, again)
     }
 
     override fun state(session: Session, link: Link): RemoteState {
-        val (_, got) = fileWithProgress(session, link) ?: return RemoteState(null, null)
-        val (p, _) = got ?: return RemoteState(null, null)
+        val (p, _) = place(session, link) ?: return RemoteState(null, null)
         return RemoteState(if (p >= 0.999) ReadStatus.FINISHED else ReadStatus.READING, pct(p))
     }
 
     override fun position(session: Session, link: Link): RemotePosition? {
-        val (_, got) = fileWithProgress(session, link) ?: return null
-        val (p, at) = got ?: return null
+        val (p, at) = place(session, link) ?: return null
         if (at <= 0) return null
         return RemotePosition(p, p >= 0.999, at)
     }
 
     private fun put(session: Session, link: Link, percent: Int) {
-        val file = fileId(session, link) ?: throw SkipException("This book has no EPUB in BookOrbit")
+        val copy = copy(session, link)
+        val file = fileId(session, link)
+        if (file == null) {
+            if (copy == null || copy.audio.isEmpty()) throw SkipException("BookOrbit has no EPUB of this book, and no audiobook whose length it knows")
+            putAudio(session, link, copy, percent, withText = false)
+            return
+        }
         val f = percent.coerceIn(0, 100) / 100.0
         // KOReader's exact place, for CrossPoint books, kept as BookOrbit keeps its KOReader devices'.
         val exact = ExactPositions.of(link.document)?.takeIf { percent < 100 }
         val pctOut = Math.round((exact?.second ?: f) * 1_000_000) / 10_000.0
         val write = JSONObject().put("fileId", file.toLongOrNull() ?: file).put("percentage", pctOut).put("editedAt", java.time.Instant.now().toString())
         exact?.let { write.put("koreader", it.first) }
+        // With a read-along, BookOrbit moves the audiobook to the sentence you're at, but only from an exact place:
+        // without KOReader's, the one this far through the book's text.
+        val cfi = if (exact == null && percent in 1..99 && copy != null && copy.readAlong && copy.audio.isNotEmpty())
+            runCatching { cfiAt(session, file, Anchors.readerToChars(link.document, f)) }.getOrNull() else null
+        cfi?.let { write.put("text", JSONObject().put("cfi", it)) }
         var r = call(session, "PUT", "/reading-progress", JSONObject().put("writes", JSONArray().put(write)))
         if (noRoute(r)) {
             val old = JSONObject().put("percentage", pctOut)
             exact?.let { old.put("koreaderProgress", it.first) }
+            cfi?.let { old.put("cfi", it) }
             r = call(session, "POST", "/books/files/${Http.enc(file)}/progress", old)
         }
         check(r)
+        // No read-along: BookOrbit keeps the two apart, so the audiobook is brought along from here.
+        if (copy != null && copy.audio.isNotEmpty() && !copy.readAlong) try {
+            putAudio(session, link, copy, percent, withText = true)
+        } catch (e: AuthException) { throw e } catch (_: Exception) { /* the ebook's place went; the audiobook's goes with the next one */ }
+    }
+
+    // ---- Audiobooks (31 Dec): on their own, beside the ebook, and with a read-along file ----
+
+    /** What BookOrbit plays, best first where a recording is kept in several formats (its AUDIO_FORMAT_LIST). */
+    private val AUDIO = listOf("m4b", "mp3", "m4a", "opus", "ogg", "flac")
+
+    internal fun audioFile(format: String?) = format?.lowercase() in AUDIO
+
+    /** A book's files as places need them: whether an EPUB in it carries the narration, and the audiobook's files with their lengths. */
+    internal class Copy(val readAlong: Boolean, val audio: List<Pair<String, Double>>) { val seconds = audio.sumOf { it.second } }
+
+    private const val COPIES = "copies"
+    private const val COPY_KEPT_S = 86_400L
+
+    /**
+     * The audiobook's files in playing order with their seconds. The same recording in several formats
+     * (one name, one length, different endings) counts once, as BookOrbit plays it. Empty when a length isn't known.
+     */
+    internal fun audioTracks(files: List<JSONObject>): List<Pair<String, Double>> {
+        val audio = files.filter { audioFile(it.str("format")) && it.idString("id") != null }
+        if (audio.isEmpty() || audio.any { (it.num("durationSeconds") ?: 0.0) <= 0 }) return emptyList()
+        fun name(f: JSONObject) = (f.str("absolutePath") ?: f.str("filename") ?: "").substringBeforeLast('.')
+        val lengths = audio.map { it.num("durationSeconds")!! }
+        val versions = audio.size > 1 && audio.map { name(it) }.distinct().size == 1 && lengths.max() - lengths.min() <= 1 &&
+            audio.map { it.str("format")!!.lowercase() }.distinct().size == audio.size
+        val play = if (versions) listOf(audio.minBy { AUDIO.indexOf(it.str("format")!!.lowercase()) }) else audio
+        return play.map { it.idString("id")!! to it.num("durationSeconds")!! }
+    }
+
+    /** What's in the matched book, asked once a day (files are added and read-alongs made there). Null when it can't be read. */
+    private fun copy(session: Session, link: Link): Copy? {
+        val id = link.externalId ?: return null
+        val now = System.currentTimeMillis() / 1000
+        val all = session.data.optJSONObject(COPIES) ?: JSONObject()
+        fun read(o: JSONObject) = Copy(o.optBoolean("along"), o.optJSONArray("audio")?.let { a ->
+            (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { it.optString(0) to it.optDouble(1) } }
+        }.orEmpty())
+        val kept = all.optJSONObject(id)
+        if (kept != null && now - kept.optLong("at") < COPY_KEPT_S) return read(kept)
+        val o = try { detail(session, id) } catch (e: AuthException) { throw e } catch (_: Exception) { return kept?.let { read(it) } } ?: return null
+        val files = o.arr("files")?.objects().orEmpty()
+        val sync = o.obj("readAloudSync")
+        val along = files.any { it.str("format").equals("epub", true) && (it.opt("mediaOverlay") == true || it.optJSONObject("mediaOverlay")?.optBoolean("available") == true) } &&
+            // BookOrbit has one but can't line the audiobook up with it (another recording): done from here instead.
+            sync?.str("state") != "unavailable"
+        // Switched off for this book in BookOrbit: the ebook and the audiobook are kept apart, so its audiobook is left alone.
+        val apart = sync?.str("mode") == "disabled" && files.any { textFile(it.str("format")) }
+        val audio = if (apart) emptyList() else audioTracks(files)
+        val fresh = JSONObject().put("at", now).put("along", along)
+            .put("audio", JSONArray().also { a -> audio.forEach { (f, d) -> a.put(JSONArray().put(f).put(d)) } })
+        // The books asked about longest ago go once there are many.
+        if (all.length() >= 120) all.keys().asSequence().toList().minByOrNull { all.optJSONObject(it)?.optLong("at") ?: 0L }?.let { all.remove(it) }
+        session.put(COPIES, all.put(id, fresh))
+        return read(fresh)
+    }
+
+    /** Where you're listening: seconds into the whole audiobook, and when. */
+    private class Listening(val seconds: Double, val at: Long)
+
+    private fun listening(session: Session, bookId: String, copy: Copy): Listening? {
+        val r = call(session, "GET", "/books/${Http.enc(bookId)}/audio-progress")
+        if (r.code == 404) return null
+        check(r)
+        val o = jsonOrNull(r.body) ?: return null
+        val at = isoSeconds(o.opt("capturedAt")).takeIf { it > 0 } ?: isoSeconds(o.opt("updatedAt"))
+        val file = o.idString("currentFileId")
+        val i = copy.audio.indexOfFirst { it.first == file }
+        val local = o.num("positionSeconds") ?: 0.0
+        val s = when {
+            i >= 0 -> copy.audio.take(i).sumOf { it.second } + local
+            // The same recording's other format, played there.
+            copy.audio.size == 1 -> local
+            else -> (o.num("percentage") ?: return null) / 100 * copy.seconds
+        }
+        return Listening(s.coerceIn(0.0, copy.seconds), at)
+    }
+
+    /**
+     * Where you are in the book there and when: the ebook's place or the audiobook's, whichever is newer.
+     * With a read-along BookOrbit has already moved the ebook to where you listened, to the sentence.
+     */
+    private fun place(session: Session, link: Link): Pair<Double, Long>? {
+        val (file, text) = fileWithProgress(session, link) ?: (null to null)
+        val id = link.externalId ?: return null
+        val copy = copy(session, link)
+        if (copy == null || copy.audio.isEmpty()) return text?.let { it.fraction to it.at }
+        if (copy.readAlong && file != null) return text?.let { (exactShare(session, link, file, it) ?: it.fraction) to it.at }
+        val heard = listening(session, id, copy)?.takeIf { it.seconds > 0 && it.at > 0 }
+        val read = text?.let { it.fraction to it.at }
+        if (heard == null || (read != null && (heard.at <= read.second || ours(session, id, heard)))) return read
+        val share = heard.seconds / copy.seconds
+        if (share >= 0.995) return 1.0 to heard.at
+        val chars = runCatching { heardText(session, link, copy, heard.seconds) }.getOrNull() ?: Anchors.audioToText(share, points(session, link))
+        return Anchors.charsToReader(link.document, chars) to heard.at
+    }
+
+    /**
+     * The ebook's exact place as a share of its text. After listening, the percentage BookOrbit keeps is the
+     * audiobook's (time, not text); the place it found in the book is exact.
+     */
+    private fun exactShare(session: Session, link: Link, file: String, t: TextPlace): Double? {
+        val cfi = t.cfi ?: return null
+        if (t.fraction <= 0 || t.fraction >= 0.995) return null
+        return runCatching {
+            shares.getOrPut("${api(session)}|$file|$cfi") {
+                val book = epub(session, file)
+                EpubCfi.shareAt(book, EpubCfi.xpath(book, cfi), lengthsOf(session, file, book))
+            }
+        }.getOrNull()?.takeIf { it > 0 && it < 1 && kotlin.math.abs(it - t.fraction) <= 0.2 }?.let { Anchors.charsToReader(link.document, it) }
+    }
+
+    private val shares = java.util.concurrent.ConcurrentHashMap<String, Double>()
+    private val lengths = java.util.concurrent.ConcurrentHashMap<String, EpubCfi.Lengths>()
+    private fun lengthsOf(session: Session, file: String, book: EpubCfi.Book) = lengths.getOrPut("${api(session)}|$file") { EpubCfi.lengths(book) }
+
+    private fun cfiAt(session: Session, file: String, share: Double): String? {
+        val book = epub(session, file)
+        return EpubCfi.placeAt(book, share, lengthsOf(session, file, book)).cfi
+    }
+
+    /** The audiobook is where it was put from here, not somewhere you listened to. */
+    private fun ours(session: Session, bookId: String, l: Listening): Boolean =
+        session.data.optJSONObject("audioSent")?.optDouble(bookId, -1.0)?.let { it >= 0 && kotlin.math.abs(it - l.seconds) < 2 } == true
+
+    /** Moves the audiobook to [percent] of the book: by listening, the matched chapters, or its length alone. */
+    private fun putAudio(session: Session, link: Link, copy: Copy, percent: Int, withText: Boolean) {
+        val id = link.externalId ?: return
+        val f = percent.coerceIn(0, 100) / 100.0
+        val share = if (percent >= 100) 1.0 else runCatching { heardAudio(session, link, copy, f) }.getOrNull()
+            ?: Anchors.textToAudio(Anchors.readerToChars(link.document, f), points(session, link))
+        val now = listening(session, id, copy)?.takeIf { it.seconds > 0 }
+        if (now != null && percent < 100) {
+            val there = now.seconds / copy.seconds
+            // Already there: the exact second you stopped at is better than one worked out.
+            if (kotlin.math.abs(there - share) < 0.005) return
+            // Listened further than you've read, at some earlier time: that place isn't lost to this one.
+            if (withText && there > share && !ours(session, id, now)) return
+        }
+        val at = (share * copy.seconds).coerceIn(0.0, copy.seconds)
+        var i = 0
+        var before = 0.0
+        while (i < copy.audio.lastIndex && at >= before + copy.audio[i].second) { before += copy.audio[i].second; i++ }
+        val (file, length) = copy.audio[i]
+        val body = JSONObject().put("percentage", Math.round(share * 10_000) / 100.0)
+            .put("currentFileId", file.toLongOrNull() ?: file)
+            .put("positionSeconds", Math.round((at - before).coerceIn(0.0, length) * 10) / 10.0)
+        check(call(session, "PATCH", "/books/${Http.enc(id)}/audio-progress", body))
+        session.put("audioSent", (session.data.optJSONObject("audioSent") ?: JSONObject()).put(id, at))
+    }
+
+    /** The book's EPUB: the copy kept on this phone, else BookOrbit's own. */
+    fun epubBytes(session: Session, link: Link): ByteArray? {
+        Anchors.phoneCopy(link.document)?.let { return it }
+        val file = fileId(session, link) ?: return null
+        return Http.bytes(api(session) + "/books/files/${Http.enc(file)}/serve", 80_000_000, mapOf(auth(session)), 60_000)
+    }
+
+    /** Where reading and listening places map through: matched chapters, places heard, and your "Not the right spot?" point ([Anchors]). */
+    private fun points(session: Session, link: Link): List<Anchors.Anchor> {
+        Anchors.ensureChapters(session, link, tracks = { tracks(session, link, withPlace = false) }, epub = { runCatching { epubBytes(session, link) }.getOrNull() })
+        return Anchors.points(session, link)
+    }
+
+    /** The audiobook's chapters and where you're listening; null for a book with no audio. */
+    fun tracks(session: Session, link: Link, withPlace: Boolean = true): Anchors.Tracks? {
+        val id = link.externalId ?: return null
+        val copy = copy(session, link)?.takeIf { it.audio.isNotEmpty() } ?: return null
+        val total = Math.round(copy.seconds * 1000)
+        val chapters = detail(session, id)?.obj("audioMetadata")?.arr("chapters")?.objects().orEmpty()
+            .mapNotNull { c -> c.num("startMs")?.toLong()?.takeIf { it < total }?.let { (c.str("title") ?: "") to it } }
+        val list = if (chapters.isEmpty()) listOf(Anchors.Track("Whole book", 0L, total))
+            else chapters.mapIndexed { i, (t, s) -> Anchors.Track(t.ifBlank { "Chapter ${i + 1}" }, s, ((chapters.getOrNull(i + 1)?.second ?: total) - s).coerceAtLeast(0)) }
+        val at = if (withPlace) listening(session, id, copy)?.takeIf { it.seconds > 0 } else null
+        return Anchors.Tracks(list, total, at?.let { Math.round(it.seconds * 1000) }, linedUp = copy.readAlong && fileId(session, link) != null)
+    }
+
+    // By listening, as for Audiobookshelf ([AudioAlign]): only where no read-along does it already.
+
+    private val partsKept = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<AudioAlign.Part>>>()
+
+    private fun parts(session: Session, bookId: String): List<AudioAlign.Part> {
+        val key = "${api(session)}|$bookId"
+        partsKept[key]?.takeIf { it.first > System.currentTimeMillis() }?.let { return it.second }
+        val r = call(session, "GET", "/audiobooks/${Http.enc(bookId)}/manifest")
+        if (!r.ok) return emptyList()
+        var run = 0.0
+        val list = jsonOrNull(r.body)?.arr("assets")?.objects().orEmpty().mapNotNull { a ->
+            val asset = a.str("assetId") ?: return@mapNotNull null
+            val d = (a.num("durationMs") ?: return@mapNotNull null) / 1000
+            AudioAlign.Part(api(session) + "/audiobooks/${Http.enc(bookId)}/assets/${Http.enc(asset)}/content", run, d).also { run += d }
+        }
+        partsKept[key] = (System.currentTimeMillis() + 3_600_000) to list
+        return list
+    }
+
+    private fun heardText(session: Session, link: Link, copy: Copy, second: Double): Double? {
+        val id = link.externalId ?: return null
+        val dur = copy.seconds
+        if (Anchors.otherEdition(session, link)) return null
+        if (second < 30 || second > dur - 30 || !AudioAlign.due(session, id, "a", second, 20.0)) return null
+        val bytes = epubBytes(session, link) ?: return null
+        val bt = AudioAlign.bookText("bookorbit|${api(session)}|$id", bytes) ?: return null
+        val pts = points(session, link)
+        val found = AudioAlign.toText(bt, parts(session, id), mapOf(auth(session)), pts, dur, second, (Anchors.audioToText(second / dur, pts) * bt.total).toInt()) ?: return null
+        val share = found.char.toDouble() / bt.total
+        if (share <= 0 || share >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(share, second / dur))
+        return share
+    }
+
+    private fun heardAudio(session: Session, link: Link, copy: Copy, f: Double): Double? {
+        val id = link.externalId ?: return null
+        val xpath = ExactPositions.of(link.document)?.first
+            ?: io.github.prithirajn.readync.source.KoReadingPlaces.of(link.document, f)?.xpointer ?: return null
+        val dur = copy.seconds
+        val bytes = epubBytes(session, link) ?: return null
+        val bt = AudioAlign.bookText("bookorbit|${api(session)}|$id", bytes) ?: return null
+        // The place in this copy of the book: only when it's the same book there (the place lands near the percentage).
+        val pos = runCatching { EpubCfi.position(EpubCfi.cached("bookorbit|${api(session)}|listen|$id") { bytes }, xpath) }.getOrNull() ?: return null
+        if (kotlin.math.abs(pos.inBook - f) > 0.05) return null
+        val n = io.github.prithirajn.readync.source.EpubText.open(bytes)?.size ?: return null
+        val char = bt.charIn(pos.chapterIndex, pos.inBook * n - pos.chapterIndex) ?: return null
+        if (Anchors.otherEdition(session, link) || !AudioAlign.due(session, id, "t", char.toDouble(), 150.0)) return null
+        val pts = points(session, link)
+        val found = AudioAlign.toAudio(bt, parts(session, id), mapOf(auth(session)), pts, dur, char, Anchors.textToAudio(char.toDouble() / bt.total, pts) * dur) ?: return null
+        val audio = found.second / dur
+        if (audio <= 0 || audio >= 1) return null
+        Anchors.addHeard(session, id, Anchors.Anchor(char.toDouble() / bt.total, audio))
+        return audio
     }
 
     override fun pushProgress(session: Session, link: Link, percent: Int, visibility: Visibility) = put(session, link, percent)
@@ -334,7 +647,7 @@ object BookOrbitTracker : Tracker {
      */
     override fun postHighlight(session: Session, link: Link, percent: Int, clip: Clipping, previousId: String?): String? {
         val bookId = link.externalId ?: return null
-        val file = fileId(session, link) ?: throw SkipException("This book has no EPUB in BookOrbit")
+        val file = fileId(session, link) ?: throw SkipException(if (copy(session, link)?.audio.isNullOrEmpty()) "This book has no EPUB in BookOrbit" else "Only an audiobook in BookOrbit, which has no text to highlight")
         val range = try {
             EpubCfi.highlightRange(epub(session, file), clip.text, clip.spine, clip.start, clip.end)
         } catch (e: EpubCfi.EpubException) {
@@ -521,8 +834,8 @@ object BookOrbitTracker : Tracker {
                 id = id, title = title, author = authors.joinToString(", ").ifEmpty { null }, coverUrl = null,
                 status = status, fraction = if (status == ReadStatus.FINISHED) 1.0 else f, updatedAt = at,
                 keys = setOfNotNull("bookorbit:$id", b.textOf("isbn13")?.let { "isbn:$it" }),
-                finishedAt = isoSeconds(rs?.opt("finishedAt")).takeIf { it > 0 } ?: if (status == ReadStatus.FINISHED) at else null,
-                startedAt = isoSeconds(rs?.opt("startedAt")).takeIf { it > 0 },
+                finishedAt = daySeconds(rs?.opt("finishedAt")).takeIf { it > 0 } ?: if (status == ReadStatus.FINISHED) at else null,
+                startedAt = daySeconds(rs?.opt("startedAt")).takeIf { it > 0 },
                 pageCount = b.optInt("pageCount").takeIf { it > 0 },
             )
         }

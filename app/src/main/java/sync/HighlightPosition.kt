@@ -23,10 +23,14 @@ object HighlightPosition {
         val out = HashMap(s.positions)
         for ((doc, cs) in changes.groupBy { it.document }) {
             val pts = (out[doc] ?: emptyList()) + cs.map { PositionPoint(it.timestamp, it.percentage.coerceIn(0.0, 1.0), it.spine) }
-            out[doc] = pts.distinctBy { it.timestamp to it.percentage }.sortedBy { it.timestamp }.takeLast(KEEP)
+            out[doc] = kept(pts)
         }
         return s.copy(positions = out)
     }
+
+    /** In order, each place once (the one that knows its chapter first), oldest dropped past [KEEP]. */
+    fun kept(pts: List<PositionPoint>): List<PositionPoint> =
+        pts.sortedBy { it.spine == null }.distinctBy { it.timestamp to it.percentage }.sortedBy { it.timestamp }.takeLast(KEEP)
 
     /** Best guess (0–1) for [clip], or null when there's nothing to go on. */
     fun estimate(clip: Clipping, points: List<PositionPoint>): Double? {

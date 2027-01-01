@@ -104,4 +104,17 @@ class MihonSendTest {
             assertNull(MihonSend.check("rdy-test", key, "m2", base))
         } finally { server.close() }
     }
+
+    /** 30 Dec: a finished book saved and sent, then "Send newest now" sent the older automatic backup after it. */
+    @Test fun anOlderBackupSentLaterDoesNotWin() {
+        fun sent(at: Long, made: Long?, vararg readAt: Long, from: String = "Tablet") = JSONObject().put("at", at).put("from", from).also { o -> made?.let { o.put("b", it) } }
+            .put("s", org.json.JSONArray().put(JSONObject().put("t", "Sand Land").put("ch", org.json.JSONArray(readAt.map { org.json.JSONArray(listOf("/$it", "Ch", 1, 1, 0, it)) }))))
+        val finished = sent(1000, null, 10, 20, 30); val auto = sent(2000, 500, 10, 20)
+        assertTrue(MihonSend.older(auto, finished)); assertTrue(!MihonSend.older(finished, auto))
+        // Read marks put on by hand don't change when anything was read: then the backup's own time says.
+        assertTrue(MihonSend.older(sent(3000, 400, 10), sent(900, 800, 10)))
+        assertTrue(!MihonSend.older(auto, null))
+        // Another device's is its own.
+        assertTrue(!MihonSend.older(sent(2000, 500, 10, from = "Phone"), finished))
+    }
 }

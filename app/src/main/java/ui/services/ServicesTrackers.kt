@@ -253,6 +253,12 @@ internal fun TrackerSheet(vm: AppViewModel, state: Snapshot, t: Tracker, onClose
                             Quiet("StoryGraph's security check is stopping updates. Open its page once to pass it.")
                             PillButton("Open StoryGraph", { io.github.prithirajn.readync.ui.InBrowserPage.open(ctx, "https://app.thestorygraph.com/", null) }, outlined = false)
                         }
+                        if (t.id == "goodreads" && svc.lastError?.contains("bot check") == true) {
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            VSpace(4)
+                            Quiet("Readync shows Goodreads' page for a moment so its check can pass. If you tapped Later, it isn't shown by itself for six hours.")
+                            PillButton("Pass the check now", { io.github.prithirajn.readync.ui.InBrowserPage.open(ctx, "https://www.goodreads.com/", io.github.prithirajn.readync.trackers.Session(svc.credential).data.optString("userAgent").ifBlank { null }) }, outlined = false)
+                        }
                         // 19 Dec: the matches were only confirmable from a source's page or one book at a time.
                         if (review > 0) {
                             VSpace(4)
@@ -462,8 +468,8 @@ internal fun SeekquelAccountOption(vm: AppViewModel, credential: String?) {
     var error by remember { mutableStateOf<String?>(null) }
     Option(
         "Seekquel account",
-        if (signedIn != null) "Signed in as $signedIn. Books added to Seekquel from here get their cover and details."
-        else "Sign in so books added to Seekquel get their cover, description and ISBNs. Uses email and password (set one in Seekquel if you use Google); only a sign-in token is kept.",
+        if (signedIn != null) "Signed in as $signedIn. Books added to Seekquel from here get their cover and details, and your one-liners come here."
+        else "Sign in so books added to Seekquel get their cover, description and ISBNs, and your one-sentence verdicts come here. Uses email and password (set one in Seekquel if you use Google); only a sign-in token is kept.",
     ) {
         if (signedIn != null) PillButton("Sign out", { vm.seekquelAccountSignOut() })
         else if (!open) PillButton("Sign in", { open = true })
@@ -609,18 +615,38 @@ internal fun SeekquelWebDialog(onDone: () -> Unit, onClose: () -> Unit) {
 internal fun HiTrackerGrid(
     vm: AppViewModel, state: Snapshot, trackers: List<Tracker>,
     onOpen: (Tracker) -> Unit, onRelink: (Tracker) -> Unit, onAdd: (() -> Unit)?, addLabel: String,
+    waiting: List<String> = emptyList(), onSignIn: (String) -> Unit = {},
 ) {
-    val cells: List<Tracker?> = trackers + (if (onAdd != null) listOf(null) else emptyList())
+    // Trackers in use, the ones waiting for a sign-in (by id), and last the cell that adds one (null).
+    val cells: List<Any?> = trackers + waiting + (if (onAdd != null) listOf(null) else emptyList())
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (pair in cells.chunked(2)) {
             Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (t in pair) {
-                    if (t == null) HiAddCell(addLabel, Modifier.weight(1f).fillMaxHeight()) { onAdd?.invoke() }
-                    else HiTrackerCard(vm, state, t, Modifier.weight(1f).fillMaxHeight(), { onOpen(t) }, { onRelink(t) })
+                    when (t) {
+                        is Tracker -> HiTrackerCard(vm, state, t, Modifier.weight(1f).fillMaxHeight(), { onOpen(t) }, { onRelink(t) })
+                        is String -> HiWaitingCard(FirstRun.trackerName(t), Modifier.weight(1f).fillMaxHeight()) { onSignIn(t) }
+                        else -> HiAddCell(addLabel, Modifier.weight(1f).fillMaxHeight().tourSpot("add-tracker")) { onAdd?.invoke() }
+                    }
                 }
                 if (pair.size == 1) Box(Modifier.weight(1f))
             }
         }
+    }
+}
+
+/** A tracker you said you use, not signed in to yet. */
+@Composable
+internal fun HiWaitingCard(name: String, modifier: Modifier, onSignIn: () -> Unit) {
+    val c = Cp.colors
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+    Column(modifier.clip(shape).background(c.surface).bouncyClickable(shape, pressedScale = 0.97f, onClickLabel = "Sign in to $name", onClick = onSignIn).padding(14.dp)) {
+        ServiceTile(name, 38.dp)
+        VSpace(12)
+        Text(name, style = CpType.bodyStrong, color = c.text, maxLines = 1)
+        Quiet("Not signed in yet")
+        VSpace(10)
+        PillButton("Sign in", onSignIn, outlined = false)
     }
 }
 

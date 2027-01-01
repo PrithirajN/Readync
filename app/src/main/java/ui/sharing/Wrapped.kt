@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import io.github.prithirajn.readync.data.finishDay
 import android.content.Context
 import android.graphics.Bitmap
@@ -140,7 +141,8 @@ object Wrapped {
     /** The headline numbers of a stretch, to compare one with the one before. */
     data class Totals(val label: String, val books: Int, val pages: Int, val minutes: Int, val highlights: Int)
 
-    fun data(s: Snapshot, period: Period, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Data {
+    fun data(whole: Snapshot, period: Period, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Data {
+        val s = whole.counted()
         val (from, to) = when (period) {
             Period.THIS_MONTH -> today.withDayOfMonth(1) to today
             Period.LAST_MONTH -> YearMonth.from(today).minusMonths(1).let { it.atDay(1) to it.atEndOfMonth() }
@@ -157,15 +159,28 @@ object Wrapped {
             val prev = Totals(prevLabel, p.finished.size, p.pages, p.minutes, p.highlights).takeIf { it.books + it.pages + it.highlights > 0 }
             // For a month, the year so far, to set its ratings against.
             val yr = if (yearly) null else compute(s, Period.THIS_YEAR, from.withDayOfYear(1), to, zone).ratingAvg
-            d.copy(prev = prev, yearRatingAvg = yr)
+            // Days in a row count every day you read, also with a book left out of your stats.
+            val run = if (whole === s) d.longestStreak else io.github.prithirajn.readync.ui.CardStats.longest(io.github.prithirajn.readync.sync.Shelves.allDays(whole), from to to)
+            d.copy(prev = prev, yearRatingAvg = yr, longestStreak = run)
         }
+    }
+
+    /** Any other stretch (a week, three months, all time), against the one of the same length before it. */
+    fun between(whole: Snapshot, from: LocalDate, to: LocalDate, label: String, zone: ZoneId = ZoneId.systemDefault()): Data {
+        val s = whole.counted()
+        val n = java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1
+        val before = compute(s, Period.THIS_MONTH, from.minusDays(n), from.minusDays(1), zone)
+        val prev = Totals(if (n <= 7) "The week before" else "The $n days before", before.finished.size, before.pages, before.minutes, before.highlights).takeIf { it.books + it.pages + it.highlights > 0 }
+        return compute(s, Period.THIS_MONTH, from, to, zone).copy(title = label, short = label, year = n > 200, prev = prev,
+            longestStreak = CardStats.longest(io.github.prithirajn.readync.sync.Shelves.allDays(whole), from to to))
     }
 
     private fun compute(s: Snapshot, period: Period, from: LocalDate, to: LocalDate, zone: ZoneId): Data {
         fun day(sec: Long?) = sec?.takeIf { it > 0 }?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalDate() }
         fun inside(d: LocalDate?) = d != null && !d.isBefore(from) && !d.isAfter(to)
-        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { it to (io.github.prithirajn.readync.sync.Shelves.allDays(s)[it.toString()] ?: 0) }.toList()
-        val minutes = s.readingDays.values.sumOf { m -> m.entries.sumOf { (d, v) -> if (inside(runCatching { LocalDate.parse(d) }.getOrNull())) v.minutes ?: 0 else 0 } }
+        val perDay = io.github.prithirajn.readync.sync.Shelves.allDays(s)
+        val days = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { it to (perDay[it.toString()] ?: 0) }.toList()
+        val dayMinutes = s.readingDays.values.sumOf { m -> m.entries.sumOf { (d, v) -> if (inside(runCatching { LocalDate.parse(d) }.getOrNull())) v.minutes ?: 0 else 0 } }
         var streak = 0; var best = 0
         for ((_, p) in days) { if (p > 0) { streak++; best = maxOf(best, streak) } else streak = 0 }
         val byWeekday = days.filter { it.second > 0 }.groupBy({ it.first.dayOfWeek }, { it.second }).mapValues { it.value.sum() }
@@ -173,6 +188,9 @@ object Wrapped {
         val books = s.books.values.toList()
         val finished = books.filter { it.status == ReadStatus.FINISHED && inside(day(it.finishDay)) }
             .sortedBy { it.finishedAt ?: it.timestamp }
+        // Books finished then with no time kept: worked out from their pages.
+        val paces = io.github.prithirajn.readync.sync.ReadPace.paces(s)
+        val minutes = dayMinutes + finished.sumOf { io.github.prithirajn.readync.sync.ReadPace.untimed(s, it, paces) }
         val fastest = finished.mapNotNull { b ->
             val st = day(b.startedAt); val fi = day(b.finishedAt)
             if (st != null && fi != null && !fi.isBefore(st)) b to (java.time.temporal.ChronoUnit.DAYS.between(st, fi).toInt() + 1) else null

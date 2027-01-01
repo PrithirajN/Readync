@@ -53,7 +53,6 @@ object UpdateNotice {
 
     /** Looks at the releases; true when a newer version is known afterwards. Quiet on any error. */
     fun check(c: Context): Boolean {
-        if (io.github.prithirajn.readync.data.Demo.on) return false
         val app = c.applicationContext as? ReadyncApp ?: return false
         val s = app.store.snapshot.settings
         val res = runCatching {
@@ -102,7 +101,9 @@ object UpdateNotice {
 }
 
 class UpdateCheckWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
-    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result = io.github.prithirajn.readync.sync.AppBusy.job("Looking for a new version") { work() }
+
+    private suspend fun work(): androidx.work.ListenableWorker.Result {
         val ctx = applicationContext
         if (!UpdateNotice.on(ctx)) return androidx.work.ListenableWorker.Result.success()
         if (UpdateNotice.check(ctx)) UpdateNotice.notify(ctx)

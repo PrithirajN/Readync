@@ -133,7 +133,7 @@ class BookEditor(private val store: Store) {
     /** A cover from your photos: kept on the phone only (never sent to a server), and kept over what sources say. */
     fun setOwnCover(document: String, file: java.io.File) {
         val b = book(document)
-        store.coverChange { putBook(b.copy(coverUrl = file.toURI().toString())) }
+        store.coverChange { putBook(b.copy(coverUrl = file.toURI().toString())); chose(document, file.toURI().toString()) }
     }
 
     /** A chosen cover, or null to go back to the automatic one. */
@@ -151,6 +151,12 @@ class BookEditor(private val store: Store) {
             shown = runCatching { io.github.prithirajn.readync.source.OpenLibrary.cover(b.title ?: "", b.author) }.getOrNull()
         }
         putBook(b.copy(coverUrl = shown))
+        chose(document, shown.takeIf { url != null })
+    }
+
+    /** Notes the cover as your choice, so nothing but you changes it; null for the automatic one. */
+    private fun chose(document: String, url: String?) {
+        store.update { s -> s.copy(extras = if (url == null) s.extras - (Covers.MINE + document) else s.extras + (Covers.MINE + document to url)) }
     }
 
     /** Print pages, or null to look the count up again. */
@@ -238,7 +244,7 @@ class BookEditor(private val store: Store) {
             val merged = base.copy(
                 aliases = (target.aliases + duplicate + dup.aliases).distinct(),
                 held = target.held && dup.held,
-                rating = target.rating ?: dup.rating, review = target.review ?: dup.review,
+                rating = target.rating ?: dup.rating, review = target.review ?: dup.review, oneLiner = target.oneLiner ?: dup.oneLiner,
                 startedAt = listOfNotNull(target.startedAt, dup.startedAt).minOrNull(),
                 finishedAt = target.finishedAt ?: dup.finishedAt,
                 pageCount = target.pageCount ?: dup.pageCount, isbn = target.isbn ?: dup.isbn, coverUrl = target.coverUrl ?: dup.coverUrl,
@@ -261,8 +267,6 @@ class BookEditor(private val store: Store) {
                 cpClips = moved(s.cpClips), koClips = moved(s.koClips), kindleClips = moved(s.kindleClips), libbyClips = moved(s.libbyClips), hooplaClips = moved(s.hooplaClips), everandClips = moved(s.everandClips),
                 moonClips = moved(s.moonClips), historyClips = moved(s.historyClips), paperClips = moved(s.paperClips),
                 koHlDocs = s.koHlDocs.mapValues { (_, d) -> if (d == duplicate) into else d },
-                // Which book each Moon+ file is, or Moon+ re-adds the copy it still points at.
-                moonDocs = s.moonDocs.mapValues { (_, d) -> if (d == duplicate) into else d },
                 koSameAs = s.koSameAs.mapValues { (_, d) -> if (d == duplicate) into else d } + (duplicate to into),
                 progressAsks = s.progressAsks - duplicate, rereadAsks = s.rereadAsks - duplicate,
                 // The duplicate's reading days and places come along (Stats lost them before). One
@@ -304,6 +308,17 @@ class BookEditor(private val store: Store) {
             client().unmerge(alias)
         }
         putBook(b.copy(aliases = b.aliases - alias))
+        // The files remembered as this book because of the merge are the copy's own again. A Moon+ or Kobo
+        // file's copy is named after the file ("moonreader:" and its name's hash).
+        store.update { s ->
+            s.copy(
+                moonDocs = s.moonDocs.filterNot { (file, d) -> d == document && alias.endsWith(":" + Integer.toHexString(file.lowercase().hashCode())) },
+                koSameAs = s.koSameAs - alias,
+                // And they aren't joined again by their titles.
+                keptApart = s.keptApart + SameBook.keyOf(document, alias),
+                koHlDocs = s.koHlDocs.filterNot { (path, d) -> d == document && path.contains(alias) },
+            )
+        }
     }
 
     /**
@@ -328,8 +343,9 @@ class BookEditor(private val store: Store) {
 
     companion object {
         /**
-         * The book an id names now: itself, or the one it was merged into, which keeps the id as
-         * an alias. A source that asks only `books[id]` adds its copy back the sync after a merge.
+         * The book an id names now: itself, or the one it was merged into, which keeps the id as an
+         * alias. A source that asks only `books[id]` adds its copy back at the sync after a merge.
+         * (Found and fixed by dny238, pull request #2.)
          */
         fun mergedInto(books: Map<String, Book>, id: String): Book? =
             books[id] ?: books.values.firstOrNull { id in it.aliases }

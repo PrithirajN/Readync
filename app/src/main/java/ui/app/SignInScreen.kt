@@ -19,9 +19,6 @@ import androidx.compose.ui.unit.dp
 import io.github.prithirajn.readync.ui.theme.Cp
 import io.github.prithirajn.readync.ui.theme.CpType
 
-/** The welcome's "carry on from a backup": the sign-in screen opens the restore sheet. */
-internal object BackupAsk { val open = kotlinx.coroutines.flow.MutableStateFlow(false) }
-
 @Composable
 fun SignInScreen(vm: AppViewModel) {
     var server by remember { mutableStateOf("sync.crosspointreader.com") }
@@ -49,8 +46,7 @@ fun SignInScreen(vm: AppViewModel) {
         )
         VSpace(20)
         // A new phone: carry on from a backup made on the old one (it has the sign-ins too).
-        var restoring by remember { mutableStateOf(BackupAsk.open.value) }
-        androidx.compose.runtime.LaunchedEffect(Unit) { BackupAsk.open.value = false }
+        var restoring by remember { mutableStateOf(false) }
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Quiet("Moving from another phone? A Readync backup brings everything over, sign-ins included.", Modifier.weight(1f))
             HSpace(10)

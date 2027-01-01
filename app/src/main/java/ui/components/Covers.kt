@@ -163,7 +163,7 @@ object CoverCache {
         } else if (file.exists()) {
             file.readBytes()
         } else {
-            val downloaded = Http.bytes(url) ?: return null
+            val downloaded = Http.picture(url) ?: return null
             // Written whole and swapped in: a half-written cover (the app closed mid-way) was read back as if whole.
             runCatching { val t = File(file.path + ".part"); t.writeBytes(downloaded); if (!t.renameTo(file)) t.delete() }
             downloaded
@@ -207,6 +207,11 @@ fun BookCover(url: String?, title: String, width: Dp, height: Dp, modifier: Modi
                 runCatching { CoverCache.load(context, url, heightPx) }.getOrNull()?.asImageBitmap()
             }
             value = loaded
+            // Nothing came (a slow or dropped connection): once more while it's on screen.
+            if (loaded == null) {
+                kotlinx.coroutines.delay(4_000)
+                value = withContext(Dispatchers.IO) { runCatching { CoverCache.load(context, url, heightPx) }.getOrNull()?.asImageBitmap() }
+            }
         }
     }
     val shape = RoundedCornerShape(if (width < 64.dp) 4.dp else 6.dp)

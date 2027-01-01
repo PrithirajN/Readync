@@ -19,8 +19,9 @@ import java.util.concurrent.TimeUnit
  * something new came, so your trackers get it soon after you share a backup there.
  */
 class MihonSendWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Send to Readync check") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         val store = app.store
         if (store.snapshot.mangaLinks.sendPair == null) { cancel(applicationContext); return@withContext Result.success() }

@@ -51,3 +51,7 @@
 # Its unzipping (commons-compress) makes its zip extra-field classes by reflection: kept whole.
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.apache.commons.io.** { *; }
+
+# Tesseract and Leptonica: their native code finds these classes, fields and methods by name.
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }

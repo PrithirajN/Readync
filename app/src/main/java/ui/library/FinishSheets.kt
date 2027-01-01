@@ -183,6 +183,7 @@ fun RateSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit
     val c = Cp.colors
     var rating by remember { mutableStateOf(book.rating) }
     var review by remember { mutableStateOf(book.review ?: "") }
+    var line by remember { mutableStateOf(book.oneLiner ?: "") }
     var busy by remember { mutableStateOf(false) }
     val aiReady = remember { vm.aiReady() }
     var drafting by remember { mutableStateOf(false) }
@@ -231,6 +232,10 @@ fun RateSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit
             )
         }
         VSpace(16)
+        MultiLineField(line, { line = it }, "In one sentence (optional)", "Your verdict in a line", minHeight = 52)
+        VSpace(4)
+        Quiet("Heads your review on each tracker (as a heading or title where it has them), or goes on its own if you write nothing more." + if (sq.linked) " One you write on Seekquel comes here by itself; one written here has to be added there by hand." else "", color = c.faint)
+        VSpace(12)
         MultiLineField(review, { review = it }, "Review (optional)", "What stayed with you?")
         // With an on-device model: a first draft from your rating, highlights and notes, to make your own.
         if (aiReady) {
@@ -294,7 +299,11 @@ fun RateSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit
             Quiet("Goodreads and StoryGraph show the formatting; Hardcover, Fable and Pagebound get it as clean text. Spoilers are hidden on Goodreads; elsewhere the review is marked as having spoilers where the site allows.", color = c.faint)
         }
         VSpace(10)
-        if (takers.isEmpty()) {
+        if (book.rating != null && rating == null) {
+            val (off, keep) = takers.partition { it.clearsRatings }
+            Quiet("Your rating comes off here" + (if (off.isEmpty()) "" else " and on " + off.joinToString(", ") { it.name }) + "." +
+                (if (keep.isEmpty()) "" else " " + keep.joinToString(", ") { it.name } + (if (keep.size == 1) " keeps the one it has" else " keep the one they have") + "; take it off there yourself."), color = c.faint)
+        } else if (takers.isEmpty()) {
             Quiet("No linked tracker takes ratings for this book yet; it's kept here.", color = c.faint)
         } else {
             Quiet("Goes to " + takers.joinToString(", ") { t ->
@@ -304,17 +313,20 @@ fun RateSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: () -> Unit
         VSpace(16)
         BigButton("Save", {
             busy = true
-            vm.saveReview(book.document, rating, review) { err ->
+            vm.saveReview(book.document, rating, review, line) { err ->
                 busy = false
                 if (err == null) {
                     when {
+                        rating == null && review.isBlank() -> onClose()
                         state.threadsToken != null && ThreadsAuto.canReview(book) -> offerThreads = true
                         book.status == io.github.prithirajn.readync.data.ReadStatus.FINISHED -> offerRecap = true
                         else -> onClose()
                     }
                 }
             }
-        }, busy = busy, enabled = rating != null || review.isNotBlank())
+        }, busy = busy, enabled = rating != null || review.isNotBlank() || line.isNotBlank() ||
+            // Taking away what was there is a change to save too.
+            book.rating != null || !book.review.isNullOrBlank() || !book.oneLiner.isNullOrBlank())
         VSpace(8)
         BigButton("Not now", {
             vm.dismissFinish(book.document)
@@ -468,7 +480,7 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
     LaunchedEffect(pending) {
         val uri = pending ?: return@LaunchedEffect
         reading = true; error = null; said = null
-        val r = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PageScanner.scan(context, uri) } }
+        val r = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PageScanner.scan(context, uri, io.github.prithirajn.readync.sync.PageLang.of(state, book)) } }
         // A copy for the on-device model, to read pen marks and handwriting in the margins.
         val penCopy = java.io.File(context.cacheDir, "pen-page.jpg")
         runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { i -> penCopy.outputStream().use { i.copyTo(it) } } } }
@@ -483,7 +495,7 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
             // A passage marked on the page (an e-reader highlight, a highlighter pen, an underline).
             val m = io.github.prithirajn.readync.sync.PageContext.marked(sc.words)
             if (m != null) {
-                text = io.github.prithirajn.readync.sync.PageContext.textOf(sc.words, m)
+                text = io.github.prithirajn.readync.sync.PageLang.unspaced(io.github.prithirajn.readync.sync.PageContext.textOf(sc.words, m))
                 picked.addAll(m.map { sc.words[it].line }.distinct())
             } else text = ""
             // Nothing marked the way the text reader sees: the model looks for pen underlines, brackets
@@ -544,6 +556,8 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
                 gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }, Modifier.weight(1f), filled = false, enabled = !reading)
         }
+        VSpace(10)
+        PageLangRow(vm, state, book, read = scan to error) { l -> if (scan != null || error != null) { reset(); said = null; error = "Take or choose the photo again to read it as ${l?.name ?: "English"}." } }
         error?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
         if (lines.isNotEmpty()) {
             VSpace(14)
@@ -558,8 +572,8 @@ fun PaperHighlightSheet(vm: AppViewModel, state: Snapshot, book: Book, onClose: 
                             .fillMaxWidth()
                             .bouncyClickable(RectangleShape, pressedScale = 0.99f) {
                                 if (on) picked.remove(i) else picked.add(i)
-                                text = picked.sorted().joinToString(" ") { lines[it] }
-                                    .replace(RX_2, "$1$2") // words split across lines
+                                text = io.github.prithirajn.readync.sync.PageLang.unspaced(picked.sorted().joinToString(" ") { lines[it] }
+                                    .replace(RX_2, "$1$2")) // words split across lines
                             }
                             .background(if (on) c.accentTint else c.surface.copy(alpha = 0f))
                             .padding(horizontal = 14.dp, vertical = 8.dp),

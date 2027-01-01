@@ -702,7 +702,8 @@ object SeekquelTracker : Tracker {
                 }
             }
             val rv = reviews[ubId]
-            val review = rv?.let { r -> listOfNotNull(r.str("one_liner"), r.str("body")).filter { it.isNotBlank() }.joinToString("\n\n") }?.ifBlank { null }
+            val review = rv?.str("body")?.trim()?.ifEmpty { null }
+            val oneLiner = (rv?.str("one_liner") ?: b.str("one_liner"))?.trim()?.ifEmpty { null }
             val quotes = notes[ubId].orEmpty().mapNotNull { n ->
                 val text = n.str("body")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val isNote = n.str("type") == "note"
@@ -727,11 +728,41 @@ object SeekquelTracker : Tracker {
                 pageCount = b.num("page_count")?.toInt()?.takeIf { it > 0 } ?: work.num("page_count")?.toInt()?.takeIf { it > 0 },
                 mediaKind = b.str("media_kind"),
                 review = review,
+                oneLiner = oneLiner,
                 days = days,
                 quotes = quotes,
             )
         }
         return out
+    }
+
+    /**
+     * Your books with the sentence you gave each ("one_liner", kept on your copy of the book and on its
+     * review), through your Seekquel account: [all] of them, or the ones you touched last.
+     */
+    fun oneLiners(session: Session, all: Boolean): List<LibraryBook> {
+        fun pages(path: String): List<JSONObject> {
+            val out = ArrayList<JSONObject>(); var cursor: String? = null; var n = 0
+            do {
+                val r = account(session, "GET", path + (cursor?.let { (if ('?' in path) "&" else "?") + "cursor=" + Http.enc(it) } ?: ""))
+                if (!r.ok) throw ServiceException(accountError(r) ?: "HTTP ${r.code}")
+                val root = JSONObject(r.body)
+                out += root.arr("data")?.objects() ?: emptyList()
+                cursor = root.obj("meta")?.str("next_cursor")?.takeIf { it.isNotBlank() && it != cursor }
+            } while (all && cursor != null && ++n < 100)
+            return out
+        }
+        val onReviews = pages("/reviews/mine").filter { !it.optBoolean("is_draft", false) }.mapNotNull { r -> r.str("user_book_id")?.let { it to r.str("one_liner")?.trim()?.ifEmpty { null } } }.toMap()
+        return pages("/user-books?sort=last_modified").mapNotNull { b ->
+            val id = b.str("id") ?: return@mapNotNull null
+            val work = b.obj("work") ?: return@mapNotNull null
+            val line = b.str("one_liner")?.trim()?.ifEmpty { null } ?: onReviews[id]
+            // Nothing said about it either way: left as it is here.
+            if (line == null && !b.has("one_liner") && id !in onReviews) return@mapNotNull null
+            LibraryBook(id = work.str("id") ?: id, title = work.str("display_title") ?: work.str("title") ?: return@mapNotNull null,
+                author = work.optJSONArray("authors")?.let { a -> (0 until a.length()).mapNotNull { i -> (a.opt(i) as? JSONObject)?.str("name") ?: (a.opt(i) as? String) }.joinToString(", ") }?.ifBlank { null },
+                coverUrl = null, status = null, fraction = null, updatedAt = 0L, keys = setOfNotNull(work.str("id")?.let { "work:$it" }, "userbook:$id"), oneLiner = line)
+        }
     }
 
     /**
@@ -749,13 +780,32 @@ object SeekquelTracker : Tracker {
     }
 
     /** seekquel.app/work/<its work>, or /private-book/<id> for a book only you have there. */
-    override fun bookPageUrl(session: Session, link: Link): String? {
+    override fun bookPageUrl(session: Session, link: Link): String? = behind(session, link)?.url
+
+    override fun behind(session: Session, link: Link): Behind? {
         val r = send(session, "GET", "/documents/${Http.enc(link.document)}")
+        // Not there at all yet: no book either.
+        if (r.code == 404) return Behind(Behind.Kind.NONE)
         if (!r.ok) return null
-        val o = runCatching { JSONObject(r.body) }.getOrNull()?.let { it.obj("data") ?: it } ?: return null
-        (o.idString("work_id") ?: o.obj("book")?.idString("work_id"))?.let { return "https://seekquel.app/work/$it" }
-        o.idString("private_book_id")?.let { return "https://seekquel.app/private-book/$it" }
-        return null
+        val b = behindOf(r.body) ?: return null
+        // A private book whose id isn't given: found by its name, with your account signed in.
+        if (b.kind != Behind.Kind.PRIVATE || b.url != null || session.data.str("accountToken") == null) return b
+        val id = link.title?.let { t -> runCatching { findPrivateBook(session, t) }.getOrNull() } ?: return b
+        return b.copy(url = "https://seekquel.app/private-book/$id")
+    }
+
+    /**
+     * What a document's own record says stands behind it. Seekquel keeps progress for a file it has no
+     * book for too (30 Dec: a Bengali novel at 7%, with no page to open): its record then has no "book".
+     */
+    internal fun behindOf(body: String): Behind? {
+        val o = runCatching { JSONObject(body) }.getOrNull()?.let { it.obj("data") ?: it } ?: return null
+        val book = o.obj("book")
+        (o.idString("work_id") ?: book?.idString("work_id"))?.let { return Behind(Behind.Kind.CATALOGUE, "https://seekquel.app/work/$it") }
+        (o.idString("private_book_id") ?: book?.idString("private_book_id"))?.let { return Behind(Behind.Kind.PRIVATE, "https://seekquel.app/private-book/$it") }
+        if (o.str("match_status")?.contains("private", true) == true) return Behind(Behind.Kind.PRIVATE)
+        // A book without either id: there's one, but not which kind.
+        return if (book != null && book.length() > 0) null else Behind(Behind.Kind.NONE)
     }
 
     override fun libraryKeys(session: Session, link: Link): Set<String> {
@@ -844,8 +894,8 @@ object SeekquelTracker : Tracker {
         val d = jsonOrNull(doc.body)?.let { it.obj("data") ?: it }
         val prog = runCatching { send(session, "GET", "/progress?document=${Http.enc(link.document)}") }.getOrNull()
         val p = prog?.body?.let { jsonOrNull(it) }?.let { it.obj("data") ?: it }
-        val docKeys = listOf("percentage", "progress", "device", "updated_at", "timestamp", "chapter", "status", "matched", "work_id")
-        val bookKeys = listOf("current_page", "page_count", "progress_percent", "percentage", "status", "updated_at")
+        val docKeys = listOf("percentage", "progress", "device", "updated_at", "timestamp", "chapter", "status", "matched", "match_status", "work_id", "private_book_id")
+        val bookKeys = listOf("id", "work_id", "private_book_id", "current_page", "page_count", "progress_percent", "percentage", "status", "updated_at")
         return "document HTTP ${doc.code}: " + pick(d, docKeys).joinToString(" ") +
             " · book: " + pick(d?.obj("book"), bookKeys).joinToString(" ") +
             " · GET /progress HTTP ${prog?.code ?: "-"}: " + pick(p, docKeys).joinToString(" ") +

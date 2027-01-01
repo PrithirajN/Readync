@@ -307,6 +307,25 @@ class MoonReaderClient(private val account: Account) {
             return title to out
         }
 
+        // Words that end in a hyphen inside a title, so "Nineteen Eighty-Four" and "My Ex-Boyfriend" stay whole.
+        private val notAName = setOf("a", "an", "the", "my", "your", "his", "her", "our", "their", "of", "and", "in", "to", "for", "on", "with",
+            "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "ex", "non", "self", "co", "anti", "half", "well", "high", "low", "semi", "post", "pre", "re", "un", "mid", "all", "no", "book", "vol", "volume")
+
+        /**
+         * "Kristina Forest-The Unrequited Love Department": the author and the title with nothing round the
+         * dash (29 Dec, a report: read as one long title, so the book was added twice). Only where what's
+         * before the one such dash reads like a person's name and a title of two words or more follows.
+         */
+        private fun tight(bare: String): Pair<String, String?>? {
+            val at = Regex("(?<=[\\p{L}.])[-–—](?=[\\p{L}\\p{N}])").findAll(bare).firstOrNull()?.range?.first ?: return null
+            val who = bare.substring(0, at).trim(); val title = bare.substring(at + 1).trim()
+            val words = who.split(' ').filter { it.isNotEmpty() }
+            if (words.size !in 2..4 || title.split(' ').count { it.isNotEmpty() } < 2 || !(title[0].isUpperCase() || title[0].isDigit())) return null
+            if (words.any { w -> !w[0].isUpperCase() || w.any { it.isDigit() } || w.trim('.').lowercase() in notAName }) return null
+            return title to who
+        }
+
         private val bookExt = Regex("\\.(epub|kepub|mobi|azw3?|fb2|txt|pdf|cbz|cbr|docx?|umd|chm|zip)$", RegexOption.IGNORE_CASE)
 
         /**
@@ -322,7 +341,7 @@ class MoonReaderClient(private val account: Account) {
                 .replace(RX_4, "")
                 .replace(RX_5, " ").trim()
             val parts = bare.split(RX_6)
-            if (parts.size < 2 || parts.any { it.isBlank() }) return listOf(bare to null)
+            if (parts.size < 2 || parts.any { it.isBlank() }) return listOfNotNull(tight(bare), bare to null)
             val first = parts.first().trim()
             val last = parts.last().trim()
             // "Title - Author", "Author - Title", and "Author - Series 01 - Title".

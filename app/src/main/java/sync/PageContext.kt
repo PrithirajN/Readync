@@ -6,10 +6,10 @@ import kotlin.math.min
 
 // Patterns used inside functions, built once (not on every call).
 private val RX_1 = Regex("\\s+")
-private val RX_2 = Regex("^[\\d\\s/%:.,|-]+$")
+private val RX_2 = Regex("^[\\p{Nd}\\s/%:.,|-]+$")
 private val RX_3 = Regex("(?i)^[ivxlc]{1,6}$")
 private val RX_4 = Regex("(?i)\\b(page|loc|location)\\s*\\d+|\\d+\\s*(min|mins|minutes)\\s+left|\\d+%$")
-private val RX_5 = Regex("[\\p{L}\\p{N}][\\p{L}\\p{N}'’]*")
+private val RX_5 = Regex("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}'’]*")
 
 /**
  * The real text around a highlight, read off a photo of its page (an e-reader's screen or a paper
@@ -57,7 +57,7 @@ object PageContext {
                 sb.setLength(sb.length - 1); sb.append(t)
             } else sb.append(' ').append(t)
         }
-        return sb.toString().replace(RX_1, " ").trim()
+        return PageLang.unspaced(sb.toString().replace(RX_1, " ").trim())
     }
 
     /** Lines already in reading order (as the paper-highlight sheet has them) as running text. */

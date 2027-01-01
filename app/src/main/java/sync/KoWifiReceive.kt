@@ -133,7 +133,9 @@ class KoWifiWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     override suspend fun getForegroundInfo(): ForegroundInfo = KoCalibreReceive.note(applicationContext, "Starting\u2026")
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("KOReader over Wi-Fi") { work() }
+
+    private suspend fun work(): Result {
         val app = applicationContext as ReadyncApp
         val store = app.store
         val root = KoWifiReceive.davRoot ?: return Result.failure()

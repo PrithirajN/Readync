@@ -111,6 +111,15 @@ object StoryGraphTracker : Tracker {
         return h
     }
 
+    /**
+     * StoryGraph's "Unusual activity detected" page (30 Dec): it saw its sign-in page inside another app and
+     * has restricted access for now. Its own decision, so nothing is tried again or another way round: StoryGraph
+     * counts as signed out until you sign in once more.
+     */
+    fun restricted(page: String): Boolean = page.contains("Unusual activity detected", true) && page.contains("app other than", true)
+    const val RESTRICTED = "StoryGraph has restricted access for now, because it saw its sign-in page inside another app. Readync has stopped sending to it. StoryGraph's own app still works."
+    private fun HttpResponse.unlessRestricted(): HttpResponse { if (restricted(body)) throw AuthException(RESTRICTED); return this }
+
     /** Sends one request, follows same-site redirects for GETs, keeps cookies fresh. */
     private fun request(
         session: Session,
@@ -127,14 +136,14 @@ object StoryGraphTracker : Tracker {
         var rb = raw
         var cleared = false
         // Sent from inside the browser while StoryGraph refuses Readync's own requests (20 Dec).
-        if (rb == null && System.currentTimeMillis() < viaBrowserUntil) browserRequest(session, m, url, extra, b)?.let { return it }
+        if (rb == null && System.currentTimeMillis() < viaBrowserUntil) browserRequest(session, m, url, extra, b)?.let { return it.unlessRestricted() }
         repeat(6) {
-            val r = Http.retryGateway(m == "POST") { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }
+            val r = Http.retryGateway(m == "POST") { Http.request(m, url, headers(session, jar, extra), b, followRedirects = false, raw = rb) }.unlessRestricted()
             // Refused (20 Dec, a report: every request "HTTP 403", while the site opened fine in Chrome after
             // its few-second check): Cloudflare's pass works only in the browser that earned it, so the
             // request goes from inside the browser instead, and later ones too for a while.
             if (r.code == 403 && rb == null) {
-                browserRequest(session, m, url, extra, b)?.let { viaBrowserUntil = System.currentTimeMillis() + 6 * 3600_000L; return it }
+                browserRequest(session, m, url, extra, b)?.let { viaBrowserUntil = System.currentTimeMillis() + 6 * 3600_000L; return it.unlessRestricted() }
             }
             if (jar.absorb(r)) session.put("cookies", jar.header())
             // Cloudflare's check (a challenge page, not StoryGraph): cleared unseen once and the same
@@ -482,6 +491,15 @@ object StoryGraphTracker : Tracker {
     // ---- finish flow: rating and review ----
 
     override val reviews = ReviewSupport.RATING_AND_TEXT
+    override val titlesReviews = true
+
+    override fun reviewThere(session: Session, link: Link): String? {
+        val path = Regex("href=\"(/reviews/[0-9a-f-]{8,}[^\"/]*)(?:/edit)?\"").find(bookPage(session, link))?.groupValues?.get(1) ?: return ""
+        val form = request(session, "GET", "$BASE$path/edit")
+        // The form didn't open: not known, so nothing there is replaced.
+        if (!form.ok || Html.csrf(form.body) == null) return null
+        return RX_11.find(form.body)?.let { Html.text(Html.decode(it.groupValues[1])).trim() }
+    }
 
     /**
      * StoryGraph's review form (ShelfSync's capture): stars as whole + hundredths, the text as
@@ -622,7 +640,7 @@ object StoryGraphTracker : Tracker {
         fun sentDay(i: Int) = sent?.getOrNull(i)?.takeIf { it.isNotBlank() }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
         val forms = ArrayList<Triple<String, HttpResponse, DateForm>>()
         for (p in paths) {
-            val fp = request(session, "GET", p)
+            val fp = editPage(session, p)
             if (!fp.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${fp.code})")
             formOf(session, p, fp)?.let { (page, f) -> forms += Triple(p, page, f) }
         }
@@ -634,9 +652,21 @@ object StoryGraphTracker : Tracker {
             if (reads.any { it.finish == finished && (started == null || it.start == null || it.start == started) }) return
             // Otherwise its reads' own edit forms ("/read_instances/<id>/edit"), newest first.
             for (r in reads.sortedByDescending { it.id }.take(6)) {
-                val fp = request(session, "GET", r.editPath)
+                val fp = editPage(session, r.editPath)
                 if (!fp.ok) continue
                 formOf(session, r.editPath, fp)?.let { (page, f) -> forms += Triple(r.editPath, page, f) }
+            }
+            // No form came at all: the read is sent its days the way that form does, then looked at again.
+            if (forms.isEmpty() && reads.isNotEmpty()) {
+                val choice = ReadPick.pick(reads.map { it.start to it.finish }, started, finished, sentDay(0), sentDay(1))
+                if (choice == ReadPick.ALREADY) return
+                if (choice != ReadPick.NONE) {
+                    val read = reads[choice]
+                    val hp = request(session, "GET", "/read_instances/new?book_id=$id")
+                    submitDates(session, read.editPath, hp, knownForm(read, id, csrfOf(hp.body)), started, finished)
+                    if (history(session, id).any { it.id == read.id && it.finish == finished }) return
+                    throw ServiceException("StoryGraph didn't keep the read's days")
+                }
             }
             if (forms.isEmpty()) throw ServiceException("StoryGraph's read-dates form wasn't found")
         }
@@ -648,6 +678,30 @@ object StoryGraphTracker : Tracker {
         }
         val (path, formPage, form) = forms[choice]
         submitDates(session, path, formPage, form, started, finished)
+    }
+
+    /**
+     * A read's edit page. StoryGraph answers with its form only as an update to the page it's on (a
+     * turbo-stream, asked for by name, as its own script does); asked for as a page of its own it sends you
+     * to the reading history, which has no form for a read (29 Dec diagnostics).
+     */
+    private fun editPage(session: Session, path: String): HttpResponse {
+        val r = runCatching { request(session, "GET", path, extra = TURBO) }.getOrElse { if (it is AuthException || it is io.github.prithirajn.readync.net.BusyException) throw it; null }
+        return r?.takeIf { it.ok } ?: request(session, "GET", path)
+    }
+    private val TURBO = mapOf("Accept" to "text/vnd.turbo-stream.html, text/html, application/xhtml+xml", "Sec-Fetch-Dest" to "empty", "Sec-Fetch-Mode" to "cors")
+
+    /** The form StoryGraph's edit page has for a read, with the days its history shows. */
+    internal fun knownForm(read: HistoryRead, bookId: String, token: String): DateForm {
+        val v = linkedMapOf("_method" to "patch", "authenticity_token" to token)
+        fun put(prefix: String, d: java.time.LocalDate?) {
+            v["read_instance[${prefix}day]"] = d?.dayOfMonth?.toString().orEmpty()
+            v["read_instance[${prefix}month]"] = d?.monthValue?.toString().orEmpty()
+            v["read_instance[${prefix}year]"] = d?.year?.toString().orEmpty()
+        }
+        put("start_", read.start); put("", read.finish)
+        v["book_id"] = bookId; v["read_instance_id"] = read.id.toString(); v["commit"] = "Update"
+        return DateForm("/read_instances/${read.id}", v, emptyMap(), emptySet())
     }
 
     /**
@@ -664,7 +718,7 @@ object StoryGraphTracker : Tracker {
             val book = Regex("book_id=([^&\"]+)").find(path)?.groupValues?.get(1)
             val own = "/read_instances/$rid/edit" + (book?.let { "?book_id=$it" } ?: "")
             if (!path.startsWith("/read_instances/$rid/edit")) {
-                val r = runCatching { request(session, "GET", own) }.getOrNull()
+                val r = runCatching { editPage(session, own) }.getOrNull()
                 if (r != null && r.ok) DateForm.parse(r.body)?.let { return r to it }
                 if (r != null && r.ok) for (fr in frames(r.body).take(3)) {
                     val f = runCatching { request(session, "GET", fr.second, extra = mapOf("Turbo-Frame" to fr.first, "Accept" to "text/html, application/xhtml+xml")) }.getOrNull() ?: continue
@@ -712,14 +766,14 @@ object StoryGraphTracker : Tracker {
         val parts = ArrayList<String>()
         parts += "edit links: ${if (paths.isEmpty()) "none" else paths.joinToString(" ")}"
         for (p in paths) {
-            val r = runCatching { request(session, "GET", p) }.getOrNull()
+            val r = runCatching { editPage(session, p) }.getOrNull()
             if (r == null) { parts += "$p → failed"; continue }
             val fs = forms(r.body)
             parts += "$p → HTTP ${r.code}, ${r.body.length} chars, final ${r.url.substringAfter(BASE).take(80)}, ${fs.size} forms: ${fs.joinToString(" | ").take(400)}; frames: ${frames(r.body).joinToString { "${it.first}=${it.second}" }.ifEmpty { "none" }}; read here: ${if (formOf(session, p, r) != null) "yes" else "no"}"
         }
         for (p in paths) RX_12_ID.find(p)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.let { rid ->
             val own = "/read_instances/$rid/edit?book_id=$id"
-            val r = runCatching { request(session, "GET", own) }.getOrNull()
+            val r = runCatching { editPage(session, own) }.getOrNull()
             parts += if (r == null) "$own → failed" else "$own → HTTP ${r.code}, ${r.body.length} chars, final ${r.url.substringAfter(BASE).take(80)}, forms: ${forms(r.body).joinToString(" | ").take(300)}; frames: ${frames(r.body).joinToString { "${it.first}=${it.second}" }.ifEmpty { "none" }}"
         }
         runCatching { request(session, "GET", "/read_instances/new?book_id=$id") }.getOrNull()?.let { h ->
@@ -825,6 +879,10 @@ object StoryGraphTracker : Tracker {
         return FinishPlan(open, extra)
     }
 
+    /** Whether this is [bookId]'s reading-history page (its "add a read" form is there), with no read on it. */
+    internal fun noReads(html: String, bookId: String): Boolean =
+        "new_read_instance" in html && bookId in html && !RX_12_ID.containsMatchIn(html) && "remove-reread" !in html
+
     private fun history(session: Session, bookId: String): List<HistoryRead> {
         val r = request(session, "GET", "/read_instances/new?book_id=$bookId")
         if (!r.ok) throw ServiceException("StoryGraph's reading history didn't open (HTTP ${r.code})")
@@ -833,7 +891,7 @@ object StoryGraphTracker : Tracker {
 
     /** Gives [read] the finish day [day] through its own edit form. */
     private fun finishRead(session: Session, read: HistoryRead, day: java.time.LocalDate) {
-        val fp = request(session, "GET", read.editPath)
+        val fp = editPage(session, read.editPath)
         if (!fp.ok) throw ServiceException("StoryGraph's read dates didn't open (HTTP ${fp.code})")
         val (page, form) = formOf(session, read.editPath, fp) ?: throw ServiceException("StoryGraph's read-dates form wasn't found")
         submitDates(session, read.editPath, page, form, null, day)
@@ -1033,7 +1091,10 @@ object StoryGraphTracker : Tracker {
         // already there (its "edit" link) means it's read; else it waits for a page that says.
         if (now == null && status == ReadStatus.FINISHED) {
             if (editReadPath(html) != null) return
-            throw io.github.prithirajn.readync.net.SkipException("StoryGraph's page didn't say this book's status, so it wasn't marked Read (to keep from adding a second read)")
+            // On none of your shelves (29 Dec, a report: books first sent once finished were never marked Read):
+            // the page has no status then. Its history says so for sure: no read there, so none can be doubled.
+            val none = request(session, "GET", "/read_instances/new?book_id=$id").let { it.ok && noReads(it.body, id) }
+            if (!none) throw io.github.prithirajn.readync.net.SkipException("StoryGraph's page didn't say this book's status, so it wasn't marked Read (to keep from adding a second read)")
         }
         val csrf = csrfOf(html)
         val slug = when (status) {
@@ -1204,7 +1265,7 @@ object StoryGraphTracker : Tracker {
         previousId: String?,
     ): String? {
         val note = formatHighlights(listOf(clip), 2000).firstOrNull() ?: return null
-        // A journal entry at the highlight's own place in the book (26%, 28%…); your real position
+        // A journal entry at the highlight's place, or at StoryGraph's own when that's further; your real position
         // is sent again after the entries (see highlightEntriesSetProgress).
         journalEntry(session, link, percent.coerceIn(0, 100).takeIf { it > 0 }, note, clip)
         return null
@@ -1243,7 +1304,7 @@ object StoryGraphTracker : Tracker {
 
         // By page where StoryGraph knows the page count: the highlight's exact page, so two in the
         // same percent don't show the same page. Whole percent otherwise.
-        val page = clip?.pageIn(totalPages)
+        val page = clip?.let { io.github.prithirajn.readync.sync.EntryPlace.page(it, totalPages, number, prevPagesStr.toDoubleOrNull()?.toInt()) }
         // Dated the day the passage was highlighted (so entries sent again later sit where they belong
         // in the journal), else today.
         val now = java.util.Calendar.getInstance().apply {

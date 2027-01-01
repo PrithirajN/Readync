@@ -2,6 +2,7 @@
 
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,8 +67,8 @@ internal fun rememberReadingViews(state: Snapshot): ReadingViewsData? {
                 val sessions = SessionLog.load()
                 ReadingViewsData(
                     timeline = ReadingLog.timeline(state.books.values, state.readingDays, sessions),
-                    today = ReadingLog.day(sessions, state.books.values),
-                    ratings = ReadingLog.ratings(state.books.values),
+                    today = ReadingLog.day(sessions, state.counted().books.values),
+                    ratings = ReadingLog.ratings(state.counted().books.values),
                     books = state.books,
                 )
             }.getOrNull()

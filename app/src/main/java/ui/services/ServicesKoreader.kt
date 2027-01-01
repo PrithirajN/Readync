@@ -277,11 +277,20 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
             Column(Modifier.padding(16.dp)) {
                 Quiet("KOReader sends only your reading position to CrossPoint Sync or a KOSync server; its highlights, notes, bookmarks, rating and review stay in KOReader. Bring them in here.")
                 VSpace(12)
-                Text("Where do you read in KOReader?", style = CpType.label, color = c.text)
-                VSpace(8)
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((id, label) in listOf("here" to "This phone or tablet", "reader" to "A Kindle, Kobo or PocketBook", "plugin" to "I use a sync plugin")) {
-                        PillButton(label, { vm.setKoWhere(if (state.extras[KO_WHERE] == id) null else id) }, outlined = state.extras[KO_WHERE] != id)
+                val places = listOf("here" to "This phone or tablet", "reader" to "A Kindle, Kobo or PocketBook", "plugin" to "I use a sync plugin")
+                val said = places.firstOrNull { it.first == state.extras[KO_WHERE] }
+                // Answered (here or while setting up): one line, not the question again.
+                if (said != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Quiet("You read in KOReader on")
+                        Text(said.second, style = CpType.label, color = c.text)
+                    }
+                    PillButton("Change", { vm.setKoWhere(null) })
+                } else {
+                    Text("Where do you read in KOReader?", style = CpType.label, color = c.text)
+                    VSpace(8)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((id, label) in places) PillButton(label, { vm.setKoWhere(id) })
                     }
                 }
                 VSpace(10)
@@ -398,7 +407,7 @@ internal fun KoHlCard(vm: AppViewModel, state: Snapshot, onAdd: () -> Unit, onRe
             KoWay("cloud", "A sync plugin on Koofr or WebDAV", "HighlightSync or AnnotationSync in KOReader, uploading to your storage. Highlights and notes from anywhere (with AnnotationSync, where you are too).", state.koHl != null, cloudCard),
         )
         val where = state.extras[KO_WHERE]
-        val recommended = when (where) { "here" -> listOf("local"); "reader" -> listOf("calibre", "wifi", "ssh"); "plugin" -> listOf("cloud"); else -> emptyList() }
+        val recommended = when (where) { "here" -> listOf("local"); "reader" -> listOf("calibre"); "plugin" -> listOf("cloud"); else -> emptyList() }
         val inUse = methods.filter { it.on }
         val suggested = recommended.mapNotNull { id -> methods.firstOrNull { it.id == id && !it.on } }
         val others = methods.filter { !it.on && it !in suggested }

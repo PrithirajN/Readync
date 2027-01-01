@@ -86,6 +86,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         runCatching { io.github.prithirajn.readync.sync.AppBusy.clearLast(this); io.github.prithirajn.readync.sync.AppBusy.init(this) }
         lastRunning = wasRunning
         runCatching { io.github.prithirajn.readync.sync.AppVisibility.follow(this) }
+        io.github.prithirajn.readync.sync.AppBusy.watchBackground()
         // Started first thing (not earlier, in attachBaseContext: the keystore that opens your sign-ins
         // must be ready, or they'd read as missing).
         storeLoad = java.util.concurrent.FutureTask {
@@ -157,6 +158,7 @@ class ReadyncApp : Application(), androidx.work.Configuration.Provider {
         }
         // Mihon's automatic backups, from the folder you chose.
         io.github.prithirajn.readync.ui.MihonFolder.install(this)
+        io.github.prithirajn.readync.sync.ShelfJob.watch(this)
         io.github.prithirajn.readync.ui.LibreraFolder.install(this)
         io.github.prithirajn.readync.ui.KoboFileReader.install(this)
         io.github.prithirajn.readync.ui.KoSidecarFolder.install(this)

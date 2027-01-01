@@ -24,13 +24,17 @@ object MangaDex {
         val source: String = "mangadex",
         /** When it was looked up (unix seconds); 0 for ones kept before this was noted. */
         val at: Long = 0L,
+        /** Whether MangaDex says the series is finished; null when it hasn't been asked. */
+        val complete: Boolean? = null,
+        /** The last volume there is, for a finished series, when MangaDex says. */
+        val lastVolume: String? = null,
     ) {
         val lastChapter: Double? get() = volumes.flatMap { it.chapters }.maxOfOrNull { it.number }
         val estimated: Boolean get() = source == "estimate"
         /** Which volume a chapter is in, or null when MangaDex doesn't say. */
         fun volumeOf(chapter: Double): Volume? = volumes.firstOrNull { v -> v.chapters.any { kotlin.math.abs(it.number - chapter) < 1e-6 } }
 
-        fun toJson(): JSONObject = JSONObject().put("id", mangadexId).put("title", title).put("source", source).put("at", at).put("volumes", JSONArray(volumes.map { v ->
+        fun toJson(): JSONObject = JSONObject().put("id", mangadexId).put("title", title).put("source", source).put("at", at).put("done", complete ?: JSONObject.NULL).put("lastVol", lastVolume ?: JSONObject.NULL).put("volumes", JSONArray(volumes.map { v ->
             JSONObject().put("n", v.number).put("c", JSONArray(v.chapters.map { c -> JSONArray().put(c.number).put(c.pages ?: -1) }))
         }))
 
@@ -46,6 +50,8 @@ object MangaDex {
                 },
                 o.optString("source", "mangadex"),
                 o.optLong("at"),
+                if (o.isNull("done")) null else o.optBoolean("done"),
+                if (o.isNull("lastVol")) null else o.optString("lastVol").takeIf { it.isNotBlank() },
             )
         }
     }
@@ -90,6 +96,14 @@ object MangaDex {
         }
     }
 
+    /** The series' cover on MangaDex, or null. */
+    fun cover(id: String): String? {
+        val rel = get("/manga/$id?includes%5B%5D=cover_art")?.optJSONObject("data")?.optJSONArray("relationships") ?: return null
+        val file = (0 until rel.length()).mapNotNull { rel.optJSONObject(it) }.firstOrNull { it.optString("type") == "cover_art" }
+            ?.optJSONObject("attributes")?.optString("fileName")?.takeIf { it.isNotBlank() } ?: return null
+        return "https://uploads.mangadex.org/covers/$id/$file.512.jpg"
+    }
+
     /** The newest chapter out in English: (its number, when it came out in unix seconds), or null. */
     fun latestChapter(id: String): Pair<Double, Long?>? {
         val o = get("/manga/$id/feed?limit=10&translatedLanguage%5B%5D=en&order%5Bchapter%5D=desc&includeEmptyPages=0") ?: return null
@@ -129,7 +143,16 @@ object MangaDex {
             if (d.length() < 500) break
             offset += 500
         }
-        return parseAggregate(id, title, agg, pages)
+        return parseAggregate(id, title, agg, pages)?.let { withStatus(it) }
+    }
+
+    /** [map] with whether the series is finished, and its last volume; as it was when MangaDex can't be asked. */
+    fun withStatus(map: Map): Map = get("/manga/${map.mangadexId}")?.let { withStatus(map, it) } ?: map
+
+    internal fun withStatus(map: Map, o: JSONObject): Map {
+        val a = o.optJSONObject("data")?.optJSONObject("attributes") ?: return map
+        val done = a.optString("status") == "completed"
+        return map.copy(complete = done, lastVolume = if (a.isNull("lastVolume")) null else a.optString("lastVolume").takeIf { done && it.isNotBlank() })
     }
 
     internal fun parseAggregate(id: String, title: String, agg: JSONObject, pages: kotlin.collections.Map<Double, Int>): Map? {

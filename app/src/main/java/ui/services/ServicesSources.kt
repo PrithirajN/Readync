@@ -109,7 +109,7 @@ internal fun groupOf(id: String) = when {
 internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: List<Tracker>, onPage: (String) -> Unit, onApp: (Tracker) -> Unit): List<SourceChoice> {
     val brings = "\u2190 Brings in"; val both = "\u21C4 Two-way"
     val fixed = mapOf(
-        "kindle" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
+        "kindle" to listOf(brings, "Highlights"), "clippings" to listOf(brings, "Highlights"), "libby" to listOf(brings, "Highlights"), "audible" to listOf(brings, "Audiobooks"),
         "hoopla" to listOf(brings, "Highlights"), "bookfunnel" to listOf(brings, "Your library"), "everand" to listOf(brings, "Highlights"), "mihon" to listOf(both, "Manga"),
         "kosync" to listOf(both), "kohl" to listOf(brings, "Highlights"), "moon" to listOf(brings, "Highlights"), "librera" to listOf(brings), "kobofile" to listOf(brings, "Highlights"),
     )
@@ -126,7 +126,7 @@ internal fun sourceChoices(unset: List<Triple<String, String, String>>, apps: Li
                 add(if (t.writes && t.bringsPositions) both else if (!t.writes) brings else "\u2192 Sends")
                 if (t.highlights != HighlightSupport.NONE || t.bringsHighlights) add("Highlights")
                 if (t.readsLibrary) add("Your library")
-                if (t.id in setOf("audiobookshelf", "spotify", "jellyfin", "emby")) add("Audiobooks")
+                if (t.id in setOf("audiobookshelf", "bookorbit", "spotify", "jellyfin", "emby")) add("Audiobooks")
                 if (t.beta) add("Beta")
             }
             SourceChoice(t.name, t.hint ?: "", tags, groupOf(t.id)) { onApp(t) }

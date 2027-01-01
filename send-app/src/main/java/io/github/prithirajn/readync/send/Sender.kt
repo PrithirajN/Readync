@@ -35,6 +35,8 @@ class Prefs(context: Context) {
     var lastAt: Long get() = p.getLong("lastAt", 0); set(v) = p.edit().putLong("lastAt", v).apply()
     var lastSeries: Int get() = p.getInt("lastSeries", 0); set(v) = p.edit().putInt("lastSeries", v).apply()
     var lastHow: String? get() = p.getString("lastHow", null); set(v) = p.edit().putString("lastHow", v).apply()
+    /** When Mihon made the backup last sent (its file's time); 0 when not known. */
+    var lastMade: Long get() = p.getLong("lastMade", 0); set(v) = p.edit().putLong("lastMade", v).apply()
     var error: String? get() = p.getString("error", null); set(v) = p.edit().putString("error", v).apply()
     var checkedUpdatesAt: Long get() = p.getLong("updatesAt", 0); set(v) = p.edit().putLong("updatesAt", v).apply()
     var newVersion: String? get() = p.getString("newVersion", null); set(v) = p.edit().putString("newVersion", v).apply()
@@ -66,11 +68,11 @@ object Sender {
     class Result(val series: Int, val chapters: Int)
 
     /** Sends now (call off the main thread). Throws on failure, with the reason. */
-    fun send(context: Context, bytes: ByteArray, how: String): Result {
+    fun send(context: Context, bytes: ByteArray, how: String, madeAt: Long? = null): Result {
         val prefs = Prefs(context)
         val topic = prefs.topic ?: throw IllegalStateException("Not paired with your phone yet")
         val key = prefs.key ?: throw IllegalStateException("Not paired with your phone yet")
-        val progress = Backup.progress(bytes, prefs.name)
+        val progress = Backup.progress(bytes, prefs.name, madeAt = madeAt)
         val text = Backup.seal(progress, key)
         val url = prefs.relay.trimEnd('/') + "/" + URLEncoder.encode(topic, "UTF-8")
         val c = URL(url).openConnection() as HttpURLConnection
@@ -83,7 +85,7 @@ object Sender {
         } finally { c.disconnect() }
         val s = progress.getJSONArray("s")
         val chapters = (0 until s.length()).sumOf { s.getJSONObject(it).getJSONArray("ch").length() }
-        prefs.lastAt = System.currentTimeMillis(); prefs.lastSeries = s.length(); prefs.lastHow = how; prefs.error = null
+        prefs.lastAt = System.currentTimeMillis(); prefs.lastSeries = s.length(); prefs.lastHow = how; prefs.lastMade = madeAt ?: 0L; prefs.error = null
         notify(context, "Sent to Readync", "${s.length()} series, $chapters chapters and issues")
         return Result(s.length(), chapters)
     }
@@ -95,7 +97,7 @@ object Sender {
     fun sendFileSoon(context: Context, file: File, how: String) {
         val app = context.applicationContext
         pool.execute {
-            try { send(app, file.readBytes(), how) }
+            try { send(app, file.readBytes(), how, file.lastModified().takeIf { it > 0 }) }
             catch (e: Backup.NotABackup) { fail(app, e.message ?: "That isn't a Mihon backup") }
             catch (e: Exception) {
                 Prefs(app).error = "Waiting for a connection: ${e.message ?: "couldn't send"}"
@@ -131,7 +133,7 @@ class SendFileWorker(context: Context, params: WorkerParameters) : Worker(contex
     override fun doWork(): Result {
         val f = File(inputData.getString("path") ?: return Result.success())
         if (!f.isFile) return Result.success()
-        return try { Sender.send(applicationContext, f.readBytes(), inputData.getString("how") ?: "saved"); Result.success() }
+        return try { Sender.send(applicationContext, f.readBytes(), inputData.getString("how") ?: "saved", f.lastModified().takeIf { it > 0 }); Result.success() }
         catch (e: Backup.NotABackup) { Sender.fail(applicationContext, e.message ?: "That isn't a Mihon backup"); Result.success() }
         catch (e: Exception) { if (runAttemptCount < 8) Result.retry() else { Sender.fail(applicationContext, e.message ?: "Couldn't send"); Result.success() } }
     }

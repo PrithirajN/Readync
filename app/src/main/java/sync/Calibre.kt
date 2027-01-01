@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.LinkSource
 import io.github.prithirajn.readync.data.ReadDay
@@ -367,7 +368,7 @@ object Calibre {
         Field.FINISHED -> if (b.status == ReadStatus.FINISHED) b.finishDay?.takeIf { it > 0 }?.let(::date) else null
         // calibre counts half stars, 0 to 10; a column without them gets whole ones.
         Field.RATING -> b.rating?.takeIf { it > 0 }?.let { r -> if (c.display.optBoolean("allow_half_stars")) Math.round(r * 2).toInt() else Math.round(r).toInt() * 2 }
-        Field.REVIEW -> b.review?.takeIf { it.isNotBlank() }?.let { long(c, it.trim().split(Regex("\n\\s*\n")).map { p -> 'p' to p.trim() }) }
+        Field.REVIEW -> b.reviewText?.let { long(c, it.trim().split(Regex("\n\\s*\n")).map { p -> 'p' to p.trim() }) }
         Field.TIME -> (secs / 60).takeIf { it > 0 }?.let { m -> when { c.type == "text" -> if (m < 60) "${m}m" else "${m / 60}h ${m % 60}m"; unit(c) == 60.0 -> Math.round(m / 60.0 * 10) / 10.0; unit(c) < 1 -> m * 60; else -> m }.let { if (c.type == "int") Math.round((it as Number).toDouble()) else it } }
         Field.HIGHLIGHTS -> marks.takeIf { it.isNotEmpty() }?.let { l ->
             long(c, l.flatMap { i ->

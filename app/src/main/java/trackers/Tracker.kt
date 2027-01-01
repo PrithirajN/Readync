@@ -31,6 +31,19 @@ data class RemoteBook(
     val editions: Int? = null,
     /** Already on one of the user's shelves on this tracker (set by the app, not the tracker). */
     val onShelf: Boolean = false,
+    /** What this copy holds, on your own server: "Ebook", "Audiobook", "Read-along" (BookOrbit). */
+    val kinds: List<String> = emptyList(),
+    /** Only an audiobook: never matched by itself to a book you read. */
+    val audioOnly: Boolean = false,
+    /** "Binti #1". */
+    val series: String? = null,
+    val narrator: String? = null,
+    /** An audiobook's length. */
+    val minutes: Int? = null,
+    /** Which of the server's libraries it's in. */
+    val library: String? = null,
+    /** Its cover, fetched with your sign-in and kept only for this list (a file on the phone). */
+    val coverFile: String? = null,
 )
 
 /** "12,345", "12.3k", "1.2M" → a number; null when there's none. */
@@ -132,6 +145,9 @@ object HighlightPlaces {
 }
 
 /** A page bookmark on a service ([Tracker.syncsBookmarks]): its id there, its place (a KOReader XPointer; empty when it can't be worked out, so it isn't taken for deleted), a label, and when made (unix seconds). */
+/** The book a tracker has behind a document of ours: its catalogue's, one only you have there, or none; and its page. */
+data class Behind(val kind: Kind, val url: String? = null) { enum class Kind { CATALOGUE, PRIVATE, NONE } }
+
 data class RemoteBookmark(val id: String, val xpath: String, val title: String?, val createdAt: Long)
 
 /** "https://" added when missing, trailing slashes dropped. */
@@ -164,6 +180,19 @@ fun isoSeconds(v: Any?): Long {
         ?: runCatching { java.time.Instant.parse(t).epochSecond }.getOrNull()
         ?: runCatching { java.time.LocalDateTime.parse(t).toEpochSecond(java.time.ZoneOffset.UTC) }.getOrNull()
         ?: 0
+}
+
+/**
+ * A day kept as midnight UTC ("2026-12-28T00:00:00.000Z": BookOrbit's start and finish days), as that same day
+ * here. West of Greenwich midnight UTC is the evening before, so every day went to the trackers one early
+ * (29 Dec, a report from the US). A real moment, and a day that's already right here, stay as they are.
+ */
+fun daySeconds(v: Any?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
+    val at = isoSeconds(v)
+    if (at <= 0 || at % 86_400 != 0L) return at
+    val utc = java.time.Instant.ofEpochSecond(at)
+    val day = utc.atZone(java.time.ZoneOffset.UTC).toLocalDate()
+    return if (utc.atZone(zone).toLocalDate() == day) at else day.atStartOfDay(zone).toEpochSecond()
 }
 
 /** A pairing started on a tracker: the user approves [userCode] at [verificationUri]. */
@@ -272,6 +301,8 @@ data class LibraryBook(
     val description: String? = null,
     /** Your review there, when the tracker shares it (for bringing your history in). */
     val review: String? = null,
+    /** Your one-sentence verdict there (Seekquel). */
+    val oneLiner: String? = null,
     /** Day by day, when the tracker keeps it ("2024-03-09" -> that day), for bringing your history in. */
     val days: Map<String, io.github.prithirajn.readync.data.ReadDay> = emptyMap(),
     /** Your highlights there, when the tracker shares them, for bringing your history in. */
@@ -428,6 +459,9 @@ interface Tracker {
 
     fun search(session: Session, title: String, author: String?): List<RemoteBook>
 
+    /** [books] with more to tell them apart by (covers, year, length), for picking a match by hand. */
+    fun describe(session: Session, books: List<RemoteBook>): List<RemoteBook> = books
+
     /**
      * Books already on the user's reading and to-read shelves. Matching tries these first,
      * so the edition the user already shelved wins over another edition from search.
@@ -489,7 +523,7 @@ interface Tracker {
 
     /**
      * True when each highlight entry also sets your reading progress there (a Goodreads status
-     * update, a StoryGraph journal entry): entries go out at each highlight's own position, and
+     * update, a StoryGraph journal entry): entries go out at each highlight's own position (not behind what's there), and
      * your real position is sent again after them.
      */
     val highlightEntriesSetProgress: Boolean get() = false
@@ -560,6 +594,15 @@ interface Tracker {
     /** Ratings (out of 5) and review text, from the finish flow. */
     val reviews: ReviewSupport get() = ReviewSupport.NONE
 
+    /** True where a review can have a heading or a title: your one-liner goes there ("### …" first in the text). */
+    val titlesReviews: Boolean get() = false
+
+    /**
+     * The words of your review there now: "" when there's none (or when sending never replaces one), null
+     * when it can't be told. Asked before a one-liner goes alone, so it doesn't replace a review written there.
+     */
+    fun reviewThere(session: Session, link: Link): String? = null
+
     /** Saves a rating and/or review text; a null leaves that part as it is there. */
     fun setReview(session: Session, link: Link, rating: Double?, text: String?): Unit =
         throw UnsupportedOperationException()
@@ -575,6 +618,9 @@ interface Tracker {
 
     /** Editions with this ISBN (13 or 10 digits), for adding a physical book by its barcode. */
     fun findByIsbn(session: Session, isbn: String): List<RemoteBook> = emptyList()
+
+    /** A rating can be taken off there: [setReview] with 0 stars. */
+    val clearsRatings: Boolean get() = false
 
     val highlights: HighlightSupport get() = HighlightSupport.NONE
 
@@ -603,6 +649,12 @@ interface Tracker {
      * Null when there's no page to open. May ask the tracker (a slug or edition it doesn't keep in the link).
      */
     fun bookPageUrl(session: Session, link: Link): String? = null
+
+    /**
+     * For [matchesByDocument] trackers: which book stands behind the document there, if any. They take
+     * progress for one they have no book for, so a link alone doesn't say. Null when it couldn't be asked.
+     */
+    fun behind(session: Session, link: Link): Behind? = null
 
     /** For diagnostics: what the service holds for this book, as a short line of its own fields (never keys). */
     fun diagnose(session: Session, link: Link): String? = null

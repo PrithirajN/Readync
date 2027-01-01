@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -52,28 +53,30 @@ internal class ActivityData(
         const val HEAT_WEEKS = 18
 
         fun of(context: Context, s: Snapshot, today: LocalDate = LocalDate.now()): ActivityData {
-            val todayPages = runCatching { Shelves.todayPages(s) }.getOrNull()
-            val week = Insights.week(s, today, todayPages)
-            val streak = runCatching { Shelves.streak(s, todayPages) }.getOrDefault(0)
+            // Counts leave out the books you've left out of your stats; what needs you, and your days in a row, don't.
+            val n = s.counted()
+            val todayPages = runCatching { Shelves.todayPages(n) }.getOrNull()
+            val week = Insights.week(n, today, todayPages)
+            val streak = runCatching { Shelves.streak(s, if (n === s) todayPages else Shelves.todayPages(s)) }.getOrDefault(0)
             val m = Shelves.month()
             val month = Triple(
-                runCatching { Shelves.pagesThisMonth(s, todayPages) }.getOrDefault(0),
-                runCatching { Shelves.finishedThisMonth(s.books.values) }.getOrDefault(0),
-                runCatching { Highlights.all(s).count { it.clip.createdAt > 0 && Shelves.month(it.clip.createdAt * 1000) == m } }.getOrDefault(0),
+                runCatching { Shelves.pagesThisMonth(n, todayPages) }.getOrDefault(0),
+                runCatching { Shelves.finishedThisMonth(n.books.values) }.getOrDefault(0),
+                runCatching { Highlights.all(n).count { it.clip.createdAt > 0 && Shelves.month(it.clip.createdAt * 1000) == m } }.getOrDefault(0),
             )
             val start = today.minusDays((today.dayOfWeek.value - 1).toLong()).minusWeeks((HEAT_WEEKS - 1).toLong())
-            val all = runCatching { Shelves.allDays(s) }.getOrDefault(emptyMap())
-            val rhythm = runCatching { Rhythm.of(s, all, today) }.getOrNull()
+            val all = runCatching { Shelves.allDays(n) }.getOrDefault(emptyMap())
+            val rhythm = runCatching { Rhythm.of(n, all, today, if (n === s) all else Shelves.allDays(s)) }.getOrNull()
             val heat = (0 until HEAT_WEEKS * 7).map { start.plusDays(it.toLong()) }.associateWith { all[it.toString()] ?: 0 }
             val nonzero = heat.values.filter { it > 0 }.sorted()
             val levels = listOf(0.25, 0.5, 0.75).map { q -> nonzero.getOrElse((nonzero.size * q).toInt()) { nonzero.lastOrNull() ?: 1 } }
-            val gut = if (s.rubric.isEmpty()) emptyList() else s.books.values.mapNotNull { b ->
+            val gut = if (s.rubric.isEmpty()) emptyList() else n.books.values.mapNotNull { b ->
                 val r = b.rating ?: return@mapNotNull null
                 val avg = s.rubric.mapNotNull { s.rubricScores[b.document]?.get(it) }.takeIf { it.isNotEmpty() }?.average() ?: return@mapNotNull null
                 Triple(b, r * 2, avg)
             }
             val now = System.currentTimeMillis() / 1000
-            val year = Insights.year(s, today)
+            val year = Insights.year(n, today)
             return ActivityData(
                 todayPages = todayPages,
                 week = week,
@@ -92,7 +95,7 @@ internal class ActivityData(
                 gut = gut,
                 releasesOut = s.releases.values.filter { !it.skipped && it.kind != "sff" && it.isOut(now) }.sortedByDescending { it.date ?: it.seenAt },
                 releasesComing = s.releases.values.filter { !it.skipped && it.kind != "sff" && !it.isOut(now) }.sortedBy { it.date ?: Long.MAX_VALUE },
-                more = StatsMore.of(s, all, year, streak, today),
+                more = StatsMore.of(n, all, year, streak, today, s),
             )
         }
     }
@@ -118,7 +121,7 @@ internal class Rhythm(
     val share: Int,
 ) {
     companion object {
-        fun of(s: Snapshot, all: Map<String, Int>, today: LocalDate): Rhythm? {
+        fun of(s: Snapshot, all: Map<String, Int>, today: LocalDate, everyDay: Map<String, Int> = all): Rhythm? {
             val days = all.mapNotNull { (k, v) -> runCatching { LocalDate.parse(k) }.getOrNull()?.takeIf { v > 0 && !it.isAfter(today) }?.let { it to v } }.toMap()
             if (days.size < 5) return null
             // Weekdays: the last 12 whole-or-part weeks, each weekday averaged over the times it came round.
@@ -133,7 +136,7 @@ internal class Rhythm(
             val best = days.maxByOrNull { it.value }?.toPair()
             // Longest run of days in a row, ever.
             var longest = 0; var run = 0; var prev: LocalDate? = null
-            for (day in days.keys.sorted()) { run = if (prev != null && day == prev.plusDays(1)) run + 1 else 1; longest = maxOf(longest, run); prev = day }
+            for (day in everyDay.mapNotNull { (k, v) -> runCatching { LocalDate.parse(k) }.getOrNull()?.takeIf { v > 0 && !it.isAfter(today) } }.sorted()) { run = if (prev != null && day == prev.plusDays(1)) run + 1 else 1; longest = maxOf(longest, run); prev = day }
             val recent = days.filterKeys { !it.isBefore(today.minusDays(89)) }
             val perDay = if (recent.isEmpty()) 0 else Math.round(recent.values.average()).toInt()
             val mins = HashMap<String, Int>()

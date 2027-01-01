@@ -179,13 +179,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * there ("Reading", "Want to Read"), or null for a catalog search hit.
      */
     data class AddCandidate(
-        /** Null for a book found only on Open Library (by ISBN): added without a match. */
+        /** Null for a book found on Open Library, or on Goodreads when it isn't linked (by ISBN): added without a match. */
         val tracker: Tracker?,
         val book: RemoteBook,
         val shelf: String?,
         val fraction: Double? = null,
         val status: ReadStatus? = null,
-    )
+        /** Where it was found, when that isn't [tracker]. */
+        val found: String? = null,
+    ) {
+        val from: String get() = tracker?.name ?: found ?: "Open Library"
+    }
 
     /**
      * With an empty [query]: what's on your Hardcover and Seekquel shelves. Otherwise those

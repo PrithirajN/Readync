@@ -40,6 +40,17 @@ object Watch {
      * backups saved there, automatic ones in its "autobackup" folder) or a backup folder itself.
      */
     fun newest(context: Context): Newest? {
+        val saved = savedHere(context)
+        val there = inFolder(context) ?: return saved
+        return if (saved != null && saved.modified > there.modified) saved else there
+    }
+
+    /** The newest one saved into this app from Mihon's save screen: "Send newest now" sent the older one in Mihon's folder over it (30 Dec). */
+    private fun savedHere(context: Context): Newest? =
+        java.io.File(context.filesDir, "backups").listFiles().orEmpty().filter { it.isFile && it.length() > 0 }.maxByOrNull { it.lastModified() }
+            ?.let { Newest(Uri.fromFile(it), it.name, it.lastModified(), it.length()) }
+
+    private fun inFolder(context: Context): Newest? {
         val tree = Prefs(context).folder?.let(Uri::parse) ?: return null
         var best: Newest? = null
         fun look(docId: String, depth: Int) {
@@ -66,12 +77,13 @@ object Watch {
     fun check(context: Context, force: Boolean = false): Boolean {
         val prefs = Prefs(context)
         if (!prefs.paired) return false
-        val n = runCatching { newest(context) }.getOrElse { prefs.error = "Can't read Mihon's folder any more: choose it again"; return false } ?: return false
+        // By itself only what's new in Mihon's folder goes: one saved here went when it was saved.
+        val n = runCatching { if (force) newest(context) else inFolder(context)?.takeIf { f -> (savedHere(context)?.modified ?: 0L) < f.modified } }.getOrElse { prefs.error = "Can't read Mihon's folder any more: choose it again"; return false } ?: return false
         if (!force && n.stamp == prefs.folderSent) return false
         // Still being written (the size is still changing): the next wake-up sends it.
         val bytes = context.contentResolver.openInputStream(n.uri)?.use { it.readBytes() } ?: return false
         if (bytes.size.toLong() != n.size && n.size > 0) return false
-        Sender.send(context, bytes, if (n.uri.toString().contains("autobackup")) "automatic" else "saved")
+        Sender.send(context, bytes, if (n.uri.toString().contains("autobackup")) "automatic" else "saved", n.modified)
         prefs.folderSent = n.stamp
         return true
     }

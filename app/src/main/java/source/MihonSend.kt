@@ -34,7 +34,37 @@ object MihonSend {
         tmp.renameTo(f)
     }
 
-    fun kept(): List<MihonBackup.Series>? = file()?.takeIf { it.isFile }?.let { f -> runCatching { series(JSONObject(f.readText())) }.getOrNull() }
+    fun keptJson(): JSONObject? = file()?.takeIf { it.isFile }?.let { f -> runCatching { JSONObject(f.readText()) }.getOrNull() }
+    fun kept(): List<MihonBackup.Series>? = keptJson()?.let { runCatching { series(it) }.getOrNull() }
+
+    /** The last time anything was read in it (unix seconds); then when the backup was made, or sent where that isn't said. */
+    private fun age(o: JSONObject): Pair<Long, Long> {
+        val s = o.optJSONArray("s") ?: JSONArray()
+        var read = 0L
+        for (i in 0 until s.length()) { val ch = s.optJSONObject(i)?.optJSONArray("ch") ?: continue; for (j in 0 until ch.length()) read = maxOf(read, ch.optJSONArray(j)?.optLong(5) ?: 0L) }
+        return read to (o.optLong("b").takeIf { it > 0 } ?: o.optLong("at"))
+    }
+
+    /** The chapter read last in what was sent, and when (unix seconds): for the log, so an old backup shows itself. */
+    fun lastRead(o: JSONObject): Pair<String, Long>? {
+        val s = o.optJSONArray("s") ?: return null
+        var best: Pair<String, Long>? = null
+        for (i in 0 until s.length()) {
+            val one = s.optJSONObject(i) ?: continue; val ch = one.optJSONArray("ch") ?: continue
+            for (j in 0 until ch.length()) { val c = ch.optJSONArray(j) ?: continue; val at = c.optLong(5); if (at > (best?.second ?: 0L)) best = (one.optString("t") + ", " + c.optString(1)) to at }
+        }
+        return best
+    }
+
+    /**
+     * Whether [new] is an older backup than [have], from the same device, though it came later: an
+     * automatic backup sent again after one just saved (30 Dec, a finished book stayed at 28%).
+     */
+    fun older(new: JSONObject, have: JSONObject?): Boolean {
+        if (have == null || new.optString("from") != have.optString("from")) return false
+        val a = age(new); val b = age(have)
+        return a.first < b.first || a.first == b.first && a.second < b.second
+    }
 
     fun forget() { file()?.delete() }
 
@@ -78,6 +108,8 @@ object MihonSend {
                 author = s.optString("a").trim().takeIf { it.isNotEmpty() },
                 coverUrl = s.optString("c").takeIf { it.startsWith("http") },
                 favorite = if (s.has("f")) s.optBoolean("f", true) else true,
+                complete = s.optLong("st") in MihonBackup.COMPLETE,
+                lastListed = s.optDouble("n").takeIf { !it.isNaN() && it > 0 },
                 chapters = (0 until ch.length()).mapNotNull { j ->
                     val c = ch.optJSONArray(j) ?: return@mapNotNull null
                     MihonBackup.Chapter(
@@ -120,7 +152,7 @@ object MihonSend {
                         number = o.number ?: c.number,
                     )
                 }
-                have.copy(chapters = ch.values.toList(), tracking = (have.tracking + s.tracking).distinctBy { it.trackerId })
+                have.copy(complete = have.complete || s.complete, lastListed = listOfNotNull(have.lastListed, s.lastListed).maxOrNull(), chapters = ch.values.toList(), tracking = (have.tracking + s.tracking).distinctBy { it.trackerId })
             }
         }
         return byKey.values.toList()
@@ -139,19 +171,26 @@ object MihonSend {
         Waiting(o.optString("id"), o.optLong("time"), if (file == null) o.optString("message") else null, file)
     }.filter { it.id.isNotEmpty() }.toList()
 
-    /** What arrived: the newest that opens with the key, after [since] (a message id), or null when nothing new. */
+    /** What arrived after [since] (a message id): of those that open with the key, the newest backup, not just the last one sent. Null when nothing new. */
     data class Received(val id: String, val time: Long, val json: JSONObject)
 
     fun check(topic: String, key: String, since: String?, relay: String = RELAY): Received? {
         val url = relay.trimEnd('/') + "/" + Http.enc(topic) + "/json?poll=1&since=" + (since?.takeIf { it.isNotBlank() }?.let(Http::enc) ?: "all")
         val r = Http.request("GET", url, timeoutMs = 20_000)
         if (!r.ok) throw io.github.prithirajn.readync.net.ServiceException("The relay answered HTTP ${r.code}")
-        for (w in waiting(r.body, relay).sortedByDescending { it.time }) {
+        var lost = false; var best: JSONObject? = null; var last: Waiting? = null
+        // Oldest first. The last one that opened is ticked off, so one after it that didn't come down is asked for again.
+        for (w in waiting(r.body, relay).sortedBy { it.time }.takeLast(12)) {
             if (w.id == since) continue
-            val text = w.text ?: w.fileUrl?.let { f -> Http.bytes(f, 20_000_000, timeoutMs = 30_000)?.toString(Charsets.UTF_8) } ?: continue
+            val text = w.text ?: w.fileUrl?.let { f -> Http.bytes(f, 20_000_000, timeoutMs = 30_000)?.toString(Charsets.UTF_8) }
+            // A backup is there but didn't come down (the relay keeps one three hours): said, not passed over.
+            if (text == null) { if (w.time > System.currentTimeMillis() / 1000 - 3 * 3600) lost = true; continue }
             val json = runCatching { open(text, key) }.getOrNull() ?: continue
-            return Received(w.id, w.time, json)
+            last = w; lost = false
+            if (best == null || !older(json, best)) best = json
         }
+        best?.let { b -> last?.let { return Received(it.id, it.time, b) } }
+        if (lost) throw io.github.prithirajn.readync.net.ServiceException("Your other device sent a backup, but it couldn't be downloaded; it's tried again at the next sync")
         return null
     }
 }

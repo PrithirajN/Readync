@@ -189,6 +189,7 @@ object KitsuTracker : Tracker {
     override val reviews: ReviewSupport get() = ReviewSupport.RATING
 
     /** Kitsu rates out of 20 (ratingTwenty): a rating out of 5 times four. */
+    override val clearsRatings = true
     override fun setReview(session: Session, link: Link, rating: Double?, text: String?) {
         if (rating == null) return
         val e = entry(session, link)
@@ -215,8 +216,8 @@ object KitsuTracker : Tracker {
                 id = mid, title = b.title, author = null, coverUrl = b.coverUrl, status = st, fraction = f,
                 updatedAt = isoSeconds(a.opt("progressedAt")).takeIf { it > 0 } ?: isoSeconds(a.opt("updatedAt")),
                 keys = setOf("kitsu:$mid"),
-                finishedAt = isoSeconds(a.opt("finishedAt")).takeIf { it > 0 },
-                startedAt = isoSeconds(a.opt("startedAt")).takeIf { it > 0 },
+                finishedAt = daySeconds(a.opt("finishedAt")).takeIf { it > 0 },
+                startedAt = daySeconds(a.opt("startedAt")).takeIf { it > 0 },
                 rating = a.optInt("ratingTwenty").takeIf { it > 0 }?.let { it / 4.0 },
                 mediaKind = if (b.format == "Light novel") "ebook" else "comic",
             )

@@ -38,6 +38,7 @@ object LiveUpdates {
     const val POST_ID = 4102
     const val SHELF_ID = 4103
     const val BOOKSHELF_ID = 4104
+    const val LOOKUP_ID = 4105
     private const val DOWNLOAD_BASE = 4200
 
     // The app's riso inks: red, yellow, teal, pink.
@@ -360,6 +361,31 @@ object LiveUpdates {
             .setContentText(error ?: "$books book${if (books == 1) "" else "s"} in Notion. Tap to open it.")
             .setSilent(true).setAutoCancel(true).setContentIntent(tap)
         runCatching { NotificationManagerCompat.from(context).notify(BOOKSHELF_ID + 1000, b.build()) }
+    }
+
+    /** A long look-up going on by itself: how far it is, with Stop ([stop], one of [handlers]); tapping it opens [action]'s page. */
+    fun job(context: Context, id: Int, title: String, done: Int, total: Int, chip: String, stop: String, action: String, show: Boolean = false): Notification {
+        val n = build(context, Live(
+            title = title,
+            text = "$done of $total",
+            chip = if (total > 0) "$done/$total" else chip,
+            open = open(context, id + 60, action),
+            bar = Bar(listOf(total.coerceAtLeast(1) to TEAL), done.coerceIn(0, total.coerceAtLeast(1)), R.drawable.live_book, end = R.drawable.live_star),
+            actions = listOf("Stop" to button(context, stop, id + 61)),
+        ))
+        if (show && allowed(context)) runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+        return n
+    }
+
+    /** What a [job] found, or what stopped it. */
+    fun jobDone(context: Context, id: Int, title: String, text: String, action: String) {
+        if (!allowed(context)) return
+        channel(context)
+        val b = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(io.github.prithirajn.readync.ui.NotifyLook.icon(R.drawable.ic_stat_sync)).setColor(io.github.prithirajn.readync.ui.NotifyLook.color)
+            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true).setContentIntent(open(context, id + 60, action))
+        runCatching { NotificationManagerCompat.from(context).notify(id + 1000, b.build()) }
     }
 
     /** The post's reading done (or stopped): the live alert goes (the result has its own notification). */

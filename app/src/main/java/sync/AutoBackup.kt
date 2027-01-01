@@ -3,7 +3,6 @@ package io.github.prithirajn.readync.sync
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
-import io.github.prithirajn.readync.data.Demo
 import io.github.prithirajn.readync.data.KeystoreSecrets
 import io.github.prithirajn.readync.data.Secrets
 import io.github.prithirajn.readync.data.Snapshot
@@ -231,7 +230,6 @@ object AutoBackup {
 
     /** Backs up now, to every place set; the newest [Settings.keep] stay in each. Blocking; network. */
     fun run(c: Context, store: Store, appVersion: String): String? {
-        if (Demo.on) return "Not while the sample library is showing"
         val s = settings(c)
         val key = key(c) ?: return "Set a password for backups first".also { edit(c) { putString("lastError", it) } }
         // A phone with nothing on it yet (a new one) makes no backup: an empty one would push real ones

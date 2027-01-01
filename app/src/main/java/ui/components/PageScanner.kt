@@ -9,6 +9,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import io.github.prithirajn.readync.sync.PageLang
 import io.github.prithirajn.readync.sync.PageReader
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
@@ -17,7 +18,8 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Photos of a page and the text on them. The camera app saves the photo into the app's cache
- * through a FileProvider; ML Kit reads the text on the phone (nothing is uploaded); the photo
+ * through a FileProvider; ML Kit (Latin alphabet) or [OpenReader] (any other script) reads the text on
+ * the phone (nothing is uploaded); the photo
  * is deleted once read.
  */
 object PageScanner {
@@ -86,7 +88,16 @@ object PageScanner {
     }
 
     /** The photo's lines of text, with boxes as fractions of the upright photo. Blocking-free. */
-    suspend fun read(context: Context, uri: Uri): List<PageReader.Line> {
+    suspend fun read(context: Context, uri: Uri, lang: PageLang.Lang? = null): List<PageReader.Line> {
+        // Not the Latin alphabet: the open reader's lines, and this one's too (page numbers are often 0-9 there).
+        if (lang != null) {
+            val whole = upright(context, uri, 2200) ?: throw IllegalStateException("Couldn't open the picture")
+            val bmp = OpenReader.fitted(whole); if (bmp !== whole) whole.recycle()
+            val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
+            val mine = try { OpenReader.read(context, bmp, lang).map { PageReader.Line(it.text, it.box.top / h, it.box.bottom / h, it.box.left / w, it.box.right / w) } } finally { bmp.recycle() }
+            val digits = runCatching { read(context, uri) }.getOrDefault(emptyList()).filter { l -> l.text.any { it.isDigit() } && l.text.length <= 8 }
+            return mine + digits
+        }
         val image = InputImage.fromFilePath(context, uri)
         // Boxes come in upright coordinates; the raw size is sideways when the photo is turned.
         val turned = image.rotationDegrees == 90 || image.rotationDegrees == 270
@@ -188,8 +199,26 @@ object PageScanner {
      * Reads a photo of a page (an e-reader's screen or paper) word by word, noting how each word
      * looks so the marked passage can be found. Nothing leaves the phone.
      */
-    suspend fun scan(context: Context, uri: Uri): Scan {
-        val bmp = upright(context, uri, 2200) ?: throw IllegalStateException("Couldn't open the picture")
+    suspend fun scan(context: Context, uri: Uri, lang: PageLang.Lang? = null): Scan {
+        val whole = upright(context, uri, 2200) ?: throw IllegalStateException("Couldn't open the picture")
+        if (lang != null) {
+            val bmp = OpenReader.fitted(whole); if (bmp !== whole) whole.recycle()
+            try {
+                val w = bmp.width.toFloat(); val h = bmp.height.toFloat()
+                val lines = ArrayList<PageReader.Line>()
+                val words = ArrayList<io.github.prithirajn.readync.sync.PageContext.Seen>()
+                // Tesseract gives columns and a right-to-left page in the order they're read.
+                val read = OpenReader.read(context, bmp, lang)
+                val flat = OpenReader.evened(bmp, colour = true)
+                try { read.forEachIndexed { li, ln ->
+                    lines += PageReader.Line(ln.text, ln.box.top / h, ln.box.bottom / h, ln.box.left / w, ln.box.right / w)
+                    // The middle of the word only: its box reaches into the lines above and below, where the pen may have been.
+                    for (wd in ln.words) { val r = android.graphics.Rect(wd.box); r.inset(0, r.height() / 4); val (bg, sat, _) = look(flat, r); val under = look(flat, wd.box).third; words += io.github.prithirajn.readync.sync.PageContext.Seen(wd.text, li, bg, sat, under) }
+                } } finally { flat.recycle() }
+                return Scan(lines, words)
+            } finally { bmp.recycle() }
+        }
+        val bmp = whole
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             val image = InputImage.fromBitmap(bmp, 0)

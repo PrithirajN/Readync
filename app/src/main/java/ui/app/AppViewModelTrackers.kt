@@ -398,20 +398,26 @@ internal fun AppViewModel.syncTracker(tracker: Tracker) {
 }
 
 /**
- * The two first-run answers kept (13 Dec): where you read and which tracker. Not reading on
- * CrossPoint goes straight past its sign-in, to setting up the first place you read.
+ * The first-run answers kept (13 Dec; 30 Dec: as many trackers as you use), then the Nearly there
+ * page. CrossPoint is one of its rows when you picked it, so its own sign-in page is gone past.
  */
-internal fun AppViewModel.finishFirstRun(reads: List<String>, tracker: String?) {
+internal fun AppViewModel.finishFirstRun(reads: List<String>, trackers: List<String>, shares: List<String>) {
     viewModelScope.launch {
-        val noCp = "crosspoint" !in reads
         io {
             store.update { s ->
-                var e = s.extras + (FirstRun.ASKED to "1") + (FirstRun.READS to reads.joinToString(",")) + (FirstRun.TRACKER to (tracker ?: "none"))
-                if (noCp) e = e + (NO_CROSSPOINT to "1")
-                s.copy(extras = e)
+                s.copy(extras = s.extras + mapOf(
+                    FirstRun.ASKED to "1", FirstRun.READS to reads.joinToString(","), FirstRun.TRACKER to trackers.ifEmpty { listOf("none") }.joinToString(","),
+                    FirstRun.SHARES to shares.joinToString(","), FirstRun.SETUP to "1", FirstRun.TOUR to "wait", NO_CROSSPOINT to "1",
+                ))
             }
         }
-        if (noCp) AppActions.pending.value = reads.firstOrNull()?.let { FirstRun.goTo(it) } ?: AppAction.ServicePage("add-source")
+    }
+}
+
+/** The Nearly there page left, everything connected or not: on to the Library, and the tour. */
+internal fun AppViewModel.leaveSetup() {
+    viewModelScope.launch {
+        io { store.update { s -> s.copy(extras = s.extras - FirstRun.SETUP + (FirstRun.SINCE to java.time.LocalDate.now().toEpochDay().toString())) } }
     }
 }
 

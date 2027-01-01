@@ -376,6 +376,13 @@ object Matcher {
         return titleScore * 0.7 + overlap(wa, ca) * 0.3
     }
 
+    /**
+     * [found] for matching on its own: a copy that's only an audiobook is left to pick by hand unless
+     * you're listening to the book ([listening]); then copies with audio come first.
+     */
+    fun forReading(found: List<RemoteBook>, listening: Boolean): List<RemoteBook> =
+        if (listening) found.sortedByDescending { it.audioOnly || "Audiobook" in it.kinds } else found.filterNot { it.audioOnly }
+
     data class Decision(val best: RemoteBook?, val score: Double, val accepted: Boolean)
 
     /** The titles name the same book: close as a whole, or the same main title (subtitles and series tags aside). */

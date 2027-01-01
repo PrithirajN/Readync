@@ -36,8 +36,9 @@ import java.util.concurrent.TimeUnit
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Background sync") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         val s = app.store.snapshot
         // Something to sync: a crosspoint-sync account, or trackers (physical books, Seekquel).
@@ -112,8 +113,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
  */
 /** A Threads check of its own, at the time the next waiting session is due (see ThreadsAuto). */
 class ThreadsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Threads posts") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         runCatching { io.github.prithirajn.readync.ui.ThreadsAuto.run(applicationContext, app.store) }
         // Everything written out before the system may close the app.
@@ -601,8 +603,9 @@ object Notices {
  * running (up to ten minutes) where it would kill a busy background app for using the CPU.
  */
 class ExtrasWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Extras after a sync") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         SyncEngine(app.store).apply { stopCheck = { isStopped }; deadlineAt = System.currentTimeMillis() + SyncWorker.JOB_BUDGET_MS }.runExtras()
         runCatching { Notices.priceDrops(applicationContext, app.store) }
@@ -627,8 +630,9 @@ class ExtrasWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  * tells you what's new as before. So a sync stays quick, and News is ready when you open it.
  */
 class FeedsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("News and releases") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         val store = app.store
         val now = System.currentTimeMillis() / 1000

@@ -44,6 +44,23 @@ object ShelfJob {
         going.value = false
     }
 
+    /** A sync filling the bookshelf by itself, with books still to go in: the same live alert while it lasts. */
+    fun watch(app: ReadyncApp) {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default).launch {
+            NotionShelf.filling.collect { on ->
+                if (!on || going.value || !NotionShelf.eitherMore(app.store.snapshot)) return@collect
+                LiveUpdates.handlers["bookshelf.stop"] = { stop(app) }
+                try {
+                    var last: NotionShelf.Step? = null
+                    while (NotionShelf.filling.value && !going.value && !NotionShelf.halt) {
+                        NotionShelf.step.value.let { if (it != last) { last = it; LiveUpdates.bookshelf(app, it, show = true) } }
+                        delay(1000)
+                    }
+                } finally { if (!going.value) { LiveUpdates.handlers.remove("bookshelf.stop"); LiveUpdates.cancel(app, LiveUpdates.BOOKSHELF_ID) } }
+            }
+        }
+    }
+
     internal fun began() { going.value = true; NotionShelf.halt = false }
     internal fun ended() { going.value = false }
 }
@@ -56,9 +73,10 @@ class ShelfWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(LiveUpdates.BOOKSHELF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(LiveUpdates.BOOKSHELF_ID, n)
     }
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Notion bookshelf") { work() }
+
+    private suspend fun work(): Result {
         val app = applicationContext as ReadyncApp
-        if (io.github.prithirajn.readync.data.Demo.on) { ShelfJob.ended(); return Result.success() }
         ShelfJob.began()
         try {
             // Without it (Android may refuse from the background) the job still runs, for a shorter while.
@@ -72,7 +90,7 @@ class ShelfWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 try { withContext(Dispatchers.IO) { Exports.run(app.store); if (!NotionShelf.halt) Exports.finishShelf(app.store) } } finally { alert.cancel() }
             }
             val s = app.store.snapshot
-            if (!NotionShelf.halt && ("notion" in s.exportErrors || !NotionShelf.more(s))) LiveUpdates.bookshelfDone(app, s.exportErrors["notion"], NotionShelf.progress(s).first, NotionShelf.link(s))
+            if (!NotionShelf.halt && ("notion" in s.exportErrors || !NotionShelf.eitherMore(s))) LiveUpdates.bookshelfDone(app, s.exportErrors["notion"], NotionShelf.eitherProgress(s).first, NotionShelf.eitherLink(s))
         } finally {
             LiveUpdates.handlers.remove("bookshelf.stop")
             LiveUpdates.cancel(app, LiveUpdates.BOOKSHELF_ID)

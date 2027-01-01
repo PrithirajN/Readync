@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
@@ -362,7 +363,7 @@ object NotionShelf {
             "Started" to date(b.startedAt?.takeIf { it > 0 }?.let(ShelfData::day)), "Finished" to date(b.finishedAt?.takeIf { it > 0 && b.status == ReadStatus.FINISHED }?.let(ShelfData::day)),
             "Last read" to date(b.timestamp.takeIf { it > 0 && !waiting }?.let(ShelfData::day)), "Release" to date(ShelfData.release(s, b)), "Published" to select(s.facts[b.document]?.year?.takeIf { it in 1..2200 }?.toString()),
             "Pages" to number(b.pageCount?.takeIf { it > 0 }), "Format" to select(ShelfData.format(b)), "Owned" to check(b.owned), "Favourite" to check(b.favorite), "Shelves" to several(b.shelves),
-            "Summary" to long(b.description), "Review" to long(b.review), "Time read" to words(ShelfData.time(s, b, sessions)), "ISBN" to words(b.isbn),
+            "Summary" to long(b.description), "Review" to long(b.reviewText), "Time read" to words(ShelfData.time(s, b, sessions)), "ISBN" to words(b.isbn),
             "Readers' rating" to number(feel.rating), "Pace" to select(feel.pace), "Moods" to several(feel.moods), "Tropes" to several(feel.tropes), "Content warnings" to several(feel.warnings),
         )
         val last = r.fronts().optString(b.document); val fresh = last != key && last != KEPT
@@ -438,6 +439,15 @@ object NotionShelf {
     /** Asked for by hand, it goes on for up to this long. */
     internal var handMs = 60 * 60_000L
 
+    internal fun say(what: String, done: Int = 0, total: Int = 0) { doing.value = Step(what, done, total) }
+
+    // Either kind of bookshelf: the template's copy, or a table of your own ([NotionOwn]).
+    fun either(s: Snapshot): Boolean = on(s) || NotionOwn.on(s)
+    fun eitherMore(s: Snapshot): Boolean = if (NotionOwn.on(s)) NotionOwn.more(s) else more(s)
+    fun eitherProgress(s: Snapshot): Pair<Int, Int> = if (NotionOwn.on(s)) NotionOwn.progress(s) else progress(s)
+    fun eitherLink(s: Snapshot): String? = if (NotionOwn.on(s)) NotionOwn.link(s) else link(s)
+    private fun fill(store: Store, sessions: List<ReadingSession>) = if (NotionOwn.on(store.snapshot)) NotionOwn.run(store, sessions) else run(store, sessions)
+
     /** Whether rows are still to go in, as of the last time (books, or older log days and highlights). */
     fun more(s: Snapshot): Boolean = json(s, KEY).let { if (it.has("more")) it.optBoolean("more") else progress(s).let { (done, all) -> done < all } }
 
@@ -447,7 +457,7 @@ object NotionShelf {
         turn.lock(); busy.value = true
         try {
             val started = System.nanoTime()
-            while (!halt && on(store.snapshot) && more(store.snapshot) && System.nanoTime() - started < handMs * 1_000_000) run(store, sessions())
+            while (!halt && either(store.snapshot) && eitherMore(store.snapshot) && System.nanoTime() - started < handMs * 1_000_000) fill(store, sessions())
         }
         catch (e: NetworkException) { throw Exports.ExportException("Couldn't reach Notion; it carries on at the next sync.") }
         finally { busy.value = false; turn.unlock() }
@@ -458,7 +468,7 @@ object NotionShelf {
         // "Send now" during a sync: one at a time, or a row would be made twice.
         if (!turn.tryLock()) return
         busy.value = true
-        try { run(store, sessions) }
+        try { fill(store, sessions) }
         catch (e: NetworkException) { throw Exports.ExportException("Couldn't reach Notion; it carries on at the next sync.") }
         finally { busy.value = false; turn.unlock() }
     }
@@ -497,7 +507,7 @@ object NotionShelf {
         for (h in ShelfData.history(s)) {
             val b = book(r, s, h.book, sessions) ?: continue
             put(r, HISTORY, h.id, "📒", ShelfData.title(h.book), linkedMapOf("Name" to title(ShelfData.title(h.book)), "Book" to linked(listOf(b)), "Status" to select(ShelfData.status(h.book)), "Started" to date(h.started), "Finished" to date(h.finished),
-                "Progress" to words(ShelfData.bar(h.book.shownPercent)), "Stars" to words(h.book.rating?.takeIf { it > 0 }?.let(ShelfData::stars)), "Rating" to number(h.book.rating?.takeIf { it > 0 }), "Year" to linked(listOf(years[h.year]))),
+                "Progress" to words(ShelfData.bar(h.book.shownPercent)), "Stars" to words(h.book.rating?.takeIf { it > 0 }?.let(ShelfData::stars)), "Rating" to number(h.book.rating?.takeIf { it > 0 }), "Year" to linked(listOf(years[h.year].takeIf { !h.book.uncounted }))),
                 once = { mapOf("Cover" to file(cover(r, h.book))) })
         }
         val marks = Exports.books(s).flatMap { (b, l) -> l.map { b to it } }.sortedByDescending { it.second.clip.createdAt }

@@ -16,11 +16,11 @@
   <a href="#install"><img alt="How to install" src="https://img.shields.io/badge/How%20to-install-8EA2FF?style=for-the-badge"></a>
 </p>
 
-<p align="center"><b>Your tracker, updated while you read.</b><br>
-Read on your e-reader, a reading app, audiobooks or paper. Readync marks your progress, finished books and ratings on the tracker you already use (Goodreads, StoryGraph, Hardcover and more), in the background.</p>
+<p align="center"><b>You read. Readync does the tracking.</b><br>
+Read on your e-reader, a reading app, audiobooks or physical books. Readync marks your progress, finished books and ratings on the tracker you already use (Goodreads, StoryGraph, Hardcover and more), in the background.</p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Readync on the sample library: the Library, Highlights, a Wrapped story guessing and counting up your pages, the Current era quib, and the quibs page" width="300">
+  <img src="assets/demo.gif" alt="Readync with public-domain classics: the Library, Highlights, a Wrapped story guessing and counting up your pages, the Current era quib, and the quibs page" width="300">
 </p>
 
 <p align="center">
@@ -86,7 +86,7 @@ Progress, ratings, reviews and reading dates go to the tracker you use (**Hardco
 <td width="33%" valign="top">
 
 ### ✍️ Keep every passage
-Highlights and notes from your e-reader, a photo of a paper page or a screenshot, sent to your trackers and to **Readwise, Notion, Obsidian, Logseq, AnkiDroid** and more.
+Highlights and notes from your e-reader, a photo of a physical book or a screenshot, sent to your trackers and to **Readwise, Notion, Obsidian, Logseq, AnkiDroid** and more.
 
 </td>
 <td width="33%" valign="top">
@@ -103,7 +103,7 @@ Stats that tell you something, an animated **Wrapped** you can save as a video o
 | | Readync | By hand | A sync for one tracker |
 | --- | :---: | :---: | :---: |
 | Your tracker updated as you read | ✅ | typing it in | ✅ |
-| From an e-reader, reading apps, audiobooks and paper | ✅ | — | usually one |
+| From an e-reader, reading apps, audiobooks and physical books | ✅ | — | usually one |
 | Highlights to trackers and notes apps | ✅ | copy and paste | rarely |
 | Real reading dates, never backwards, never twice | ✅ | if you remember | partly |
 | Moving trackers: more than one kept in step | ✅ | twice the typing | — |
@@ -119,7 +119,7 @@ flowchart LR
     subgraph You read on
       A[CrossPoint e-reader]
       B[KOReader / KOSync]
-      C[Paper books<br/>photo or barcode]
+      C[Physical books<br/>photo or barcode]
       D[Reading apps<br/>& audiobooks]
       E[Web novels]
     end
@@ -158,15 +158,17 @@ It's printed like a risograph zine: bold spot inks on grained paper (dark plum b
 Five tabs: **Library** (your shelves, book pages and anything that needs you), **Highlights** (every passage, today's one, the daily review and what posts next), **Discover** (SFF news, releases in your series, price deals and your OPDS catalogs), **Stats** (your reading in numbers, and Wrapped) and **Sync** (trackers, reading apps, sharing and the sync log).
 
 <p align="center">
-  <img src="assets/screens.png" alt="Five screens from the sample library: Library with Middlemarch in progress and a 21-day streak; Highlights with the highlight of the day; a Wrapped scene, 5,538 pages this year; Stats with the day's quibs and 528 pages this week; the Current era quib, My classics era, with three covers" width="100%">
+  <img src="assets/screens.png" alt="Five screens with public-domain classics: Library with Middlemarch in progress and a 21-day streak; Highlights with the highlight of the day; a Wrapped scene, 5,538 pages this year; Stats with the day's quibs and 528 pages this week; the Current era quib, My classics era, with three covers" width="100%">
 </p>
-<p align="center"><sub>Screens from the built-in sample library of public-domain classics.</sub></p>
+<p align="center"><sub>Screens with a library of public-domain classics.</sub></p>
 
-### Try it first
-- **A short welcome** on first open says what Readync does, in three pages (Things you can do shows it again any time).
-- **Look around with a sample library** before connecting anything: twenty public-domain classics with covers, reading days, highlights, a series and a year to unwrap. Every tab works on it, nothing is saved and nothing is sent, and Leave takes you back.
-- **Getting started**: a card on Library walks you through connecting where you read, linking a tracker, the first sync and this year's goal, then gets out of the way.
-- **Did you know?** One tip a day on Library, with Try it to go straight there and All of them for the full list of things you can do. Close it for today or turn tips off.
+### The first five minutes
+- **A short welcome** says what Readync does, then: set up, or restore a backup.
+- **Two questions**, everything as cards: where you read, and every tracker you use. Only here to share your highlights? Pick Notion, Obsidian, Readwise, X, Threads, Bluesky or Mastodon there, with or without a tracker.
+- **Nearly there**: one page with only what your answers need, each ticked as you connect it. Do some now and the rest later; the same list waits on Library as **Getting started**.
+- **A short tour** of where everything is, ending with your first sync.
+- **The rest, a bit at a time**: once your first book has synced, Readync introduces its other features over two weeks. **Things you can do** (Sync › Settings) has the whole list, the tour and the welcome again.
+- **Stuck?** While no book has synced yet, Readync asks now and then whether something is wrong. Write to [readync@proton.me](mailto:readync@proton.me) or [open an issue](https://github.com/PrithirajN/Readync/issues/new), with the file from Sync › Share diagnostics.
 
 ## Features
 
@@ -195,7 +197,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 ### ✍️ Highlights, ratings and reviews
 - **Highlights and notes** to every tracker that takes them, checked by you first if you like.
 - **Rate once, everywhere**: stars in tenths and a Markdown review with spoiler tags.
-- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid and ten more, or snap a paper page.
+- **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid and ten more, or snap a page of a physical book.
 
 <details>
 <summary>Show all</summary>
@@ -205,7 +207,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Check before sending** (optional): mark each new highlight fine, a spoiler or private. No AI.
 - **One highlight, one tracker**: send a single passage to just the tracker you pick, even one with Send highlights off, or from a book you haven't sent anywhere. Highlights made before you turned Send highlights on can be sent too, in a tap. Where a tracker can be read back (Hardcover, StoryGraph), it's checked first so nothing doubles.
 - **Export** to Readwise, Notion, Obsidian, Logseq, AnkiDroid, Screvi, Tana, Zotero, Reflect, Mem, Roam, Google Docs, Telegram, Discord or your own webhook (with a token, and your progress and finishes too) after each sync, or save them all as Markdown, CSV or a Kindle “My Clippings.txt”.
-- **Snap a page** from a paper book or a screenshot and the highlighted passage is saved.
+- **Snap a page** from a physical book or a screenshot and the highlighted passage is saved. In English and other Latin-alphabet languages, and 37 more, from Hindi, Bengali and Tamil to Arabic, Russian and Japanese; all read on your phone.
 
 <details>
 <summary>More on highlights</summary>
@@ -221,14 +223,14 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - Readwise gets them for its daily review; Notion gets a page per book with its cover; Obsidian gets a Markdown note per book, keeping anything you write around it.
 - **calibre, both ways**, through its own Content server on your network. Your place, highlights with notes and colours, and bookmarks meet in calibre's browser reader and in Readync; your columns give and take progress, status, dates, rating, review and reading time. Only books already in calibre are changed, only books you've started come from it, and nothing you typed yourself on either side is replaced.
 - Screvi gets them too once you approve a code in Screvi (beta): CrossPoint books land on the same file there when it came from Screvi's catalog.
-- Readwise's own highlights (Kindle, Apple Books, Kobo, paper) can come back onto the same books here, with a switch on its export page; books that aren't in your library aren't added.
+- Readwise's own highlights (Kindle, Apple Books, Kobo, physical books) can come back onto the same books here, with a switch on its export page; books that aren't in your library aren't added.
 </details>
 
 </details>
 
 ### 📖 Any way you read
 - **CrossPoint, KOReader, Moon+ Reader, Librera** and twenty reading apps and audiobook servers.
-- **Paper books** by a photo of the page or the barcode; **web novels** with new-chapter alerts.
+- **Physical books** by a photo of the page or the barcode; **web novels** with new-chapter alerts.
 - **Audiobook and ebook in step**, chapter by chapter and, on Audiobookshelf, to the sentence.
 
 <details>
@@ -236,6 +238,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 
 - **E-readers**: CrossPoint Sync, or KOReader through a KOSync server (your own included: a certificate you made is trusted once it's installed on the phone). No CrossPoint? Pick "I don't use CrossPoint" at sign-in and start from any other source.
 - **One "Add a source" list** under Sync, with each service's own icon, grouped and tagged (e-reader, reading app, audiobooks, server…) and searchable.
+- **Kindle highlights and notes** from the Kindle's own *My Clippings.txt*: you see what's in the file before anything is added, and clippings already there aren't added twice.
 - **KOReader highlights, notes and bookmarks** from its own files on the same phone, over your Wi-Fi from KOReader on a Kindle, Kobo or PocketBook (its built-in SSH server, no plugin), or from HighlightSync / AnnotationSync on WebDAV.
 - **KOReader plugins**: highlights marked with [KOnnotation Suite](https://github.com/dd-bug/konnotation.koplugin) come in with their names ("felt › lol", or just the label or category, as you like), read from your presets, with their stickers beside the note and, if you want, stuck on share pictures; handwriting from [Pencil](https://github.com/mysticknits/pencil.koplugin) comes in as handwritten notes with their pictures, the words read on your phone, kept here until you choose to send one. Both from KOReader's own files (on this phone or over its SSH server). Sticker packs: every pack on the reader, your own (a zip, a folder or your photos) and free ones ([OpenMoji](https://openmoji.org), CC BY-SA 4.0; [Noto Emoji](https://github.com/googlefonts/noto-emoji), Apache 2.0; [Twemoji](https://github.com/jdecked/twemoji), CC BY 4.0), and a pack can go back to the reader over SSH.
 - **Highlights as you drew them**: fill, underline, wavy, dotted, strikethrough, invert and more, in their colours; change a highlight's colour, style, label or sticker in Readync. A **Notebook** view (like KOReader's Annotations Viewer) sets a book's highlights out as a commonplace book: by chapter or in pages, filtered by label, sorted by place or date.
@@ -243,7 +246,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **KOReader with nothing installed, through its own Calibre connection**: tap *Receive from KOReader* in Readync, then *Calibre › Connect* in KOReader (on home Wi-Fi or your phone's hotspot). KOReader finds Readync by itself; with its Calibre inbox set to the reader's whole storage, every book it has opened comes in: where you are, highlights, notes, bookmarks, rating and review, wherever KOReader keeps its book settings. Readync only reads; an optional password keeps other devices out.
 - **KOReader with nothing installed, through its highlight export and Cloud sync**: tap *Receive from KOReader* in Readync and point KOReader's own *Export highlights › XMNote* at your phone's address: every book's highlights, notes, chapters, finished status and reading time per day come in. Add KOReader's *Json* export, uploaded to Readync from KOReader's Cloud storage, and each highlight keeps its style, colour and place in the book. KOReader's statistics *Cloud sync* can use Readync as its WebDAV server too, for full reading statistics. Same Wi-Fi or your phone's hotspot; an optional password for the WebDAV.
 - **Moon+ Reader** through its WebDAV sync, and **Librera** through its sync folder.
-- **Paper books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours.
+- **Physical books**: photograph the page you're on, or point the camera at its ISBN to add one: the barcode, or the number printed on the copyright page, read live (with the torch if the room's dim). A copyright page listing several print editions (hardback, paperback, collector's) shows them all to tap yours. The ISBN is looked up on the trackers you add books from, then Goodreads (no sign-in) and Open Library.
 - **Web novels, webtoons and fan fiction** (Royal Road, AO3, Scribble Hub, Wattpad, Webtoon…) with new-chapter alerts. Share a story's page from your browser (an AO3 work, say) to Readync and it's added as a book, with its title, author and cover. Your Royal Road follows and Novel Updates reading list can be brought in as Want to Read (Sync › Sources › Web novels you follow).
 - **ARC reviews** (beta): your shelf on NetGalley, Edelweiss+, BookSirens or Booksprout comes in as books, each with when its review is due or it archives. Reminders three days before, "Needs you" when one is close, the deadline on the book and in your library, and your feedback ratio in Stats. Give feedback copies your review and opens the site's form; Readync never sends anything to these sites (Sync › Sources › ARC reviews). Past ARCs (NetGalley's Feedback Sent) come in too, from your trackers when they have them, so nothing is added or sent twice.
 - **BookFunnel**: the books in your BookFunnel library (reader magnets, review copies, bonus stories) come in on Want to read with their covers, read from my.bookfunnel.com after you sign in there, and every 12 hours after. A book from it has Read on BookFunnel and its download page. Readync only reads it (Sync › Sources › BookFunnel).
@@ -266,6 +269,7 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 
 ### 🎁 Made from your reading
 - **Wrapped**: your month or year as an animated story, saved as one video or a GIF per scene.
+- **Leave a book out of your stats**: it keeps syncing, but isn't in any count, chart or Wrapped (the book's ⋯ menu).
 - **Quote cards, moving quotes and book recaps**, posted to Threads, Bluesky, Mastodon or X in a tap.
 - **Quibs**: more than thirty little things your reading says about you, each ending on a picture to share.
 
@@ -278,13 +282,13 @@ Five tabs: **Library** (your shelves, book pages and anything that needs you), *
 - **Wrapped**: your month or year in reading as a live, animated story in the spirit of Spotify's and YouTube's year-end recaps: colour-field scenes with numbers that count up and covers that fly in, a "guess your pages" and a "guess your most-highlighted book" moment, a countdown of your top five to tap through, your reading clock, your year in seasons, your reading era, down to your reader type. Save the whole story as one video, every scene as its own looping GIF, or just the one showing; share a scene as a video, a GIF or a picture; or post a scene's picture to Threads or X.
 - **Shelf poster**: a year's books as spines on a shelf or a wall of covers.
 - **Play**: quibs, little things your reading says about you (after Shelf's micro-apps), each ending on a picture to share. Every day: a vibe check, yesterday's scratch card, a door a day for seven days, your reading forecast, a line of the day from your own highlights, your reading battery, your week. Who you are: your reader archetype, your book boyfriend type, your reading love language, your reading age, your book soulmate, your current era, book tarot. Your pile: TBR survival odds, your relationship status with your TBR, next by mood, a read for the season, your release radar, your reading future. Scores: roast my shelf, taste matrix, how mainstream, how pretentious, day-one reader, book money. Packs: your book as a coffee order, your reading bag, what's on your shelf, a drawn reading nook, your pinned five. Then vs now. Games: a Book World Cup, and rate your recent reads (the stars go to your trackers). On the Stats tab. Each quib's facts about your books (first year, how widely read, genres) come from Open Library and Google Books with no account needed, and from Hardcover, StoryGraph or Seekquel when you've linked them (moods and tropes only come from those three); a quib without enough to go on says what it needs, how far along you are, and what fills it in.
-- **Share cards**: single pictures for a month or a year, or for one book, in the app's inks on its dark or paper page; story, 4:5 or square. For a stretch of time: a till **receipt**, a month **calendar** of covers, a cover collage with your stars, your streak, your goal, a mood map, a **tier list** from your stars, **trope bingo** filled in by what you finished, **A to Z**, a **book tower** (as tall as a giraffe?), your **reading fingerprint** (when in the day you read), **you vs the world** (your stars against other readers'), a **DNF graveyard**, a speedometer by genre, **where you underline** (and the word you mark most), and web novel chapters read. For a book: currently reading, **now playing** (with your real time left), your last sitting, a **boarding pass**, a library **date card** stamped with the days you read it, a **book barcode** of where your time went, a **trading card**, its **heartbeat** (your pace through it), a book report, and how it made you feel. Each opens from where its numbers already are: a card's Share on the Stats tab, Your year, a book's page, Highlights.
+- **Share cards**: single pictures made of your books' own covers, for a week, a month, three months, a year or all time, and more for one book; dark or light; story, 4:5 or square. **Stories**, about what happened rather than how much: the book you **almost quit** and what you read instead, **the night it got you**, **two truths and a lie** and **guess the book** for your friends (the answer is a second picture), a **blackout poem** from the lines you marked, your year **as a novel** with a cover spliced from yours, how one book **led to the next**, a cover stretched by **where you raced and crawled**, and guesses about your next year, **sealed** until December. **Wrap-ups**: a cover mosaic in colour order with your numbers set into it, a bento box, a newspaper front page, a magazine cover, a contact sheet and then and now. **Favourites**: a podium, superlatives as snapshots, your authors with their books, your top ten, your reader type in four letters, and your covers' colours. **By month and genre**: a pile of covers a month, a shelf a genre, a wheel, and the years your books come from. **Just for fun**: a periodic table and a board game. **Classics**, in the app's inks: a till **receipt**, a month **calendar** of covers, a cover collage with your stars, your streak, your goal, a mood map, a **tier list** from your stars, **trope bingo** filled in by what you finished, **A to Z**, a **book tower** (as tall as a giraffe?), your **reading fingerprint** (when in the day you read), **you vs the world** (your stars against other readers'), a **DNF graveyard**, a speedometer by genre, **where you underline** (and the word you mark most), and web novel chapters read. For a book: currently reading, **now playing** (with your real time left), your last sitting, a **boarding pass**, a library **date card** stamped with the days you read it, a **book barcode** of where your time went, a **trading card**, its **heartbeat** (your pace through it), a book report, and how it made you feel. Each opens from where its numbers already are: a card's Share on the Stats tab, Your year, a book's page, Highlights.
 - **Post to Threads** in a tap, or let a book's new highlights go up after a sync (off until you turn it on).
 - **Post to X**: the X app opens with the picture and words filled in; or let each Threads post wait for X, with a notification at your chosen time each day that opens X filled in, for one tap.
 - **Next up** (Sync › Sharing): each coming post opens to show its cards and words as they'll go up and every passage in it; edit a passage, leave one out, post it now, or don't post it. Everything waiting for X is there too, with its words to change and Post on X now for when the notification went by.
 - **Bluesky and Mastodon**: what goes up on Threads goes up on each of them too, with the same words and pictures (an app password for Bluesky, any Mastodon server's token).
 - **One phone sends**: with Readync on two phones, only one sends progress, highlights, reviews and posts, so nothing goes out twice (the other still shows everything). With one phone there's nothing to set; restoring a backup asks whether Readync stays on your other phone too.
-- **Daily review**, a **reading timer** for paper books, and **Who's this?** for characters (on-device AI, no spoilers).
+- **Daily review**, a **reading timer** for physical books, and **Who's this?** for characters (on-device AI, no spoilers).
 
 <details>
 <summary>More on what you can make</summary>
@@ -408,7 +412,7 @@ Being built, not ready yet:
 2. Download `Readync.apk` under **Assets**.
 3. Open it. If Android asks, allow installs from your browser.
 4. Sign in to CrossPoint Sync (or pick "I don't use CrossPoint"), then add your sources and link your trackers under **Sync**.
-   Moving from another phone? Pick **Carry on from another phone's backup** on the welcome screen instead.
+   Moving from another phone? Pick **Restore a backup** on the welcome screen instead.
 
 **Read in Google Play Books?** Get the [Play Books version](#the-play-books-version) through Obtainium instead: this one can't bring in Google books.
 
@@ -517,7 +521,7 @@ It's the same app and installs over `Readync.apk`, so don't uninstall anything: 
 | Jellyfin | both ways | — | Ebook and audiobook kept in line |
 | Emby | both ways | — | Same as Jellyfin (beta) |
 | BookFusion | both ways | — | Opens at your exact place |
-| BookOrbit | both ways | ✅ | Highlights at their exact spot; page bookmarks both ways, deletions too; Paused and Stopped show as On hold and Abandoned; sign in with a Read and write API key (3.8+) |
+| BookOrbit | both ways | ✅ | Ebooks and audiobooks, matched to the sentence where there's a read-along file; highlights at their exact spot; page bookmarks both ways, deletions too; Paused and Stopped show as On hold and Abandoned; sign in with a Read and write API key (3.8+) |
 | Readest | both ways | both ways | Your exact place from CrossPoint and KOReader books, and where you stopped listening to the audiobook (Audiobookshelf, Jellyfin), into the copy in your Readest Cloud library; another edition there is placed by the words at your spot. Highlights at their exact spot; yours made in Readest come back. Books you read only in Readest come in from your Readest Cloud library (turn on "Send my Readest reading to other trackers") with their place, status and highlights, and go on to your other trackers |
 | Kavita | both ways | both ways (with your notes) | Bookmarks both ways, deletions too; matched by the file itself, no title guessing; sign in with an API key |
 | Komga | both ways (to the chapter) | — | Through Komga's KOReader sync (1.23+); needs the KOReader Sync role |
@@ -545,10 +549,10 @@ It's the same app and installs over `Readync.apk`, so don't uninstall anything: 
 | Service | What it gets |
 | --- | --- |
 | Readwise | Every highlight with your notes, page and date, for its daily review |
-| Notion | A page per book: cover, highlights as quotes, notes in callouts. Or [the live bookshelf](#the-live-bookshelf), with all of your reading on one page |
+| Notion | A page per book: cover, highlights as quotes, notes in callouts. Or [the live bookshelf](#the-live-bookshelf), with all of your reading on one page. Or a reading table you already have, matched column by column |
 | Obsidian | A Markdown note per book in a vault folder you pick, and [the live bookshelf](#the-live-bookshelf) over them if you like |
 | Logseq | A page per book in your graph's pages folder, as an outline (anything you add is kept) |
-| AnkiDroid | A flashcard per highlight in a Readync deck (needs AnkiDroid on the phone) |
+| AnkiDroid | A flashcard per highlight, in a deck per book with its cover; your note is the question, if you wrote one (needs AnkiDroid on the phone) |
 | Google Docs | A Doc per book in your Drive (uses the Google sign-in Readync is registered for, with the Docs API on) |
 | Tana | A node per book in your Inbox (API token) |
 | Zotero | Each book an item in your library, its highlights notes under it (API key) |
@@ -723,7 +727,7 @@ Its highlights, notes and bookmarks come in from its own files (and its place in
 <details>
 <summary><b>How do I move Readync to a new phone?</b></summary>
 
-Turn on **Backups on a schedule** (Sync › Backup & import) with a password, and keep them in Google Drive, on WebDAV or in a folder you copy over. On the new phone, pick **Carry on from another phone's backup** on the welcome screen (or Sync › Backup & import › Bring one back), find the backup, type the password, and Readync starts again exactly where the old phone was, signed in to everything. If you keep Readync on both phones, only one sends to your trackers.
+Turn on **Backups on a schedule** (Sync › Backup & import) with a password, and keep them in Google Drive, on WebDAV or in a folder you copy over. On the new phone, pick **Restore a backup** on the welcome screen (or Sync › Backup & import › Bring one back), find the backup, type the password, and Readync starts again exactly where the old phone was, signed in to everything. If you keep Readync on both phones, only one sends to your trackers.
 </details>
 
 <details>
@@ -754,17 +758,18 @@ upfront: **it isn't the complete code of the official app.**
 **The official APK (in Releases) is built from a private repository**, from this same code plus parts
 that aren't published here:
 
-- **The Book photo studio**, which turns your highlights into photos of real-looking books: looks, light
-  (sunbeam, blinds, haze, shadows), camera, the book's shape (open, a page or a printed card), type, ink
-  (several marks over the words you pick) and desk (surfaces and rooms behind it), drawing on the page,
-  and making one from a photo of the page; plus the share sheet's Printed, Book and Studio looks. In this
-  code it's a stand-in that shows a plain card instead.
+- **Your collection**: the books you own, what they're worth, the gaps in your series, your bookcases
+  drawn, and a book lifted off the shelf in 3D. In this code it's an empty stand-in, so its card and
+  page don't show.
 
 There are also connections that **aren't in the official APK or here**: Kindle, Libby and Audible.
 They're only in the developer's own copy. Here they're empty stand-ins, so the code builds the same.
 
-So if you build this repository yourself, you get a working Readync without the Book photo studio. If you
-want the studio, use the official APK. It's free.
+So if you build this repository yourself, you get a working Readync without Your collection. If you want
+that too, use the official APK. It's free.
+
+The **Book photo studio**, which turns your highlights into photos of real-looking books, used to be left
+out as well. Since 5.30.24 its code is here: `app/src/main/java/ui/studio/`.
 
 The stand-ins are in `app/src/stubs/`. When `app/src/private/` exists (only in the private repository),
 the build uses the real parts instead.
@@ -804,7 +809,7 @@ If something won't sync, **Sync › Log › Share diagnostics** makes a file to 
 
 The code here is under the [MIT licence](LICENSE). Fonts, icons and code by others keep their own
 licences, listed in [`licenses/`](licenses/). Some of the request handling is based on
-[ShelfSync](licenses/shelfsync-LICENSE.txt) (MIT).
+[ShelfSync](licenses/shelfsync-LICENSE.txt) (MIT). Pages in other scripts are read by [Tesseract](licenses/Tesseract-LICENSE.txt) (Apache 2.0) with [Leptonica](licenses/Leptonica-LICENSE.txt) (BSD).
 
 ---
 

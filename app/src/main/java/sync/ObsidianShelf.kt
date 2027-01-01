@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
@@ -82,7 +83,7 @@ object ObsidianShelf {
             "release" to ShelfData.release(s, b)?.toString(), "published" to f?.year?.takeIf { it in 1..2200 }?.toString(),
             "pages" to b.pageCount?.takeIf { it > 0 }?.toString(), "format" to ShelfData.format(b), "owned" to b.owned.toString(), "favourite" to b.favorite.toString(), "shelves" to some(b.shelves), "isbn" to b.isbn?.let { Exports.yaml(it) },
             "time_read" to ShelfData.time(s, b, sessions)?.let { Exports.yaml(it) }, "readers_rating" to feel.rating?.toString(), "pace" to feel.pace?.let { Exports.yaml(it) }, "moods" to some(feel.moods), "tropes" to some(feel.tropes), "content_warnings" to some(feel.warnings),
-            "reviewed" to if (done) ((b.rating ?: 0.0) > 0 || !b.review.isNullOrBlank()).toString() else null,
+            "reviewed" to if (done) ((b.rating ?: 0.0) > 0 || !b.reviewText.isNullOrBlank()).toString() else null,
             "readync_id" to Exports.yaml(id(b.document)),
         )
     }
@@ -106,7 +107,7 @@ object ObsidianShelf {
         listOfNotNull(feel.rating?.let { "**Readers' rating:** $it" }, feel.pace?.let { "**Pace:** $it" }, feel.moods.takeIf { it.isNotEmpty() }?.let { "**Moods:** " + it.joinToString(", ") }, feel.tropes.takeIf { it.isNotEmpty() }?.let { "**Tropes:** " + it.joinToString(", ") },
             feel.warnings.takeIf { it.isNotEmpty() }?.let { "**Content warnings:** " + it.joinToString(", ") }).forEach { appendLine(); appendLine(it) }
         b.description?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine(); appendLine("### Summary"); appendLine(); appendLine(it.replace(Regex("(?m)^(#+ )"), "\\\\$1")) }
-        b.review?.trim()?.takeIf { it.isNotEmpty() }?.let { appendLine(); appendLine("### Review"); appendLine(); appendLine(it) }
+        b.reviewText?.let { appendLine(); appendLine("### Review"); appendLine(); appendLine(it) }
         ShelfData.history(s).filter { it.book.document == b.document }.takeIf { it.isNotEmpty() }?.let { l ->
             appendLine(); appendLine("### Reading history"); appendLine(); appendLine("| Status | Started | Finished | Progress | Rating |\n|:--|:--|:--|:--|:--|")
             l.forEach { h -> appendLine("| ${b.status?.label} | ${h.started ?: ""} | ${h.finished ?: ""} | ${ShelfData.bar(b.shownPercent)} | ${b.rating?.takeIf { it > 0 }?.let(ShelfData::stars) ?: ""} |") }

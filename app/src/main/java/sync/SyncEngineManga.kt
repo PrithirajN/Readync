@@ -73,6 +73,12 @@ internal fun SyncEngine.pollMihonSend(): Boolean {
             store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(sendPair = s.mangaLinks.sendPair?.copy(checkedAt = now, error = null))) }
             false
         } else {
+            // An older backup sent after a newer one isn't put over it.
+            if (io.github.prithirajn.readync.source.MihonSend.older(got.json, io.github.prithirajn.readync.source.MihonSend.keptJson())) {
+                store.update { s -> s.copy(mangaLinks = s.mangaLinks.copy(sendPair = s.mangaLinks.sendPair?.copy(lastId = got.id, checkedAt = now, error = null))) }
+                store.log("mihon", "Mihon on ${got.json.optString("from").ifBlank { "another device" }}: an older backup came in after a newer one; the newer one stays")
+                return false
+            }
             io.github.prithirajn.readync.source.MihonSend.keep(got.json)
             val n = got.json.optJSONArray("s")?.length() ?: 0
             val from = got.json.optString("from").takeIf { it.isNotBlank() }
@@ -81,7 +87,7 @@ internal fun SyncEngine.pollMihonSend(): Boolean {
                     lastId = got.id, receivedAt = now, sentAt = got.json.optLong("at") / 1000, from = from, series = n, checkedAt = now, error = null,
                 )))
             }
-            store.log("mihon", "Mihon on ${from ?: "another device"}: reading for $n series came in")
+            store.log("mihon", "Mihon on ${from ?: "another device"}: reading for $n series came in" + (got.json.optLong("b").takeIf { it > 0 }?.let { b -> ", from a backup made " + java.time.Instant.ofEpochMilli(b).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM, HH:mm")) } ?: "") + (io.github.prithirajn.readync.source.MihonSend.lastRead(got.json)?.let { (what, at) -> "; last read there: $what, " + java.time.Instant.ofEpochSecond(at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm")) } ?: ""))
             true
         }
     } catch (e: Exception) {
@@ -285,13 +291,18 @@ internal fun SyncEngine.pullManga() {
                 }
                 if (map == null || map.estimated) {
                     // MangaDex hasn't got it: so many chapters a volume, until it does or you set them.
-                    map = MangaVolumes.estimate(estId, s.title, furthest, MangaVolumes.TYPICAL_PER_VOLUME, now)
+                    map = MangaVolumes.settle(MangaVolumes.estimate(estId, s.title, furthest, MangaVolumes.TYPICAL_PER_VOLUME, now), s)
                     val m = map
                     store.update { st -> st.copy(mangaMaps = st.mangaMaps + (s.key to m)) }
                 }
             }
-            val m = map
-            moved += applyMangaBooks(s, MangaVolumes.of(m, s.chapters, pages), docsToQueue, comic = false, docOf = { "manga:${m.mangadexId}:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) },
+            // Kept before MangaDex was asked whether a series is finished: asked once.
+            if (map.source == "mangadex" && map.complete == null && !s.complete && mayLookUp()) { mangaLookups++; map = io.github.prithirajn.readync.source.MangaDex.withStatus(map) }
+            val settled = MangaVolumes.settle(map, s)
+            if (settled != store.snapshot.mangaMaps[s.key]) store.update { st -> st.copy(mangaMaps = st.mangaMaps + (s.key to settled)) }
+            val m = settled
+            moved += applyMangaBooks(s, MangaVolumes.of(m, s.chapters, pages), docsToQueue, comic = false, docOf = { "manga:${m.mangadexId}:v${it.volume}" },
+                titleOf = { if (MangaVolumes.oneBook(m, s)) MangaSources.seriesTitleOf(s.title) else MangaVolumes.title(s.title, it.volume) }, oldTitleOf = { MangaVolumes.title(s.title, it.volume) },
                 numbersOf = { p -> m.volumes.firstOrNull { it.number == p.volume }?.chapters?.map { it.number }.orEmpty() })
             // Chapters out but not yet in a volume: shown toward the volume to come, sent once it's out.
             if (!m.estimated && m.source != "you") {
@@ -299,6 +310,7 @@ internal fun SyncEngine.pullManga() {
                     docOf = { "manga:${m.mangadexId}:v${it.volume}" }, titleOf = { MangaVolumes.title(s.title, it.volume) })
             }
         }
+        runCatching { mangaCovers(s) }
         sendChapterTrackers(s)
     }
     if (docsToQueue.isNotEmpty()) {
@@ -307,6 +319,33 @@ internal fun SyncEngine.pullManga() {
     }
     runCatching { adoptTrackerNames(store) }
     if (moved > 0) store.log(if (mihon != null) "mihon" else if (anilist != null) "anilist" else "logged", "$moved manga volume${if (moved == 1) "" else "s"} or comic issue${if (moved == 1) "" else "s"} moved ahead")
+}
+
+/**
+ * Covers for a series' books: one that has none takes the source's, and one whose picture can't be
+ * opened outside Mihon (some sites only give it to their own pages) takes MangaDex's. Each address is
+ * tried once a day until it opens.
+ */
+internal fun SyncEngine.mangaCovers(s: io.github.prithirajn.readync.source.MihonBackup.Series) {
+    val snap = store.snapshot
+    val mine = snap.books.values.filter { snap.extras[Collected.seriesKey(it.document)] == s.key && (it.coverUrl == null || it.coverUrl == s.coverUrl) }
+    if (mine.isEmpty()) return
+    val key = "coverTried:" + s.key
+    val was = snap.extras[key].orEmpty()
+    var url = s.coverUrl
+    if (url == null || was != "ok $url") {
+        val today = java.time.LocalDate.now().toString()
+        if (was == "$today $url") { if (url != null && mine.none { it.coverUrl == null }) return } else {
+            val opens = url != null && io.github.prithirajn.readync.net.Http.picture(url) != null
+            store.update { it.copy(extras = it.extras + (key to if (opens) "ok $url" else "$today $url")) }
+            if (!opens) url = snap.mangaMaps[s.key]?.takeIf { it.source == "mangadex" && it.mangadexId.isNotBlank() }
+                ?.let { io.github.prithirajn.readync.source.MangaDex.cover(it.mangadexId) } ?: url
+        }
+    }
+    val pick = url ?: return
+    val docs = mine.filter { it.coverUrl != pick }.map { it.document }
+    if (docs.isEmpty()) return
+    store.update { st -> st.copy(books = st.books + docs.mapNotNull { d -> st.books[d]?.let { d to it.copy(coverUrl = pick) } }) }
 }
 
 /**
@@ -451,7 +490,7 @@ internal fun SyncEngine.applyMangaBooks(
                 ?: books.values.firstOrNull { b ->
                     !b.held && b.title != null && (
                         if (comic) b.title.trim().equals(title, true)
-                        else Matcher.sameBook(title, s.author, b.title, b.author) && Matcher.volume(b.title) == v.volume
+                        else Matcher.sameBook(title, s.author, b.title, b.author) && Matcher.volume(b.title).let { it == v.volume || (it == null && Matcher.volume(title) == null) }
                         )
                 }
             val recent = v.lastReadAt != null && v.lastReadAt >= now - MANGA_ACTIVE_DAYS * DAY
@@ -536,8 +575,10 @@ internal fun SyncEngine.applyMangaBooks(
                 continue
             }
             val ahead = !yours && (v.percent > existing.percentage + 0.005 || (v.finished && existing.status != ReadStatus.FINISHED))
-            var b = existing
+            var b: Book = ex
             if (existing.document != doc && doc !in b.aliases) b = b.copy(aliases = b.aliases + doc)
+            // One volume and finished: its own name, without the "Vol. 1" it had before that was known.
+            oldTitleOf?.let { old -> if (b.origin in MANGA_ORIGINS && b.title != title && b.title == old(v)) b = b.copy(title = title) }
             if (ahead || (b.place == null && place != null)) b = b.copy(place = place, coverUrl = b.coverUrl ?: s.coverUrl)
             if (ahead) {
                 val pct = maxOf(existing.percentage, v.percent)

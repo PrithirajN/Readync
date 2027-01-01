@@ -584,8 +584,8 @@ private fun AppViewModel.addListRow(row: io.github.prithirajn.readync.source.Lis
     val m = io.github.prithirajn.readync.sync.Matcher
     val inLibrary = row.isbn?.let { i -> s0.books.values.firstOrNull { b -> b.isbn?.filter { c -> c.isDigit() || c == 'X' } == i } }
         ?: row.title?.let { t -> s0.bookLike(t, row.author) }
-    // Only an ISBN: the book's name and cover from Open Library (a row nothing can be found for is left out).
-    val known = if (inLibrary == null && row.title == null) row.isbn?.let { i -> runCatching { io.github.prithirajn.readync.source.OpenLibrary.byIsbn(i) }.getOrNull() } else null
+    // Only an ISBN: the book's name and cover from Open Library or Goodreads (a row nothing can be found for is left out).
+    val known = if (inLibrary == null && row.title == null) row.isbn?.let { i -> runCatching { io.github.prithirajn.readync.source.OpenLibrary.byIsbn(i) }.getOrNull() ?: runCatching { io.github.prithirajn.readync.source.GoodreadsIsbn.find(i) }.getOrNull() } else null
     val title = inLibrary?.displayTitle ?: row.title ?: known?.title ?: return ""
     val author = inLibrary?.author ?: row.author ?: known?.author
     val already = s0.priceWatch.values.firstOrNull { w ->

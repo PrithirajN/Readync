@@ -45,7 +45,7 @@ object Diagnostics {
         line("== Books (${s.books.size})")
         for (b in s.books.values.sortedByDescending { it.timestamp }) {
             line("[${b.document}] ${b.title} — ${b.author ?: "?"} · ${b.status} ${Math.round(b.percentage * 1000) / 10.0}% · origin=${b.origin ?: "crosspoint"} held=${b.held} updated=${t(b.timestamp)} started=${t(b.startedAt)} finished=${t(b.finishedAt)} pages=${b.pagesRead ?: "-"}/${b.pageCount ?: "-"}")
-            if (s.kosync != null && b.origin != null) line("    kosync id: ${s.kosyncIds[b.document]?.let { it.joinToString().ifEmpty { "its own" } } ?: "none"} · looked for ${t(s.extras["kosync.tried3.${b.document}"]?.toLongOrNull())}")
+            if (s.kosync != null && b.origin != null) line("    kosync id: ${s.kosyncIds[b.document]?.let { it.joinToString().ifEmpty { "its own" } } ?: "none"} · looked for ${t(s.extras["kosync.tried4.${b.document}"]?.toLongOrNull())}")
             for (l in s.links.values.filter { it.document == b.document }.sortedBy { it.service }) {
                 line("    ${l.service}: id=${l.externalId ?: "none"} src=${l.source} confirmed=${l.confirmed} last=${l.lastPercent ?: "-"}% ${l.lastStatus ?: ""} updated=${t(l.updatedAt / 1000)} dates=${l.datesSent ?: "-"} review=${l.reviewSent?.take(12) ?: "-"} note=${l.note ?: "-"}")
             }
@@ -74,7 +74,7 @@ object Diagnostics {
             line()
         }
         // Audiobooks (15 Dec): how listening time is turned into a place in the book, per matched audiobook. No sign-ins.
-        val audioServices = listOf("audiobookshelf", "jellyfin", "emby").filter { s.service(it).linked }
+        val audioServices = listOf("audiobookshelf", "bookorbit", "jellyfin", "emby").filter { s.service(it).linked }
         if (audioServices.isNotEmpty()) {
             line("== Audiobooks")
             val A = io.github.prithirajn.readync.trackers.Anchors

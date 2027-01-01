@@ -43,6 +43,8 @@ object HistoryImport {
         /** Stars out of 5. */
         val rating: Double? = null,
         val review: String? = null,
+        /** The book in one sentence (Seekquel). */
+        val oneLiner: String? = null,
         val pageCount: Int? = null,
         /** 0–1. */
         val fraction: Double? = null,
@@ -62,6 +64,7 @@ object HistoryImport {
     val STORYGRAPH = Source("storygraph", "StoryGraph")
     val HARDCOVER = Source("hardcover", "Hardcover")
     val KOREADER = Source("koreader", "KOReader")
+    val KINDLE = Source("clippings", "Kindle")
     val CSV = Source("csv", "CSV file")
 
     const val ORIGIN_PREFIX = "history:"
@@ -74,6 +77,7 @@ object HistoryImport {
             STORYGRAPH.id -> STORYGRAPH.name
             HARDCOVER.id -> HARDCOVER.name
             KOREADER.id -> KOREADER.name
+            KINDLE.id -> KINDLE.name
             CSV.id -> "imported"
             else -> io.github.prithirajn.readync.trackers.Trackers.byId(id)?.name ?: id
         }
@@ -370,7 +374,7 @@ object HistoryImport {
     fun fromLibrary(items: List<LibraryBook>): List<Entry> = items.map { b ->
         Entry(
             title = b.title, author = b.author, status = b.status, startedAt = b.startedAt, finishedAt = b.finishedAt,
-            rating = b.rating, review = b.review, pageCount = b.pageCount,
+            rating = b.rating, review = b.review, oneLiner = b.oneLiner, pageCount = b.pageCount,
             fraction = b.fraction ?: if (b.status == ReadStatus.FINISHED) 1.0 else null,
             coverUrl = b.coverUrl, updatedAt = b.updatedAt.takeIf { it > 0 },
             days = b.days, quotes = b.quotes,
@@ -429,6 +433,7 @@ object HistoryImport {
         newDays(s, b.document, e).size.takeIf { it > 0 }?.let { "reading days" },
         "rating".takeIf { b.rating == null && e.rating != null },
         "review".takeIf { b.review.isNullOrBlank() && !e.review.isNullOrBlank() },
+        "one-liner".takeIf { b.oneLiner.isNullOrBlank() && !e.oneLiner.isNullOrBlank() },
         "start day".takeIf { b.startedAt == null && e.startedAt != null },
         "finish day".takeIf { b.finishedAt == null && e.finishedAt != null && (b.status == ReadStatus.FINISHED || b.status == null) },
         "status".takeIf { b.status == null && e.status != null },
@@ -497,8 +502,7 @@ object HistoryImport {
         }
         for (e in plan.fresh + (if (withWantToRead) plan.wantToRead else emptyList())) {
             val doc = documentFor(plan.source, e)
-            // Its id is rebuilt from the title and author every time, so a copy merged away
-            // comes back here unless the merge that folded it in counts as still having it.
+            // Its id is made from the title and author every time: a copy merged into another book is that book.
             if (BookEditor.mergedInto(books, doc) != null) continue
             val finished = e.status == ReadStatus.FINISHED
             books[doc] = Book(
@@ -516,7 +520,7 @@ object HistoryImport {
                 startedAt = e.startedAt,
                 held = true,
                 rating = e.rating,
-                review = e.review,
+                review = e.review, oneLiner = e.oneLiner,
                 // Past reading: the "you finished it" prompt isn't offered for it.
                 reviewAsked = true,
                 isbn = e.isbn,
@@ -531,6 +535,7 @@ object HistoryImport {
             val nb = b.copy(
                 rating = b.rating ?: e.rating,
                 review = b.review?.takeIf { it.isNotBlank() } ?: e.review,
+                oneLiner = b.oneLiner?.takeIf { it.isNotBlank() } ?: e.oneLiner,
                 startedAt = b.startedAt ?: e.startedAt,
                 finishedAt = b.finishedAt ?: e.finishedAt?.takeIf { b.status == ReadStatus.FINISHED || b.status == null },
                 status = b.status ?: e.status,
@@ -551,7 +556,7 @@ object HistoryImport {
             for ((k, l) in s.links) {
                 if (l.document != f.document) continue
                 links[k] = l.copy(
-                    reviewSent = if (nb.rating != b.rating || nb.review != b.review) SyncEngine.reviewPrint(nb) else l.reviewSent,
+                    reviewSent = if (nb.rating != b.rating || nb.review != b.review || nb.oneLiner != b.oneLiner) SyncEngine.reviewPrint(nb) else l.reviewSent,
                     datesSent = if (nb.startedAt != b.startedAt || nb.finishedAt != b.finishedAt) datesKey else l.datesSent,
                 )
             }

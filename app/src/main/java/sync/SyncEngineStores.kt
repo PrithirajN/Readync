@@ -130,6 +130,8 @@ internal fun SyncEngine.pullKindle(force: Boolean = false) {
                 }
                 val existing = cpBook
                     ?: oldKindle
+                    // Merged into another book here: that book, however its title is written.
+                    ?: BookEditor.mergedInto(books, kindleDoc)
                     ?: books.values.firstOrNull { b ->
                         b.title != null && Matcher.sameBook(item.title, item.author, b.title, b.author)
                     }
@@ -221,7 +223,7 @@ internal fun SyncEngine.pullKindle(force: Boolean = false) {
                     status = nextStatus,
                     coverUrl = existing?.coverUrl ?: oldKindle?.coverUrl ?: item.coverUrl,
                     rating = existing?.rating ?: oldKindle?.rating,
-                    review = existing?.review ?: oldKindle?.review,
+                    review = existing?.review ?: oldKindle?.review, oneLiner = existing?.oneLiner ?: oldKindle?.oneLiner,
                     startedAt = listOfNotNull(existing?.startedAt, oldKindle?.startedAt).minOrNull(),
                     finishedAt = existing?.finishedAt ?: oldKindle?.finishedAt,
                     timestamp = stamp,
@@ -722,7 +724,7 @@ internal fun SyncEngine.pullLibby() {
         var lookups = 0
         for (item in items) {
             if (item.titleId in store.snapshot.libbyNoPages) continue
-            val existingBook = store.snapshot.books["libby:${item.titleId}"]
+            val existingBook = BookEditor.mergedInto(store.snapshot.books, "libby:${item.titleId}")
                 ?: store.snapshot.books.values.firstOrNull { b ->
                     b.title != null && (
                         (item.isbn != null && b.isbn == item.isbn) ||
@@ -781,6 +783,8 @@ internal fun SyncEngine.pullLibby() {
                 }
                 val existing = cpBook
                     ?: oldLibby
+                    // Merged into another book here: that book, however its title is written.
+                    ?: BookEditor.mergedInto(books, libbyDoc)
                     ?: books.values.firstOrNull { b ->
                         b.title != null && (
                             (item.isbn != null && b.isbn == item.isbn) ||
@@ -889,7 +893,7 @@ internal fun SyncEngine.pullLibby() {
                     pageCount = pageCount,
                     pagesRead = pagesRead,
                     rating = existing?.rating ?: oldLibby?.rating,
-                    review = existing?.review ?: oldLibby?.review,
+                    review = existing?.review ?: oldLibby?.review, oneLiner = existing?.oneLiner ?: oldLibby?.oneLiner,
                     startedAt = startedAt,
                     finishedAt = finishedAt,
                     isbn = isbn,

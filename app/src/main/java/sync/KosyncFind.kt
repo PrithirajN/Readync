@@ -30,11 +30,11 @@ object KosyncFind {
 
     /** Whether [b] is due to be looked for on the server. */
     fun due(s: io.github.prithirajn.readync.data.Snapshot, b: Book, now: Long): Boolean =
-        now - (s.extras["kosync.tried3.${b.document}"]?.toLongOrNull() ?: 0L) > if (b.status == ReadStatus.READING) RETRY_READING_S else RETRY_S
+        now - (s.extras["kosync.tried4.${b.document}"]?.toLongOrNull() ?: 0L) > if (b.status == ReadStatus.READING) RETRY_READING_S else RETRY_S
 
     /** A book you've started that KOSync hasn't been asked about at all: no waiting for the daily look. */
     fun newOne(s: io.github.prithirajn.readync.data.Snapshot): Boolean = s.books.values.any { b ->
-        b.status == ReadStatus.READING && !b.held && b.title != null && b.origin != null && b.origin != ORIGIN && b.document !in s.kosyncIds && "kosync.tried3.${b.document}" !in s.extras
+        b.status == ReadStatus.READING && !b.held && b.title != null && b.origin != null && b.origin != ORIGIN && b.document !in s.kosyncIds && "kosync.tried4.${b.document}" !in s.extras
     }
 
     /** BookOrbit's number for [b], when it came from there or is matched there. */
@@ -83,6 +83,8 @@ object KosyncFind {
             if (first != null) {
                 names += "$ti - $first"
                 names += "$first - $ti"
+                // "Kristina Forest-The Unrequited Love Department": nothing round the dash (29 Dec, a report).
+                names += "$first-$ti"
                 if (authors.size > 1) names += "$ti - ${authors.joinToString(" & ")}"
                 val parts = first.split(' ').filter { it.isNotEmpty() }
                 if (parts.size >= 2) names += "$ti - ${parts.last()}, ${parts.dropLast(1).joinToString(" ")}"
@@ -91,7 +93,7 @@ object KosyncFind {
         }
         val exts = listOf("epub", "kepub.epub", "pdf", "mobi", "azw3")
         // The common shapes first in every extension, then the rest.
-        return (names.take(3).flatMap { n -> exts.map { "$n.$it" } } + names.drop(3).flatMap { n -> listOf("$n.epub", "$n.kepub.epub") }).distinct()
+        return (names.take(4).flatMap { n -> exts.map { "$n.$it" } } + names.drop(4).flatMap { n -> listOf("$n.epub", "$n.kepub.epub") }).distinct()
     }
 
     /**
@@ -224,7 +226,8 @@ internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true,
             .sortedWith(compareByDescending<Book> { it.status == ReadStatus.READING }.thenByDescending { it.timestamp })
         // BookOrbit has the very file KOReader reads: its own name, and its fingerprint for a book you're reading.
         val T = io.github.prithirajn.readync.trackers.BookOrbitTracker; val svc = snap.service(T.id)
-        val orbit = if (svc.linked && svc.enabled && !svc.needsReauth) io.github.prithirajn.readync.trackers.Session(svc.credential) else null
+        // (Only read here, so with sending to BookOrbit turned off too.)
+        val orbit = if (svc.linked && !svc.needsReauth) io.github.prithirajn.readync.trackers.Session(svc.credential) else null
         var files = KosyncFind.MAX_FILES; var asked = 0
         val patterns by lazy { orbit?.let { runCatching { T.koreaderPatterns(it) }.getOrNull() }.orEmpty() }
         fun fileIds(b: Book): List<String> {
@@ -237,16 +240,19 @@ internal fun SyncEngine.findOnKosync(typed: List<String>, guess: Boolean = true,
             if (whole && ids.isNotEmpty()) tried["kosync.file.${b.document}"] = ids.last()
             return ids + listOfNotNull(kept)
         }
+        val readerFiles = snap.koHlMods.keys.mapNotNull { io.github.prithirajn.readync.source.KoHighlightsClient.fileNameOf(it) }.distinct()
         for (b in todo) {
             if (budget <= 0) break
             val names = KosyncFind.namesFor(b.title!!, b.author, snap.links.values.filter { it.document == b.document && it.source != LinkSource.NONE }.map { it.title to it.author }, snap.facts[b.document]?.seriesNumber)
+            // The very names KOReader uses, from its own sync files (AnnotationSync's "…epub.progress.json").
+            val seen = readerFiles.filter { f -> KoHighlightSync.isFor(f, b) }
             var hit: String? = null
-            for (id in (fileIds(b) + names.map(KosyncFind::idOf)).distinct()) {
+            for (id in (seen.map(KosyncFind::idOf) + fileIds(b) + names.map(KosyncFind::idOf)).distinct()) {
                 if (budget-- <= 0) break
                 if (id in taken) continue
                 if (client.progress(id) != null) { hit = id; break }
             }
-            tried["kosync.tried3.${b.document}"] = now.toString()
+            tried["kosync.tried4.${b.document}"] = now.toString()
             if (hit != null) { links.getOrPut(b.document) { ArrayList() } += hit; taken += hit; guessed++ }
         }
     }

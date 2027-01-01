@@ -67,7 +67,8 @@ object Shelves {
         java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).month
             .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
-    @Volatile private var daysCache: Triple<Any, Any, Map<String, Int>>? = null
+    /** The last two asked for: all of the library, and the part your stats count ([counted]). */
+    @Volatile private var daysCache: List<Triple<Any, Any, Map<String, Int>>> = emptyList()
 
     /**
      * Pages read each day ("2026-11-19" -> pages): what this app counted, and the days your history
@@ -76,7 +77,7 @@ object Shelves {
      * day you cleared stays at none.
      */
     fun allDays(s: Snapshot): Map<String, Int> {
-        daysCache?.let { (a, b, m) -> if (a === s.pagesByDay && b === s.readingDays) return m }
+        daysCache.firstOrNull { (a, b, _) -> a === s.pagesByDay && b === s.readingDays }?.let { return it.third }
         val out = HashMap<String, Int>()
         for (days in s.readingDays.values) for ((d, v) in days) {
             val p = v.pages ?: if ((v.minutes ?: 0) > 0) 1 else 0
@@ -84,7 +85,7 @@ object Shelves {
         }
         for ((d, p) in s.pagesByDay) out[d] = maxOf(out[d] ?: 0, p)
         for (d in s.pagesCleared) out[d] = 0
-        daysCache = Triple(s.pagesByDay, s.readingDays, out)
+        daysCache = (listOf(Triple(s.pagesByDay, s.readingDays, out)) + daysCache).take(2)
         return out
     }
 
@@ -173,6 +174,8 @@ object Shelves {
         // Pages read on an earlier day but synced only today (read before midnight, synced after):
         // they belong to the day they were read, so a streak doesn't lose that day.
         val late = HashMap<String, Double>()
+        // The same, for the books left out of your stats: each one's own, so it can be taken off.
+        val outNow = HashMap<String, Int>(); val outLate = HashMap<Pair<String, String>, Int>()
         for (b in s.books.values) {
             if (b.held) continue
             val pages = b.pageCount?.takeIf { it > 0 } ?: continue
@@ -187,7 +190,10 @@ object Shelves {
                 val was = s.pagesLastF[b.document] ?: (if (newDay) null else s.pagesStartF[b.document])
                 if (was != null && f > was) {
                     val on = day(b.timestamp * 1000)
-                    if (on != today) late[on] = (late[on] ?: 0.0) + (f - was) * pages
+                    if (on != today) {
+                        late[on] = (late[on] ?: 0.0) + (f - was) * pages
+                        if (b.uncounted) outLate[b.document to on] = Math.round((f - was) * pages).toInt()
+                    }
                 }
             }
             var start = (if (newDay && b.timestamp >= sod) s.pagesLastF[b.document] else if (newDay || b.timestamp in 1 until sod) f else s.pagesStartF[b.document])
@@ -196,6 +202,7 @@ object Shelves {
             // Gone back (read again, or a position moved back): today counts from there.
             if (f < start) start = f
             read += (f - start) * pages
+            if (b.uncounted) outNow[b.document] = Math.round((f - start) * pages).toInt()
             starts[b.document] = start
             last[b.document] = f
         }
@@ -213,6 +220,7 @@ object Shelves {
             pagesTotal = pagesRead(s.books.values), pagesDay = today, pagesByDay = days,
             pagesStartF = starts, pagesLastF = last,
             pagesCleared = s.pagesCleared,
+            extras = if (s.books.values.any { it.uncounted }) Counted.noted(s, today, outNow, outLate) else s.extras,
         )
     }
 

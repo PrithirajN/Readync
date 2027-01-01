@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -46,7 +47,10 @@ internal object ShareCards {
     }
 
     /** Every card. [book] ones are made on a book's page; the rest for a month or a year. */
-    enum class Kind(val label: String, val line: String, val book: Boolean = false) {
+    /** How the cards for a stretch of time are sorted in the list. */
+    enum class Group(val label: String) { STORY("Stories"), WRAP("Wrap-ups"), BEST("Favourites"), CHART("By month and genre"), FUN("Just for fun"), MORE("Classics") }
+
+    enum class Kind(val label: String, val line: String, val book: Boolean = false, val group: Group = Group.MORE) {
         // ---- a stretch of time ----
         RECEIPT("Reading receipt", "The stretch as a till slip: books, pages, hours"),
         CALENDAR("Month calendar", "Covers on the days you finished, dots on days you read"),
@@ -65,6 +69,35 @@ internal object ShareCards {
         HOTSPOTS("Highlight hotspots", "Where in books you mark, and your word"),
         LIBRARY("Library card", "What the library lent you, and saved you"),
         CHAPTERS_ALL("Web novel chapters", "Chapters read in the stories you follow"),
+        // ---- 31 Dec: what happened, not how much (StoryCards) ----
+        ALMOST("The one I almost quit", "The book you left the longest, and what happened when you came back", group = Group.STORY),
+        NIGHT("The night it got me", "The one sitting you couldn't stop", group = Group.STORY),
+        QUIZ("Two truths and a lie", "Friends guess which thing about your reading isn't true", group = Group.STORY),
+        GUESS("Guess the book", "One line you marked, and a cover down to a few squares", group = Group.STORY),
+        POEM("A poem by my books", "The lines you marked, blacked out until a poem is left", group = Group.STORY),
+        NOVEL("If it were a novel", "Everything you read, as one book with one blurb", group = Group.STORY),
+        CHAIN("It started with this one", "The thread that runs from one book to the next", group = Group.STORY),
+        RACE("Raced and crawled", "One book's cover, stretched by the time each part took you", group = Group.STORY),
+        SEALED("Sealed until next year", "Guesses about your next year; Readync marks them when it's over", group = Group.STORY),
+        // ---- 31 Dec: thirty more, each its own picture (WrapCards) ----
+        MOSAIC("Cover mosaic", "Every cover by colour, with your numbers set among them", group = Group.WRAP),
+        BENTO("Bento box", "Your whole stretch in tidy tiles", group = Group.WRAP),
+        NEWSPAPER("Front page", "Your reading made the headlines", group = Group.WRAP),
+        MAGAZINE("Magazine cover", "Your favourite on the cover, your reading as the cover lines", group = Group.WRAP),
+        FILM("Contact sheet", "What you finished as frames on a roll of film", group = Group.WRAP),
+        VERSUS("Then and now", "This stretch against the one before, papered with their books", group = Group.WRAP),
+        PODIUM("Podium", "Your three best, on the steps", group = Group.BEST),
+        POLAROIDS("Superlatives", "The longest, the quickest, the oldest, as snapshots", group = Group.BEST),
+        FESTIVAL("The people I read", "Your authors, each with their books", group = Group.BEST),
+        VINYL("Top ten", "Your best, in order", group = Group.BEST),
+        PERSONA("Reader type", "Four letters for how you read, on the books that say so", group = Group.BEST),
+        SWATCHES("Paint chips", "The colours of your covers", group = Group.BEST),
+        SKYLINE("Stacks", "A pile of covers for every month", group = Group.CHART),
+        STREAM("Shelf by shelf", "Your genres, each a row of its books", group = Group.CHART),
+        RAYS("Wheel", "Every cover in a ring, in the order you finished them", group = Group.CHART),
+        TIMEMACHINE("Time machine", "The years your books were first published", group = Group.CHART),
+        ELEMENTS("Periodic table", "Your books as elements, coloured by genre", group = Group.FUN),
+        BOARD("Board game", "The books you finished, square by square", group = Group.FUN),
         // ---- one book ----
         NOW("Currently reading", "The cover, how far, and what's left", true),
         PLAYING("Now playing", "A music player, with your real time left", true),
@@ -166,16 +199,34 @@ internal object ShareCards {
         /** The box left for a card's picture, from the cursor down to [until]. */
         fun box(until: Float = bottom): RectF = RectF(m, y, w - m, max(y + 40f, until))
 
+        /** The mark's colours where a card has its own background; null for the look's. */
+        var markInk: Int? = null
+
+        /** A small copy, for cards with many covers. */
+        fun small(b: Book): Bitmap? = covers.getOrPut(b.document + "@s") { covers[b.document] ?: b.coverUrl?.let { runCatching { CoverCache.load(context, it, 300) }.getOrNull() } }
+
+        /** Fetches many covers side by side before they're drawn one by one. */
+        fun warm(books: List<Book>) {
+            val need = books.filter { it.coverUrl != null && CoverCache.cached(it.coverUrl) == null }
+            if (need.size < 3) return
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            try { need.map { b -> pool.submit { runCatching { CoverCache.load(context, b.coverUrl!!, 300) } } }.forEach { runCatching { it.get(20, java.util.concurrent.TimeUnit.SECONDS) } } }
+            finally { pool.shutdownNow() }
+        }
+
         fun cover(b: Book): Bitmap? = covers.getOrPut(b.document) { b.coverUrl?.let { runCatching { CoverCache.load(context, it, 700) }.getOrNull() } }
 
         /** A book's cover filling [r] (cropped), or a block of ink with its title when there's no cover. */
-        fun book(b: Book, r: RectF, radius: Float = 10f, ink: Int = look.inks[abs(b.document.hashCode()) % 5]) {
-            val c = cover(b)
+        fun book(b: Book, r: RectF, radius: Float = 10f, ink: Int = look.inks[abs(b.document.hashCode()) % 5], small: Boolean = false) {
+            val c = if (small) small(b) else cover(b)
             if (c != null) Ink.drawCover(cv, c, r, radius)
             else {
                 cv.drawRoundRect(r, radius, radius, paint(ink))
                 if (r.width() > 60f) {
-                    val l = Ink.fit(QuoteCard.shortTitle(b.displayTitle), tp(f.loraBold, r.width() * 0.16f, look.onInk), (r.width() * 0.84f).toInt(), (r.height() * 0.8f).toInt(), r.width() * 0.16f, 10f, 1.05f, Layout.Alignment.ALIGN_CENTER)
+                    // No word broken across two lines.
+                    val t = QuoteCard.shortTitle(b.displayTitle); val word = tp(f.loraBold, 100f, 0).let { q -> t.split(' ').maxOf { q.measureText(it) } } / 100f
+                    val ts = min(r.width() * 0.16f, r.width() * 0.8f / max(word, 0.01f)).coerceAtLeast(8f)
+                    val l = Ink.fit(t, tp(f.loraBold, ts, look.onInk), (r.width() * 0.84f).toInt(), (r.height() * 0.8f).toInt(), ts, min(10f, ts), 1.05f, Layout.Alignment.ALIGN_CENTER)
                     Ink.text(cv, l, r.left + r.width() * 0.08f, r.top + r.height() * 0.1f)
                 }
             }
@@ -194,24 +245,51 @@ internal object ShareCards {
 
         fun mark() {
             val t = "MADE WITH " + io.github.prithirajn.readync.Edition.name.uppercase()
-            val p = tp(f.mono, 22f, look.dim).apply { letterSpacing = 0.12f }
+            val p = tp(f.mono, 22f, markInk ?: look.dim).apply { letterSpacing = 0.12f }
             val tw = p.measureText(t)
             val yy = h - (if (tall) 70f else 44f)
             val left = (w - tw - 26f) / 2
-            cv.drawCircle(left + 7f, yy - 8f, 7f, paint(look.red))
+            cv.drawCircle(left + 7f, yy - 8f, 7f, paint(markInk ?: look.red))
             cv.drawText(t, left + 26f, yy, p)
         }
     }
 
     // ---- what a card is drawn from ----
 
+    /** The stretches a card can be about. */
+    enum class Span(val label: String, val period: Wrapped.Period? = null) {
+        WEEK("This week"), THIS_MONTH("This month", Wrapped.Period.THIS_MONTH), LAST_MONTH("Last month", Wrapped.Period.LAST_MONTH),
+        MONTHS3("3 months"), THIS_YEAR("This year", Wrapped.Period.THIS_YEAR), LAST_YEAR("Last year", Wrapped.Period.LAST_YEAR), ALL("All time");
+        companion object { fun of(p: Wrapped.Period) = entries.first { it.period == p } }
+    }
+
     /** A stretch of time and what happened in it. */
-    class Stretch(val s: Snapshot, val period: Wrapped.Period, today: LocalDate = LocalDate.now()) {
-        val range = CardStats.range(period, today)
-        val month = period == Wrapped.Period.THIS_MONTH || period == Wrapped.Period.LAST_MONTH
-        val label: String = if (month) range.first.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + " " + range.first.year else range.first.year.toString()
-        val d: Wrapped.Data by lazy { Wrapped.data(s, period, today) }
+    class Stretch(val whole: Snapshot, val span: Span, today: LocalDate = LocalDate.now()) {
+        constructor(whole: Snapshot, period: Wrapped.Period, today: LocalDate = LocalDate.now()) : this(whole, Span.of(period), today)
+
+        /** Without the books left out of your stats; [whole] is for days in a row. */
+        val s: Snapshot = whole.counted()
+        val range = CardStats.range(span, whole, today)
+        val month = span == Span.THIS_MONTH || span == Span.LAST_MONTH
+        val year = span == Span.THIS_YEAR || span == Span.LAST_YEAR
+        /** What the stretch is called in a sentence: "the book of the week". */
+        val noun: String = when (span) { Span.WEEK -> "the week"; Span.THIS_MONTH, Span.LAST_MONTH -> "the month"; Span.MONTHS3 -> "three months"; Span.THIS_YEAR, Span.LAST_YEAR -> "the year"; Span.ALL -> "all time" }
+        val label: String = when (span) {
+            Span.THIS_MONTH, Span.LAST_MONTH -> range.first.month.getDisplayName(TextStyle.FULL, Locale.getDefault()) + " " + range.first.year
+            Span.THIS_YEAR, Span.LAST_YEAR -> range.first.year.toString()
+            Span.WEEK -> (if (range.first.month == range.second.month) range.first.dayOfMonth.toString() else shortDate(range.first)) + "–" + shortDate(range.second)
+            Span.MONTHS3 -> range.first.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + "–" + range.second.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) + " " + range.second.year
+            Span.ALL -> "All time"
+        }
+        val d: Wrapped.Data by lazy { span.period?.let { Wrapped.data(whole, it, today) } ?: Wrapped.between(whole, range.first, range.second, label) }
         val finished: List<Book> by lazy { CardStats.finished(s, range) }
+        /** A reason as it reads for this stretch: "this week", "across all your reading". */
+        fun say(why: String): String = when (span) {
+            Span.ALL -> why.replace("in $label", "across all your reading").replace(label, "all your reading")
+            Span.WEEK -> why.replace("in $label", "this week").replace(label, "this week")
+            else -> why
+        }
+
         val clips: List<Highlights.Item> by lazy {
             Highlights.all(s).filter { it.clip.createdAt > 0 && Instant.ofEpochSecond(it.clip.createdAt).atZone(ZoneId.systemDefault()).toLocalDate().let { d -> !d.isBefore(range.first) && !d.isAfter(range.second) } }
         }
@@ -229,7 +307,9 @@ internal object ShareCards {
     }
 
     /** Extra choices a few cards take: how you felt (Feelings), and a book's usual price (Library card). */
-    class Options(val feelings: Map<String, Int> = emptyMap(), val bookPrice: Double = 0.0, val currency: String = "")
+    class Options(val feelings: Map<String, Int> = emptyMap(), val bookPrice: Double = 0.0, val currency: String = "",
+        /** A story card's second picture (the answer), which of its many it is, and the letter you sealed. */
+        val page: Int = 0, val seed: Int = 0, val sealed: StoryStats.Sealed? = null)
 
     /** The picture, or why it can't be made. */
     class Made(val bmp: Bitmap?, val why: String?)
@@ -272,10 +352,10 @@ internal object ShareCards {
                 Kind.HOTSPOTS -> hotspots(pad, st)
                 Kind.LIBRARY -> library(pad, st, opt)
                 Kind.CHAPTERS_ALL -> chaptersAll(pad, st)
-                else -> "Not a card for a stretch of time"
+                else -> if (kind.group == Group.STORY) StoryCards.draw(pad, kind, st, opt) else WrapCards.draw(pad, kind, st)
             }
         }
-        if (why != null) Made(null, why) else Made(pad.done(), null)
+        if (why != null) Made(null, stretch?.say(why) ?: why) else Made(pad.done(), null)
     }.getOrElse { Made(null, "Couldn't draw it") }
 
     private fun num(n: Int) = String.format(Locale.getDefault(), "%,d", n)
@@ -392,7 +472,7 @@ internal object ShareCards {
         if (books.isEmpty()) return "No finished books in ${st.label} yet"
         val l = p.look
         p.kicker("${st.label} · ${books.size} finished")
-        p.title(if (st.month) "What I read" else "My year in covers", lines = 1)
+        p.title(if (st.year) "My year in covers" else "What I read", lines = 1)
         val box = p.box()
         // Columns so the covers (2:3 plus a line for stars) fill the box best.
         var best = 1; var bestW = 0f
@@ -417,7 +497,8 @@ internal object ShareCards {
     }
 
     private fun streak(p: Pad, st: Stretch): String? {
-        val (best, now) = CardStats.streaks(st.s, st.range)
+        if (st.span == Span.ALL) return "Pick a month or a year for this one"
+        val (best, now) = CardStats.streaks(st.whole, st.range)
         if (best == 0 && now == 0) return "No reading days in ${st.label} yet"
         val l = p.look
         val current = st.range.second == LocalDate.now() && now > 0
@@ -450,6 +531,7 @@ internal object ShareCards {
     private fun goal(p: Pad, st: Stretch): String? {
         val goal = st.s.settings.yearGoal
         if (goal <= 0) return "Set a yearly goal on the Stats tab first"
+        if (!st.year && !st.month) return "Pick a month or a year for this one"
         val year = st.range.first.year
         val yr = CardStats.finished(st.s, LocalDate.of(year, 1, 1) to LocalDate.of(year, 12, 31))
         val l = p.look
@@ -493,21 +575,25 @@ internal object ShareCards {
         val l = p.look
         p.kicker("Mood map · ${st.label}")
         p.title(d.moods.firstOrNull()?.first?.let { "Mostly ${it.lowercase()}" } ?: "What I read", lines = 2)
-        val footTop = p.foot(d.pace?.let { "Pace: ${it.lowercase()}" + " · ${d.finished.size} books" } ?: "${d.finished.size} books")
+        val footTop = p.foot(d.pace?.let { "Pace: ${it.lowercase()}" + " · ${num(d.finished.size)} ${if (d.finished.size == 1) "book" else "books"}" } ?: "${d.finished.size} ${if (d.finished.size == 1) "book" else "books"}")
         val box = p.box(footTop)
         // Bubbles, biggest first, placed on a spiral so they pack without overlapping.
         val maxC = items.maxOf { it.second }.toFloat()
         val base = min(box.width(), box.height()) * 0.2f
         val placed = ArrayList<Triple<Float, Float, Float>>()
         items.sortedByDescending { it.second }.forEachIndexed { i, (name, n) ->
-            val r = base * (0.55f + 0.45f * n / maxC) * (if (i < d.moods.size) 1f else 0.82f)
+            var r = base * (0.55f + 0.45f * n / maxC) * (if (i < d.moods.size) 1f else 0.82f)
             var a = 0.0; var dist = 0f; var x = box.centerX(); var y = box.centerY()
-            while (dist < box.width()) {
+            var found = false
+            while (!found) {
                 x = box.centerX() + (dist * cos(a)).toFloat(); y = box.centerY() + (dist * sin(a)).toFloat() * (box.height() / box.width()).coerceIn(0.6f, 1.6f)
                 val inside = x - r >= box.left && x + r <= box.right && y - r >= box.top && y + r <= box.bottom
-                if (inside && placed.none { (px, py, pr) -> Math.hypot((px - x).toDouble(), (py - y).toDouble()) < pr + r + 12 }) break
+                if (inside && placed.none { (px, py, pr) -> Math.hypot((px - x).toDouble(), (py - y).toDouble()) < pr + r + 12 }) { found = true; break }
                 a += 0.35; dist += 4f
+                // No room at this size: a little smaller, from the middle again.
+                if (dist >= box.width()) { r *= 0.8f; a = 0.0; dist = 0f; if (r < 12f) break }
             }
+            if (!found) return@forEachIndexed
             placed += Triple(x, y, r)
             val ink = l.inks[(i + 1) % 5]
             p.cv.drawCircle(x + 6f, y + 6f, r, p.paint(Ink.alpha(l.inks[(i + 3) % 5], 140)))

@@ -184,8 +184,6 @@ object Http {
         timeoutMs: Int,
         raw: ByteArray?,
     ): HttpResponse {
-        // The sample library sends nothing anywhere: only reading (covers, book details) goes out.
-        if (io.github.prithirajn.readync.data.Demo.on && method != "GET" && method != "HEAD") throw NetworkException("This is the sample library: nothing is sent.")
         val conn = try {
             URL(url).openConnection() as HttpURLConnection
         } catch (e: IOException) {
@@ -345,6 +343,18 @@ object Http {
         // Still not through after a longer wait: one last try, then it's handed back to be queued.
         Thread.sleep(6_000)
         return send()
+    }
+
+    /** Readync by its own name, for sites that turn away an app calling itself a browser. */
+    const val APP_USER_AGENT = "Readync (Android; github.com/PrithirajN/Readync)"
+
+    /**
+     * A picture from the web. Some sites (29 Dec: Mihon's cover site, MangaDex) refuse an app that says it's
+     * Chrome, with a 403 or a page instead of the picture, and give it to Readync by name.
+     */
+    fun picture(url: String): ByteArray? {
+        fun ok(b: ByteArray?) = b?.takeIf { it.size > 100 && it[0] != '<'.code.toByte() }
+        return ok(bytes(url)) ?: if (url.startsWith("http")) ok(bytes(url, headers = mapOf("User-Agent" to APP_USER_AGENT))) else null
     }
 
     /**

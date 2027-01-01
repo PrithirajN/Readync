@@ -151,20 +151,10 @@ fun DiagnosticsRow(onLog: (() -> Unit)?) {
             if (!gathering) {
                 gathering = true
                 scope.launch {
-                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            val app = context.applicationContext as io.github.prithirajn.readync.ReadyncApp
-                            // Held as a background job if you leave while it gathers (25 Dec: closed for its CPU at 07:33).
-                            io.github.prithirajn.readync.sync.AppBusy.track(app, "Gathering diagnostics") {
-                                io.github.prithirajn.readync.sync.Diagnostics.build(context, app.store)
-                            }
-                        }.getOrElse { "Couldn't gather diagnostics: ${it.message}" }
-                    }
+                    val f = Help.file(context)
                     gathering = false
                     runCatching {
-                        val dir = java.io.File(context.cacheDir, "shares").apply { mkdirs() }
-                        val f = java.io.File(dir, "readync-diagnostics.txt").apply { writeText(text) }
-                        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".pages", f)
+                        val uri = Help.uri(context, f)
                         context.startActivity(android.content.Intent.createChooser(
                             android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_STREAM, uri)
                                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),

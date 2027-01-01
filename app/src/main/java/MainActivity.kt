@@ -1,14 +1,12 @@
 package io.github.prithirajn.readync
 
 import io.github.prithirajn.readync.sync.pollMihonSend
-import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import io.github.prithirajn.readync.sync.ShareLinks
 import io.github.prithirajn.readync.ui.AppAction
 import io.github.prithirajn.readync.ui.AppActions
@@ -16,14 +14,10 @@ import io.github.prithirajn.readync.ui.AppRoot
 import io.github.prithirajn.readync.ui.theme.TrackerSyncTheme
 
 class MainActivity : ComponentActivity() {
-    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         val activityStart = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // For: a tracker needing you to sign in again, a failed sync, a book you finished.
-        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         if (savedInstanceState == null) handle(intent)
         // The on-device model loaded ahead (only with the app open, on phones with the memory for it),
         // once the app is up: loading gigabytes while it starts made the start slower.
@@ -110,13 +104,6 @@ class MainActivity : ComponentActivity() {
         // Leaving the app: the last changes written out (off the screen's thread).
         val app = application as ReadyncApp
         Thread({ runCatching { app.store.flush() } }, "store-flush").start()
-    }
-
-    override fun onDestroy() {
-        // Backed out of the app: the sample library goes with it. The process often lives on, and it would
-        // have been there next time in place of your own books, with nothing syncing meanwhile (27 Dec).
-        if (isFinishing) (application as ReadyncApp).store.let { if (it.demo != null) it.endDemo() }
-        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

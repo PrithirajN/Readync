@@ -63,7 +63,7 @@ class KosyncBookOrbitTest {
             val b = store.snapshot.books.getValue("bookorbit:1284"); val now = System.currentTimeMillis() / 1000
             assertFalse(KosyncFind.due(store.snapshot, b, now)); assertTrue(KosyncFind.due(store.snapshot, b, now + 86_400))
             // A day later, and KOReader has sent it by now.
-            store.update { it.copy(extras = it.extras + ("kosync.tried3.bookorbit:1284" to "${now - 86_400}")) }; known += binary; asked.clear(); find()
+            store.update { it.copy(extras = it.extras + ("kosync.tried4.bookorbit:1284" to "${now - 86_400}")) }; known += binary; asked.clear(); find()
             assertEquals(listOf(binary), store.snapshot.kosyncIds["bookorbit:1284"]); assertTrue(asked.none { "serve" in it })
         }
     }

@@ -29,6 +29,7 @@ import io.github.prithirajn.readync.sync.BookEditor
 import io.github.prithirajn.readync.sync.ManualBooks
 import io.github.prithirajn.readync.sync.PageReader
 import io.github.prithirajn.readync.data.ReadStatus
+import io.github.prithirajn.readync.trackers.GoodreadsTracker
 import io.github.prithirajn.readync.trackers.HardcoverTracker
 import io.github.prithirajn.readync.trackers.SeekquelTracker
 import io.github.prithirajn.readync.sync.Health
@@ -82,7 +83,7 @@ internal fun AppViewModel.scanIsbn(uri: android.net.Uri, photo: java.io.File, do
     }
 }
 
-/** The edition with this ISBN on Hardcover and Seekquel, else Open Library. */
+/** The edition with this ISBN on Hardcover and Seekquel, else Goodreads (asked signed out), else Open Library. */
 internal fun AppViewModel.isbnCandidates(isbn: String, done: (List<AddCandidate>?, String?) -> Unit) {
     viewModelScope.launch {
         try {
@@ -97,6 +98,12 @@ internal fun AppViewModel.isbnCandidates(isbn: String, done: (List<AddCandidate>
                         if (hits.isNotEmpty()) { list.addAll(hits.take(3).map { AddCandidate(t, it, null) }); break }
                     }
                     if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) }
+                }
+                if (list.isEmpty()) {
+                    // Linked, the book is matched to that edition there; else it's added by its name.
+                    val gr = GoodreadsTracker.takeIf { store.snapshot.service(it.id).let { s -> s.linked && !s.needsReauth } }
+                    tries.firstNotNullOfOrNull { runCatching { io.github.prithirajn.readync.source.GoodreadsIsbn.find(it) }.getOrNull() }
+                        ?.let { list.add(AddCandidate(gr, it, null, found = "Goodreads")) }
                 }
                 if (list.isEmpty()) {
                     tries.firstNotNullOfOrNull { runCatching { OpenLibrary.byIsbn(it) }.getOrNull() }
@@ -194,7 +201,7 @@ internal fun AppViewModel.addPhysicalBook(c: AddCandidate, pages: Int?, isbn: St
                 val tracker = c.tracker
                 val svc = tracker?.let { store.snapshot.service(it.id) }
                 if (tracker == null || svc == null) {
-                    // From Open Library: the trackers match it by title, as usual.
+                    // From Open Library or Goodreads: the trackers match it by title, as usual.
                 } else if (tracker.matchesByDocument) {
                     if (c.book.id.isNotEmpty()) {
                         val session = Session(svc.credential).also { it.visibility = svc.visibility }
@@ -469,14 +476,22 @@ internal fun AppViewModel.removeManual(document: String, done: (String?) -> Unit
     edit(null, { err -> if (err == null) notifyUndo("Removed", before, document); done(err) }) { ManualBooks.remove(store, document) }
 }
 
+/** The language [document]'s pages are read in, from now on. */
+internal fun AppViewModel.setPageLang(document: String, code: String) {
+    viewModelScope.launch { io { store.update { io.github.prithirajn.readync.sync.PageLang.set(it, document, code) } } }
+}
+
 /** Reads the page number off the photo at [uri]; the photo is deleted afterwards. */
 internal fun AppViewModel.readPage(uri: android.net.Uri, photo: java.io.File, document: String, done: (PageReader.Guess?, String?) -> Unit) {
     viewModelScope.launch {
         try {
             // Decoding a full-size photo is heavy: off the main thread.
-            val lines = withContext(Dispatchers.IO) { PageScanner.read(getApplication(), uri) }
             val b = store.snapshot.books[document]
-            done(PageReader.guess(lines, b?.pageCount, b?.currentPage ?: b?.pageCount?.let { pc -> Math.round(b.percentage * pc).toInt() }), null)
+            val lang = b?.let { io.github.prithirajn.readync.sync.PageLang.of(store.snapshot, it) }
+            val lines = withContext(Dispatchers.IO) { PageScanner.read(getApplication(), uri, lang) }
+            val guess = PageReader.guess(lines, b?.pageCount, b?.currentPage ?: b?.pageCount?.let { pc -> Math.round(b.percentage * pc).toInt() })
+            // Digits of other scripts are misread now and then: always yours to check.
+            done(if (lang != null) guess?.copy(confident = false) else guess, null)
         } catch (e: Exception) {
             done(null, e.message ?: "Couldn't read the photo")
         } finally {
@@ -517,6 +532,7 @@ internal fun AppViewModel.search(tracker: Tracker, query: String, title: String?
                     found = tracker.search(session, q, null)
                     if (found.isNotEmpty()) break
                 }
+                found = runCatching { tracker.describe(session, found) }.getOrDefault(found)
                 val shelf = runCatching { tracker.shelfCandidates(session) }.getOrDefault(emptyList())
                 if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) }
                 val shelfIds = shelf.map { it.id }.toSet()
@@ -654,6 +670,13 @@ internal fun AppViewModel.setOwnCover(document: String, uri: android.net.Uri, do
 internal fun AppViewModel.setCover(document: String, url: String?, done: (String?) -> Unit) =
     edit(if (url == null) "Using the automatic cover" else "Cover changed", done) { editor.setCover(document, url) }
 
+/** Leaves a book out of every count, wrap-up and chart, or counts it again. Its page, progress and trackers stay as they are. */
+internal fun AppViewModel.setUncounted(document: String, uncounted: Boolean) {
+    store.update { s -> io.github.prithirajn.readync.sync.Counted.set(s, document, uncounted) }
+    notify(if (uncounted) "Left out of your stats" else "Counted in your stats again",
+        if (uncounted) "It stays in your library and keeps syncing. Trackers keep their own counts." else null)
+}
+
 /** Your shelves for a book, whether it's a favourite and owned, and whether these go on to your trackers. */
 internal fun AppViewModel.setMarks(document: String, shelves: List<String>, favorite: Boolean, owned: Boolean, send: Boolean) {
     store.update { s ->
@@ -749,12 +772,28 @@ internal fun AppViewModel.openMatchPage(tracker: io.github.prithirajn.readync.tr
             runCatching { tracker.bookPageUrl(session, link) }.getOrNull()
                 .also { if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) } }
         }
+        if (url == null && tracker.matchesByDocument) {
+            notify("${tracker.name} doesn't have this book yet", "Your progress is kept there. Add the book from ${tracker.name}'s card.")
+            return@launch
+        }
         if (url == null) { notify("${tracker.name} has no page to open for this book", "Change match shows what it's matched to."); return@launch }
         runCatching {
             getApplication<Application>().startActivity(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.onFailure { notify("Couldn't open ${tracker.name}", url, error = true) }
+    }
+}
+
+/** What [tracker] has behind this book ([io.github.prithirajn.readync.trackers.Tracker.behind]), asked now; null when it can't be. */
+internal fun AppViewModel.behind(tracker: io.github.prithirajn.readync.trackers.Tracker, document: String, done: (io.github.prithirajn.readync.trackers.Behind?) -> Unit) {
+    val link = store.snapshot.link(tracker.id, document) ?: return done(null)
+    viewModelScope.launch {
+        done(io {
+            val session = io.github.prithirajn.readync.trackers.Session(store.snapshot.service(tracker.id).credential)
+            runCatching { tracker.behind(session, link) }.getOrNull()
+                .also { if (session.changed) store.updateService(tracker.id) { it.copy(credential = session.encode()) } }
+        })
     }
 }
 

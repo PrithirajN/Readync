@@ -27,6 +27,11 @@
     <!-- Cleartext is allowed so a self-hosted crosspoint-sync on the LAN (http://host:port) works,
          as it does in the CrossPoint Sync companion app. Every tracker is reached over HTTPS. -->
     <queries>
+        <!-- Mail apps, for sending the log file from the Library's "None of your books has synced yet". -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <package android:name="com.ichi2.anki" />
         <!-- Play Books: opened for the one-time screen-reader scan. -->
         <package android:name="com.google.android.apps.books" />
@@ -87,7 +92,7 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <!-- Share a book link (Goodreads, Hardcover, StoryGraph, Amazon…) to add it as a paper book. -->
+            <!-- Share a book link (Goodreads, Hardcover, StoryGraph, Amazon…) to add it as a physical book. -->
             <intent-filter android:label="@string/share_add_book">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

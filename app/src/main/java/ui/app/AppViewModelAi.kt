@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import io.github.prithirajn.readync.sync.sentencesBefore
 
 import io.github.prithirajn.readync.ui.AppViewModel.*
@@ -285,7 +286,7 @@ internal fun AppViewModel.logTimedSession(document: String, minutes: Int, startP
 
 /** This month in reading, as a few sentences to share. */
 internal fun AppViewModel.aiMonthRecap(done: (String?, String?) -> Unit) {
-    val s = store.snapshot
+    val s = store.snapshot.counted()
     val m0 = io.github.prithirajn.readync.sync.Shelves.month()
     fun inMonth(t: Long?) = t != null && t > 0 && io.github.prithirajn.readync.sync.Shelves.month(t * 1000) == m0
     // Books brought in from a history count too (held only means they aren't sent to trackers).

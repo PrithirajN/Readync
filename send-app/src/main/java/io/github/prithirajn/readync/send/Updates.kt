@@ -31,12 +31,13 @@ object Updates {
     fun versionIn(notes: String): String? = Regex("""Readync Send (\d+(?:\.\d+)*)""").find(notes)?.groupValues?.get(1)
 
     fun isNewer(a: String, b: String): Boolean {
-        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        val x = a.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
         for (i in 0 until maxOf(x.size, y.size)) {
             val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
             if (d != 0) return d > 0
         }
-        return false
+        // A test build ("1.2.0-test1") is older than the release it's named after.
+        return '-' in b && '-' !in a
     }
 }

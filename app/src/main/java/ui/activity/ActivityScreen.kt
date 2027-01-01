@@ -88,5 +88,6 @@ fun ActivityScreen(vm: AppViewModel, state: Snapshot) {
         if (view == StatsView.NOW) item(key = "play", contentType = "play") { PlayStrip(state) }
         // Library checks, your rating rubric, the top-books image and the reading-log export: with the year.
         if (view == StatsView.YEAR) shelfprintTools(vm, state, data)
+        item(key = "left-out", contentType = "left-out") { LeftOutLine(vm, state) }
     }
 }

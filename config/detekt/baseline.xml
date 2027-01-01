@@ -15,6 +15,8 @@
     <ID>ComplexCondition:BookPrices.kt:BookPrices$found.isNotEmpty() &amp;&amp; (c == null || found.any { fit(it, c).let { f -&gt; f.first == 0 &amp;&amp; f.second == 0 } })</ID>
     <ID>ComplexCondition:BookPrices.kt:BookPrices$p.price != null &amp;&amp; p.format != "Kindle" &amp;&amp; rest.isNotEmpty() &amp;&amp; p.price &lt; rest.min() * 0.4</ID>
     <ID>ComplexCondition:BookRecap.kt:BookRecap$start != null &amp;&amp; finish != null &amp;&amp; days != null &amp;&amp; days &lt;= 400 &amp;&amp; pagesOn.values.any { it &gt; 0 }</ID>
+    <ID>ComplexCondition:BookShot.kt:BookShot$o.notePlace != NotePlace.UNDER &amp;&amp; o.noteLink &amp;&amp; pBot &gt; pTop &amp;&amp; pTop &gt;= 0f</ID>
+    <ID>ComplexCondition:BookStudio.kt:was != null &amp;&amp; !drawing &amp;&amp; was.book == o.book &amp;&amp; was.format == o.format</ID>
     <ID>ComplexCondition:CopyCard.kt:!alwaysShow &amp;&amp; copy == null &amp;&amp; live == null &amp;&amp; failed == null &amp;&amp; !(reading &amp;&amp; BookCopies.auto(context))</ID>
     <ID>ComplexCondition:FableTracker.kt:FableTracker$!r.ok &amp;&amp; r.code in 400..422 &amp;&amp; r0 is Number &amp;&amp; r0.toDouble() % 1.0 != 0.0</ID>
     <ID>ComplexCondition:GoodreadsEditor.kt:GoodreadsEditor$!closed &amp;&amp; s.str("bookId") == state.bookId &amp;&amp; s.str("state") == "READING" &amp;&amp; !hasEnd(s) &amp;&amp; !after(s.opt("startedDate"), finished)</ID>
@@ -175,6 +177,17 @@
     <ID>CyclomaticComplexMethod:BookRecap.kt:BookRecap$fun slides: List&lt;Bitmap&gt;</ID>
     <ID>CyclomaticComplexMethod:BookRecap.kt:BookRecap.Film$override fun draw</ID>
     <ID>CyclomaticComplexMethod:BookRecap.kt:BookRecap.Film$private fun verdict</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$fun presets: List&lt;Preset&gt;</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun card: PageOut</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun desk</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun light</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun page: PageOut</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun pageExtras</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun printed: PageOut</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun room</ID>
+    <ID>CyclomaticComplexMethod:BookShot.kt:BookShot$private fun shootNow: Shot</ID>
+    <ID>CyclomaticComplexMethod:BookStudio.kt:@Composable fun BookStudio</ID>
+    <ID>CyclomaticComplexMethod:BookStudio.kt:private fun loadUpright: Bitmap?</ID>
     <ID>CyclomaticComplexMethod:BookWyrmTracker.kt:BookWyrmTracker$private fun shelves: Map&lt;String, ReadStatus&gt;</ID>
     <ID>CyclomaticComplexMethod:Bookmarks.kt:@Composable internal fun BookFileCard</ID>
     <ID>CyclomaticComplexMethod:Bookmarks.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun BookmarkSheet</ID>
@@ -356,6 +369,7 @@
     <ID>CyclomaticComplexMethod:PageboundTracker.kt:PageboundTracker$override fun setReview</ID>
     <ID>CyclomaticComplexMethod:PageboundTracker.kt:PageboundTracker$private fun mine: String?</ID>
     <ID>CyclomaticComplexMethod:PageboundTracker.kt:PageboundTracker$private fun putStatus</ID>
+    <ID>CyclomaticComplexMethod:PhotoQuote.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun PhotoQuoteSheet</ID>
     <ID>CyclomaticComplexMethod:PhysicalBooks.kt:@Composable fun AddBookSheet</ID>
     <ID>CyclomaticComplexMethod:PhysicalBooks.kt:@Composable fun AddOnSiteScreen</ID>
     <ID>CyclomaticComplexMethod:PhysicalBooks.kt:@Composable fun AddToTrackerSheet</ID>
@@ -603,6 +617,7 @@
     <ID>DestructuringDeclarationWithTooManyEntries:DnfScene.kt:val (x0, y0, speed, sz, spin, tint) = Six(b)</ID>
     <ID>EmptyCatchBlock:SyncEngineKoreader.kt:{ }</ID>
     <ID>EmptyElseBlock:AppViewModelBooks.kt:if (err == null) notifyUndo("Removed", before, document)</ID>
+    <ID>EmptyElseBlock:BookStudio.kt:if (past.size &gt; 60) past.removeAt(0)</ID>
     <ID>EmptyElseBlock:CoverGrid.kt:CoverGrid$if (i - start &gt;= minLen) out += start to i</ID>
     <ID>EmptyElseBlock:CoverGrid.kt:CoverGrid$if (sized !== crop) sized.recycle()</ID>
     <ID>EmptyElseBlock:CoverGrid.kt:CoverGrid$if (small !== crop) small.recycle()</ID>
@@ -649,7 +664,6 @@
     <ID>ExplicitItLambdaParameter:Highlights.kt:Highlights${ it -&gt; val b = s.books[it.clip.document] val hay = listOfNotNull(it.clip.text, it.clip.note, it.clip.chapter, b?.displayTitle, b?.author).joinToString(" ").lowercase() words.all { w -&gt; hay.contains(w) } }</ID>
     <ID>ExplicitItLambdaParameter:SffChart.kt:SffChart${ it -&gt; val mine = it.matchedDocument != null || it.matchedLibraryBook?.let { m -&gt; m.startsWith("Mentions your series") || m.startsWith("Mentions author") } == true mine &amp;&amp; !it.spoilerWarning &amp;&amp; it.id !in sky.notified &amp;&amp; it.id !in read &amp;&amp; !it.source.startsWith("New &amp; upcoming") &amp;&amp; it.category != "DISCOVERY" &amp;&amp; now - (it.firstSeenAt.takeIf { f -&gt; f &gt; 0 } ?: 0L) &lt; 3 * 3600 &amp;&amp; now - (it.publishedAt.takeIf { p -&gt; p &gt; 0 } ?: now) &lt; 2 * DAY &amp;&amp; sourceWeight(it.source) &gt;= 1.0 }</ID>
     <ID>FunctionOnlyReturningConstant:AudibleClient.kt:AudibleClient.Companion$fun codeFrom: String?</ID>
-    <ID>FunctionOnlyReturningConstant:BookShot.kt:BookShot$fun pageAt: FloatArray?</ID>
     <ID>FunctionOnlyReturningConstant:Collection.kt:CollectionHooks$fun ownedLabel: String?</ID>
     <ID>FunctionOnlyReturningConstant:Collection.kt:CollectionHooks$fun summary: String</ID>
     <ID>FunctionOnlyReturningConstant:HooplaClient.kt:HooplaClient.Companion$fun tokenFrom: String?</ID>
@@ -661,6 +675,7 @@
     <ID>FunctionOnlyReturningConstant:ProPosts.kt:ProPosts$fun summary: String</ID>
     <ID>LargeClass:Assistant.kt:Assistant</ID>
     <ID>LargeClass:BookPrices.kt:BookPrices</ID>
+    <ID>LargeClass:BookShot.kt:BookShot</ID>
     <ID>LargeClass:GoodreadsTracker.kt:GoodreadsTracker : Tracker</ID>
     <ID>LargeClass:HardcoverTracker.kt:HardcoverTracker : Tracker</ID>
     <ID>LargeClass:PageboundTracker.kt:PageboundTracker : Tracker</ID>
@@ -676,6 +691,13 @@
     <ID>LongMethod:BookPrices.kt:BookPrices$fun identify: Found</ID>
     <ID>LongMethod:BookPrices.kt:BookPrices$private fun bookswagon: List&lt;PricePoint&gt;</ID>
     <ID>LongMethod:BookRecap.kt:BookRecap$fun slides: List&lt;Bitmap&gt;</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun desk</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun light</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun page: PageOut</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun pageExtras</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun printed: PageOut</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun room</ID>
+    <ID>LongMethod:BookShot.kt:BookShot$private fun shootNow: Shot</ID>
     <ID>LongMethod:EpubText.kt:EpubText.Chapter.Companion$internal fun parse: Chapter?</ID>
     <ID>LongMethod:Handoff.kt:Handoff$fun accept</ID>
     <ID>LongMethod:HardcoverTracker.kt:HardcoverTracker$internal fun journal: Map&lt;String, Pair&lt;List&lt;io.github.prithirajn.readync.data.ImportedQuote&gt;, Map&lt;String, io.github.prithirajn.readync.data.ReadDay&gt;&gt;&gt;</ID>
@@ -759,6 +781,7 @@
     <ID>LoopWithTooManyJumpStatements:BookOrbitTracker.kt:BookOrbitTracker$for</ID>
     <ID>LoopWithTooManyJumpStatements:BookPrices.kt:BookPrices$for</ID>
     <ID>LoopWithTooManyJumpStatements:BookPrices.kt:BookPrices$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BookShot.kt:BookShot$for</ID>
     <ID>LoopWithTooManyJumpStatements:BookWyrmTracker.kt:BookWyrmTracker$for</ID>
     <ID>LoopWithTooManyJumpStatements:BookWyrmTracker.kt:BookWyrmTracker$while</ID>
     <ID>LoopWithTooManyJumpStatements:CoverGrid.kt:CoverGrid$for</ID>
@@ -875,8 +898,8 @@
     <ID>MagicNumber:AppViewModelDiscover.kt:1024</ID>
     <ID>MagicNumber:AppViewModelDiscover.kt:1e-9</ID>
     <ID>MagicNumber:AppViewModelDiscover.kt:200</ID>
-    <ID>MagicNumber:AppViewModelDiscover.kt:50</ID>
     <ID>MagicNumber:AppViewModelDiscover.kt:500</ID>
+    <ID>MagicNumber:AppViewModelDiscover.kt:50</ID>
     <ID>MagicNumber:AppViewModelDiscover.kt:8</ID>
     <ID>MagicNumber:AppViewModelHighlights.kt:20_000</ID>
     <ID>MagicNumber:AppViewModelSharing.kt:15_000</ID>
@@ -894,35 +917,35 @@
     <ID>MagicNumber:Assistant.kt:Assistant$0.1</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$0.35</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$0.85</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$10</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$1000</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$12</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$10</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$1200</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$12</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$140</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$1500</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$160</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$1800</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$20</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$25</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$3</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$30</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$3000</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$4</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$40</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$400</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$30</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$3</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$4000</ID>
-    <ID>MagicNumber:Assistant.kt:Assistant$5</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$400</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$40</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$4</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$500</ID>
+    <ID>MagicNumber:Assistant.kt:Assistant$5</ID>
     <ID>MagicNumber:Assistant.kt:Assistant$8</ID>
     <ID>MagicNumber:AudiobookCard.kt:3600</ID>
     <ID>MagicNumber:AudiobookCard.kt:60</ID>
-    <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$100</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$1000</ID>
+    <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$100</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$200_000_000</ID>
-    <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$4</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$401</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$403</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$404</ID>
+    <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$4</ID>
     <ID>MagicNumber:AudiobookshelfTracker.kt:AudiobookshelfTracker$60_000</ID>
     <ID>MagicNumber:Backup.kt:AppUpdater$401</ID>
     <ID>MagicNumber:Backup.kt:AppUpdater$403</ID>
@@ -934,30 +957,30 @@
     <ID>MagicNumber:Bedtime.kt:BedtimeWorker$78</ID>
     <ID>MagicNumber:Bedtime.kt:BedtimeWorker$7_800</ID>
     <ID>MagicNumber:BookChips.kt:1000</ID>
-    <ID>MagicNumber:BookChips.kt:1_000_000</ID>
     <ID>MagicNumber:BookChips.kt:1_000_000.0</ID>
+    <ID>MagicNumber:BookChips.kt:1_000_000</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$1000</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$120</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$15</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$20</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$300</ID>
-    <ID>MagicNumber:BookCopies.kt:BookCopies$4</ID>
-    <ID>MagicNumber:BookCopies.kt:BookCopies$40</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$400</ID>
+    <ID>MagicNumber:BookCopies.kt:BookCopies$40</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$45</ID>
-    <ID>MagicNumber:BookCopies.kt:BookCopies$5</ID>
+    <ID>MagicNumber:BookCopies.kt:BookCopies$4</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$500</ID>
+    <ID>MagicNumber:BookCopies.kt:BookCopies$5</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$600L</ID>
-    <ID>MagicNumber:BookCopies.kt:BookCopies$8</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies$80</ID>
+    <ID>MagicNumber:BookCopies.kt:BookCopies$8</ID>
     <ID>MagicNumber:BookCopies.kt:BookCopies.Status$1000</ID>
     <ID>MagicNumber:BookEditor.kt:BookEditor$100_000</ID>
     <ID>MagicNumber:BookEditor.kt:BookEditor$12</ID>
     <ID>MagicNumber:BookEditor.kt:BookEditor$6</ID>
-    <ID>MagicNumber:BookFactsCards.kt:1_000</ID>
     <ID>MagicNumber:BookFactsCards.kt:1_000.0</ID>
-    <ID>MagicNumber:BookFactsCards.kt:1_000_000</ID>
+    <ID>MagicNumber:BookFactsCards.kt:1_000</ID>
     <ID>MagicNumber:BookFactsCards.kt:1_000_000.0</ID>
+    <ID>MagicNumber:BookFactsCards.kt:1_000_000</ID>
     <ID>MagicNumber:BookFusionTracker.kt:BookFusionTracker$0.999</ID>
     <ID>MagicNumber:BookFusionTracker.kt:BookFusionTracker$100</ID>
     <ID>MagicNumber:BookFusionTracker.kt:BookFusionTracker$200_000_000</ID>
@@ -974,8 +997,8 @@
     <ID>MagicNumber:BookInfo.kt:BookInfo$13</ID>
     <ID>MagicNumber:BookInfo.kt:BookInfo$3</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$0.999</ID>
-    <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$100</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$1000</ID>
+    <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$100</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$200_000_000</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$400</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$401</ID>
@@ -985,19 +1008,19 @@
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$60</ID>
     <ID>MagicNumber:BookOrbitTracker.kt:BookOrbitTracker$60_000</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$0.25</ID>
-    <ID>MagicNumber:BookPrices.kt:BookPrices$10</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$1000</ID>
+    <ID>MagicNumber:BookPrices.kt:BookPrices$10</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$13</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$15</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$16</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$2000</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$29</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$3</ID>
-    <ID>MagicNumber:BookPrices.kt:BookPrices$4</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$400</ID>
-    <ID>MagicNumber:BookPrices.kt:BookPrices$5</ID>
+    <ID>MagicNumber:BookPrices.kt:BookPrices$4</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$500</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$503</ID>
+    <ID>MagicNumber:BookPrices.kt:BookPrices$5</ID>
     <ID>MagicNumber:BookPrices.kt:BookPrices$6</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$0.06f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$0.08f</ID>
@@ -1014,18 +1037,18 @@
     <ID>MagicNumber:BookRecap.kt:BookRecap$1.05</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1.05f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1.35f</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap$10</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$100f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1020f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1050f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap$10</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$10f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1100f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$110f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1120f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1165f</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap$120</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1200</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$1200f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap$120</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$130</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$140</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$140f</ID>
@@ -1046,16 +1069,16 @@
     <ID>MagicNumber:BookRecap.kt:BookRecap$26f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$280f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$28f</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap$3</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap$30</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$300</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$300f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap$30</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$30f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$32f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$330f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$34f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$370f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$38f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap$3</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$40f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$420</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap$420f</ID>
@@ -1103,14 +1126,14 @@
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1.05f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1.4f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1.7f</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$10</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$100</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1000</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1000f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$100</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$100f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1030f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$104f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1080f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$10</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$10_000</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$10f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$1140f</ID>
@@ -1133,15 +1156,15 @@
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$220f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$255</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$260f</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$3</ID>
-    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$30</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$300f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$30</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$30f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$32f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$330f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$340f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$34f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$380f</ID>
+    <ID>MagicNumber:BookRecap.kt:BookRecap.Film$3</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$40f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$42f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$44f</ID>
@@ -1165,23 +1188,270 @@
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$840f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$900f</ID>
     <ID>MagicNumber:BookRecap.kt:BookRecap.Film$90f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.01f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.02f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.032f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.03f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.045f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.05f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.065f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.06f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.08f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.10f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.12f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.15f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.16f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.18f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.1f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.25f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.28f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.32f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.35f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.375f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.3f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.42f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.44f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.45f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.46f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.48f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.49f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.51f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.52f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.54f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.55f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.56f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.58f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.59f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.62f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.63f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.65f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.68f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.72f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.75f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.76f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.77f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.78f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.7f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.82f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.84f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.85f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.86f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.8f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.92f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.955f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.95f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.97f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0.98f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$0.9f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x0028190A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x003C2814</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x00FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x0CFFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x0D28190A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x0EFFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x0FFFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x10746C64</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x12000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x12FFE6BE</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x12FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x14000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x145A4B37</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x14786A5A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x14FFE0C0</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x14FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x16FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x18FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x1A000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x1AFFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x1E000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x1F3C2814</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x211E0F05</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x22000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x22594A35</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x22603010</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x22FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x24000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x268A6A3A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x26FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x2A6A3A10</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x2E000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x2EE0A8DC</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x30000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x30FFF0D0</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x30FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x33000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x33FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x38000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x3828190A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x3A746C64</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x40000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x40FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x44FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x50463C</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x55000000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x55746C64</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x55C9A25A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x55FFB060</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x55FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x667A9A6A</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x66CFE0FF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x66FFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0x705A3510</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0xFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$0xFFFFFF</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.032f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.3f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$1.6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$100</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$100f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$104f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$10</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$10f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$110</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$118f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$120</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$120f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$12</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$12f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$135</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$14000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$140</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$140f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$14</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$14f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$150</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$150f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$15</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$160</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$16</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$16f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$180f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$18</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$18f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$190</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$2.2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$2.4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$2.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$2.6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$20000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$200</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$20</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$20f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$210</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$214</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$216</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$220</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$220f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$225</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$22</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$22f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$230</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$235</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$240</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$246</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$24</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$24f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$250</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$255</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$26000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$26</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$26f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$28</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$28f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$3.2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$3.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$30000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$300f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$30</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$30f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$31</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$32f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$34</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$34f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$35</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$360</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$36f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$38f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$3</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$3f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$40</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$40f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$420</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$420f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$44f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$46</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$46f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$48f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$4</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$5000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$520</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$55</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$56f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$5</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$600</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$60</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$60f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$64f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$66f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$6</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$70</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$70f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$72</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$74</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$74f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$760</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$7</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$7f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$80</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$86f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$8</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$8f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$9000</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$900</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$90</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$90f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot$92</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$95</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$9</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot$9f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Angle.LOW$38f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Angle.OVERHEAD$3f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Angle.SLIGHT$20f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.02f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.05f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.14f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.86f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$0.95f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$1.02f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$1.3f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$120f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$14</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$1e-6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$3f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Cam$8f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.BASKERVILLE$0.92f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Face.CARDO$1.02f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.CRIMSON$1.08f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.FUTURE$0.98f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Face.GARAMOND$1.12f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.INSTRUMENT$1.12f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.LORA$0.95f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.PLEX$0.9f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.SAGA$0.88f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Face.SPECTRAL$0.95f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.STARSHIP$0.9f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.SYSTEM$0.95f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Face.TERMINAL$0.82f</ID>
@@ -1190,33 +1460,52 @@
     <ID>MagicNumber:BookShot.kt:BookShot.Format.SQUARE$1080</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Format.STORY$1080</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Format.STORY$1920</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options$1.2f</ID>
     <ID>MagicNumber:BookShot.kt:BookShot.Options$30f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$0.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$0.6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$0.75f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$1.2f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$1.4f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$1.5f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$1.6f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$1.8f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$15f</ID>
+    <ID>MagicNumber:BookShot.kt:BookShot.Options.Companion$90f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.06f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.15f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.35f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.6f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.78f</ID>
+    <ID>MagicNumber:BookStudio.kt:0.9f</ID>
+    <ID>MagicNumber:BookStudio.kt:100</ID>
+    <ID>MagicNumber:BookStudio.kt:1600</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$100</ID>
-    <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$30</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$300</ID>
+    <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$30</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$399</ID>
-    <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$4</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$400</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$403</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$429</ID>
+    <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$4</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$5</ID>
     <ID>MagicNumber:BookWyrmTracker.kt:BookWyrmTracker$60_000</ID>
-    <ID>MagicNumber:Bookmarks.kt:100</ID>
     <ID>MagicNumber:Bookmarks.kt:1000</ID>
+    <ID>MagicNumber:Bookmarks.kt:100</ID>
     <ID>MagicNumber:CatalogsScreen.kt:0.5</ID>
     <ID>MagicNumber:CatalogsScreen.kt:0.6</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1.5</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1000</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1_000</ID>
-    <ID>MagicNumber:CatalogsScreen.kt:1_000_000</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1_000_000.0</ID>
+    <ID>MagicNumber:CatalogsScreen.kt:1_000_000</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1_000_000_000</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1e6</ID>
     <ID>MagicNumber:CatalogsScreen.kt:1e9</ID>
     <ID>MagicNumber:CatalogsScreen.kt:3</ID>
-    <ID>MagicNumber:CatalogsScreen.kt:6</ID>
-    <ID>MagicNumber:CatalogsScreen.kt:60</ID>
     <ID>MagicNumber:CatalogsScreen.kt:600</ID>
+    <ID>MagicNumber:CatalogsScreen.kt:60</ID>
+    <ID>MagicNumber:CatalogsScreen.kt:6</ID>
     <ID>MagicNumber:ComicCollections.kt:ComicCollections$1000</ID>
     <ID>MagicNumber:ComicCollections.kt:ComicCollections$1e-6</ID>
     <ID>MagicNumber:ComicCollections.kt:ComicCollections$1e-9</ID>
@@ -1257,8 +1546,8 @@
     <ID>MagicNumber:Components.kt:0xFFE0703B</ID>
     <ID>MagicNumber:Components.kt:0xFFE88A12</ID>
     <ID>MagicNumber:CopyCard.kt:1000</ID>
-    <ID>MagicNumber:CopyCard.kt:1_000_000</ID>
     <ID>MagicNumber:CopyCard.kt:1_000_000.0</ID>
+    <ID>MagicNumber:CopyCard.kt:1_000_000</ID>
     <ID>MagicNumber:CoverGrid.kt:CoverGrid$0.04f</ID>
     <ID>MagicNumber:CoverGrid.kt:CoverGrid$0.06f</ID>
     <ID>MagicNumber:CoverGrid.kt:CoverGrid$0.08f</ID>
@@ -1287,9 +1576,9 @@
     <ID>MagicNumber:CrashLog.kt:CrashLog$30</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$1_000_000</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$20</ID>
-    <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$40</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$4000</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$401</ID>
+    <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$40</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$429</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$50</ID>
     <ID>MagicNumber:CrossPointClient.kt:CrossPointClient$65535</ID>
@@ -1299,8 +1588,8 @@
     <ID>MagicNumber:Diagnostics.kt:Diagnostics$10_000_000_000L</ID>
     <ID>MagicNumber:Diagnostics.kt:Diagnostics$12</ID>
     <ID>MagicNumber:Diagnostics.kt:Diagnostics$200</ID>
-    <ID>MagicNumber:Diagnostics.kt:Diagnostics$6</ID>
     <ID>MagicNumber:Diagnostics.kt:Diagnostics$600</ID>
+    <ID>MagicNumber:Diagnostics.kt:Diagnostics$6</ID>
     <ID>MagicNumber:Diagnostics.kt:Diagnostics$80</ID>
     <ID>MagicNumber:DnfScene.kt:0.35f</ID>
     <ID>MagicNumber:DnfScene.kt:0.3f</ID>
@@ -1332,21 +1621,21 @@
     <ID>MagicNumber:DnfScene.kt:Six$4</ID>
     <ID>MagicNumber:DnfScene.kt:Six$5</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$0xFF</ID>
-    <ID>MagicNumber:DupGuard.kt:DupGuard$10</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$1000</ID>
+    <ID>MagicNumber:DupGuard.kt:DupGuard$10</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$10f</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$12f</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$16</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$24</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$255f</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$3</ID>
-    <ID>MagicNumber:DupGuard.kt:DupGuard$6</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$60</ID>
+    <ID>MagicNumber:DupGuard.kt:DupGuard$6</ID>
     <ID>MagicNumber:DupGuard.kt:DupGuard$8</ID>
     <ID>MagicNumber:EpubCfi.kt:EpubCfi$10_000</ID>
     <ID>MagicNumber:EpubCfi.kt:EpubCfi$15</ID>
-    <ID>MagicNumber:EpubCfi.kt:EpubCfi$40</ID>
     <ID>MagicNumber:EpubCfi.kt:EpubCfi$4096</ID>
+    <ID>MagicNumber:EpubCfi.kt:EpubCfi$40</ID>
     <ID>MagicNumber:EpubCfi.kt:EpubCfi$50_000</ID>
     <ID>MagicNumber:EpubCfi.kt:EpubCfi$60_000</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x09</ID>
@@ -1354,7 +1643,6 @@
     <ID>MagicNumber:EpubText.kt:EpubText$0x0B</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x0C</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x1680</ID>
-    <ID>MagicNumber:EpubText.kt:EpubText$0x20</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x2000</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x200A</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x2018</ID>
@@ -1365,13 +1653,14 @@
     <ID>MagicNumber:EpubText.kt:EpubText$0x2029</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x202F</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x205F</ID>
+    <ID>MagicNumber:EpubText.kt:EpubText$0x20</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0x3000</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0xA0</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0xAD</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$0xFEFF</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$10</ID>
-    <ID>MagicNumber:EpubText.kt:EpubText$12</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$120</ID>
+    <ID>MagicNumber:EpubText.kt:EpubText$12</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$16</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$3</ID>
     <ID>MagicNumber:EpubText.kt:EpubText$40</ID>
@@ -1379,8 +1668,8 @@
     <ID>MagicNumber:EpubText.kt:EpubText.Chapter$4</ID>
     <ID>MagicNumber:EpubText.kt:EpubText.Chapter.Companion$3</ID>
     <ID>MagicNumber:Exports.kt:Exports$0.5</ID>
-    <ID>MagicNumber:Exports.kt:Exports$100</ID>
     <ID>MagicNumber:Exports.kt:Exports$1000</ID>
+    <ID>MagicNumber:Exports.kt:Exports$100</ID>
     <ID>MagicNumber:Exports.kt:Exports$1024</ID>
     <ID>MagicNumber:Exports.kt:Exports$120</ID>
     <ID>MagicNumber:Exports.kt:Exports$2000</ID>
@@ -1390,11 +1679,10 @@
     <ID>MagicNumber:Exports.kt:Exports$404</ID>
     <ID>MagicNumber:Exports.kt:Exports$8191</ID>
     <ID>MagicNumber:Exports.kt:Exports$90</ID>
-    <ID>MagicNumber:FableTracker.kt:FableTracker$100</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$100.0</ID>
+    <ID>MagicNumber:FableTracker.kt:FableTracker$100</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$200</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$201</ID>
-    <ID>MagicNumber:FableTracker.kt:FableTracker$4</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$400</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$401</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$403</ID>
@@ -1402,8 +1690,9 @@
     <ID>MagicNumber:FableTracker.kt:FableTracker$405</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$409</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$422</ID>
-    <ID>MagicNumber:FableTracker.kt:FableTracker$5</ID>
+    <ID>MagicNumber:FableTracker.kt:FableTracker$4</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$5.0</ID>
+    <ID>MagicNumber:FableTracker.kt:FableTracker$5</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$60</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$8</ID>
     <ID>MagicNumber:FableTracker.kt:FableTracker$90</ID>
@@ -1415,8 +1704,8 @@
     <ID>MagicNumber:FinishFlow.kt:FinishFlow$5.0</ID>
     <ID>MagicNumber:FinishSheets.kt:1000</ID>
     <ID>MagicNumber:Firebase.kt:Firebase$1000</ID>
-    <ID>MagicNumber:Format.kt:Format$10</ID>
     <ID>MagicNumber:Format.kt:Format$100</ID>
+    <ID>MagicNumber:Format.kt:Format$10</ID>
     <ID>MagicNumber:Format.kt:Format$11</ID>
     <ID>MagicNumber:Format.kt:Format$13</ID>
     <ID>MagicNumber:Format.kt:Format$3</ID>
@@ -1476,15 +1765,15 @@
     <ID>MagicNumber:GadgetWidgets.kt:HighlightWidget.Companion$9f</ID>
     <ID>MagicNumber:GoodreadsEditor.kt:GoodreadsEditor$25</ID>
     <ID>MagicNumber:GoodreadsEditor.kt:GoodreadsEditor$32</ID>
-    <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$100</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$1000</ID>
+    <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$100</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$12</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$13</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$200</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$202</ID>
-    <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$3</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$3600</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$399</ID>
+    <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$3</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$401</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$403</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$405</ID>
@@ -1492,35 +1781,35 @@
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$6</ID>
     <ID>MagicNumber:GoodreadsTracker.kt:GoodreadsTracker$9</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$10</ID>
-    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$12</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$12501</ID>
+    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$12</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$13</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$15</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$16</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$2000</ID>
-    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$4</ID>
-    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$40</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$400</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$401</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$403</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$404</ID>
+    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$40</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$429</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$45</ID>
+    <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$4</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$5</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$60_000</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$60_000L</ID>
     <ID>MagicNumber:GoogleBooksTracker.kt:GoogleBooksTracker$7</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$0.8</ID>
-    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$10</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$100.0</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$1000</ID>
+    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$10</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$10_000</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$12</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$200</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$20_000</ID>
-    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$3</ID>
-    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$360</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$3600</ID>
+    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$360</ID>
+    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$3</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$400</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$401</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$403</ID>
@@ -1528,8 +1817,8 @@
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$5.0</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$500</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$599</ID>
-    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$6</ID>
     <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$60</ID>
+    <ID>MagicNumber:HardcoverTracker.kt:HardcoverTracker$6</ID>
     <ID>MagicNumber:Health.kt:Health$1000</ID>
     <ID>MagicNumber:Health.kt:Health$3</ID>
     <ID>MagicNumber:Health.kt:Health$7</ID>
@@ -1550,11 +1839,11 @@
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$30f</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$340</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$36f</ID>
-    <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$4</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$40</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$420</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$42f</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$44f</ID>
+    <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$4</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$4f</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$50f</ID>
     <ID>MagicNumber:HighlightsShare.kt:AnnotationSheet$54</ID>
@@ -1567,11 +1856,11 @@
     <ID>MagicNumber:HighlightsShelf.kt:14</ID>
     <ID>MagicNumber:HighlightsShelf.kt:4</ID>
     <ID>MagicNumber:HighlightsShelf.kt:6</ID>
-    <ID>MagicNumber:HistoryImport.kt:HistoryImport$10</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$10.0</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$1000</ID>
-    <ID>MagicNumber:HistoryImport.kt:HistoryImport$12</ID>
+    <ID>MagicNumber:HistoryImport.kt:HistoryImport$10</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$120</ID>
+    <ID>MagicNumber:HistoryImport.kt:HistoryImport$12</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$13</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$1900</ID>
     <ID>MagicNumber:HistoryImport.kt:HistoryImport$20000</ID>
@@ -1592,9 +1881,9 @@
     <ID>MagicNumber:Http.kt:Http$302</ID>
     <ID>MagicNumber:Http.kt:Http$303</ID>
     <ID>MagicNumber:Http.kt:Http$399</ID>
-    <ID>MagicNumber:Http.kt:Http$5</ID>
     <ID>MagicNumber:Http.kt:Http$502</ID>
     <ID>MagicNumber:Http.kt:Http$504</ID>
+    <ID>MagicNumber:Http.kt:Http$5</ID>
     <ID>MagicNumber:Http.kt:Http$6</ID>
     <ID>MagicNumber:Http.kt:Http$6_000</ID>
     <ID>MagicNumber:IconSwitcher.kt:IconSwitcher$28</ID>
@@ -1604,8 +1893,8 @@
     <ID>MagicNumber:Insights.kt:Insights$1000</ID>
     <ID>MagicNumber:Insights.kt:Insights$3</ID>
     <ID>MagicNumber:IssueCovers.kt:IssueCovers$1e-6</ID>
-    <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$100</ID>
     <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$100.0</ID>
+    <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$100</ID>
     <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$12</ID>
     <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$400</ID>
     <ID>MagicNumber:JellyfinTracker.kt:JellyfinTracker$401</ID>
@@ -1627,8 +1916,8 @@
     <ID>MagicNumber:KavitaTracker.kt:KavitaTracker$403</ID>
     <ID>MagicNumber:KavitaTracker.kt:KavitaTracker$404</ID>
     <ID>MagicNumber:KavitaTracker.kt:KavitaTracker$500</ID>
-    <ID>MagicNumber:KeystoreSecrets.kt:KeystoreSecrets$12</ID>
     <ID>MagicNumber:KeystoreSecrets.kt:KeystoreSecrets$128</ID>
+    <ID>MagicNumber:KeystoreSecrets.kt:KeystoreSecrets$12</ID>
     <ID>MagicNumber:KeystoreSecrets.kt:KeystoreSecrets$256</ID>
     <ID>MagicNumber:KindleClient.kt:KindleClient.Companion$8</ID>
     <ID>MagicNumber:KoHighlightSync.kt:KoHighlightSync$0.001</ID>
@@ -1668,15 +1957,15 @@
     <ID>MagicNumber:KosyncClient.kt:KosyncClient$404</ID>
     <ID>MagicNumber:Lending.kt:Lending$1000</ID>
     <ID>MagicNumber:Lending.kt:Lending$60</ID>
-    <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$10</ID>
     <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$100.0</ID>
     <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$1000L</ID>
     <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$100_000_000_000L</ID>
+    <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$10</ID>
     <ID>MagicNumber:LibbyJourney.kt:LibbyJourney$13</ID>
     <ID>MagicNumber:LibraryChecks.kt:LibraryChecks$1000</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$0.01</ID>
-    <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$120</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$1200</ID>
+    <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$120</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$1e9</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$24</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$28</ID>
@@ -1687,8 +1976,8 @@
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$45</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$6</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$80</ID>
-    <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$86</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$86400</ID>
+    <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$86</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity$88</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity.Bridge$100</ID>
     <ID>MagicNumber:LibraryRoomActivity.kt:LibraryRoomActivity.Bridge$192</ID>
@@ -1698,10 +1987,10 @@
     <ID>MagicNumber:LibraryScreen.kt:10_000_000</ID>
     <ID>MagicNumber:LibraryScreen.kt:12</ID>
     <ID>MagicNumber:LibraryScreen.kt:17</ID>
-    <ID>MagicNumber:LibraryScreen.kt:1_000</ID>
     <ID>MagicNumber:LibraryScreen.kt:1_000.0</ID>
-    <ID>MagicNumber:LibraryScreen.kt:1_000_000</ID>
+    <ID>MagicNumber:LibraryScreen.kt:1_000</ID>
     <ID>MagicNumber:LibraryScreen.kt:1_000_000.0</ID>
+    <ID>MagicNumber:LibraryScreen.kt:1_000_000</ID>
     <ID>MagicNumber:LibraryScreen.kt:3600</ID>
     <ID>MagicNumber:LibraryScreen.kt:5</ID>
     <ID>MagicNumber:LibraryScreen.kt:60</ID>
@@ -1714,26 +2003,26 @@
     <ID>MagicNumber:LibraryThingTracker.kt:LibraryThingTracker$403</ID>
     <ID>MagicNumber:LibraryThingTracker.kt:LibraryThingTracker$500</ID>
     <ID>MagicNumber:LibraryThingTracker.kt:LibraryThingTracker$599</ID>
-    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$10</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$100</ID>
+    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$10</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$13</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$401</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$429</ID>
-    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$50</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$500</ID>
+    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$50</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$599</ID>
-    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$6</ID>
     <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$600</ID>
+    <ID>MagicNumber:LiteralTracker.kt:LiteralTracker$6</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$0x3FF</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$0xFF</ID>
-    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$100</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$1000</ID>
-    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$1_000_000</ID>
+    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$100</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$1_000_000.0</ID>
+    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$1_000_000</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$25</ID>
-    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$3</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$33</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$36</ID>
+    <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$3</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$41</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$42</ID>
     <ID>MagicNumber:LiveUpdates.kt:LiveUpdates$43</ID>
@@ -1753,13 +2042,13 @@
     <ID>MagicNumber:LocalModel.kt:LocalModel$300</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$30_000</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$399</ID>
-    <ID>MagicNumber:LocalModel.kt:LocalModel$4</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$401</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$403</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$416</ID>
+    <ID>MagicNumber:LocalModel.kt:LocalModel$4</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$500</ID>
-    <ID>MagicNumber:LocalModel.kt:LocalModel$6</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$60_000</ID>
+    <ID>MagicNumber:LocalModel.kt:LocalModel$6</ID>
     <ID>MagicNumber:LocalModel.kt:LocalModel$8</ID>
     <ID>MagicNumber:MainActivity.kt:MainActivity$20</ID>
     <ID>MagicNumber:MainActivity.kt:MainActivity$33</ID>
@@ -1783,8 +2072,8 @@
     <ID>MagicNumber:ManualBooks.kt:Isbn$12</ID>
     <ID>MagicNumber:ManualBooks.kt:Isbn$13</ID>
     <ID>MagicNumber:ManualBooks.kt:Isbn$20000.0</ID>
-    <ID>MagicNumber:ManualBooks.kt:Isbn$3</ID>
     <ID>MagicNumber:ManualBooks.kt:Isbn$30.0</ID>
+    <ID>MagicNumber:ManualBooks.kt:Isbn$3</ID>
     <ID>MagicNumber:ManualBooks.kt:Isbn$4</ID>
     <ID>MagicNumber:ManualBooks.kt:Isbn$9</ID>
     <ID>MagicNumber:ManualBooks.kt:ManualBooks$100</ID>
@@ -1804,16 +2093,16 @@
     <ID>MagicNumber:Matcher.kt:Matcher$0.3</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$0.5</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$0.7</ID>
-    <ID>MagicNumber:Matcher.kt:Matcher$0.8</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$0.85</ID>
+    <ID>MagicNumber:Matcher.kt:Matcher$0.8</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$128</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$3</ID>
     <ID>MagicNumber:Matcher.kt:Matcher$60</ID>
     <ID>MagicNumber:MicroblogTracker.kt:MicroblogTracker$401</ID>
     <ID>MagicNumber:MicroblogTracker.kt:MicroblogTracker$403</ID>
     <ID>MagicNumber:MicroblogTracker.kt:MicroblogTracker$404</ID>
-    <ID>MagicNumber:MihonBackup.kt:MihonBackup$100</ID>
     <ID>MagicNumber:MihonBackup.kt:MihonBackup$1000</ID>
+    <ID>MagicNumber:MihonBackup.kt:MihonBackup$100</ID>
     <ID>MagicNumber:MihonBackup.kt:MihonBackup$16</ID>
     <ID>MagicNumber:MihonBackup.kt:MihonBackup$18</ID>
     <ID>MagicNumber:MihonBackup.kt:MihonBackup$3</ID>
@@ -1865,8 +2154,8 @@
     <ID>MagicNumber:MoonReaderClient.kt:MoonReaderClient.Companion$12</ID>
     <ID>MagicNumber:MoonReaderClient.kt:MoonReaderClient.Companion$14</ID>
     <ID>MagicNumber:MoonSync.kt:MoonSync$0.001</ID>
-    <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$10</ID>
     <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$1000</ID>
+    <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$10</ID>
     <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$128</ID>
     <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$2_592_000</ID>
     <ID>MagicNumber:MyAnimeList.kt:MyAnimeList$400</ID>
@@ -1887,22 +2176,22 @@
     <ID>MagicNumber:Opds.kt:Opds$300</ID>
     <ID>MagicNumber:Opds.kt:Opds$399</ID>
     <ID>MagicNumber:Opds.kt:Opds$3_600_000</ID>
-    <ID>MagicNumber:Opds.kt:Opds$4</ID>
     <ID>MagicNumber:Opds.kt:Opds$401</ID>
     <ID>MagicNumber:Opds.kt:Opds$403</ID>
     <ID>MagicNumber:Opds.kt:Opds$404</ID>
+    <ID>MagicNumber:Opds.kt:Opds$4</ID>
     <ID>MagicNumber:Opds.kt:Opds$5</ID>
-    <ID>MagicNumber:Opds.kt:Opds$6</ID>
     <ID>MagicNumber:Opds.kt:Opds$60</ID>
     <ID>MagicNumber:Opds.kt:Opds$60_000</ID>
+    <ID>MagicNumber:Opds.kt:Opds$6</ID>
     <ID>MagicNumber:OpenLibrary.kt:OpenLibrary$10</ID>
     <ID>MagicNumber:OpenLibrary.kt:OpenLibrary$13</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$100</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$13</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$20</ID>
-    <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$3</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$300</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$399</ID>
+    <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$3</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$401</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$403</ID>
     <ID>MagicNumber:OpenLibraryTracker.kt:OpenLibraryTracker$404</ID>
@@ -1932,18 +2221,18 @@
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$160</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$200</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$201</ID>
-    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$3</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$39</ID>
-    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$40</ID>
+    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$3</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$400</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$401</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$403</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$404</ID>
+    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$40</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$422</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$499</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$5.0</ID>
-    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$6</ID>
     <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$60</ID>
+    <ID>MagicNumber:PageboundTracker.kt:PageboundTracker$6</ID>
     <ID>MagicNumber:Palette.kt:Palette$0.004f</ID>
     <ID>MagicNumber:Palette.kt:Palette$0.01f</ID>
     <ID>MagicNumber:Palette.kt:Palette$0.03928</ID>
@@ -1993,12 +2282,12 @@
     <ID>MagicNumber:Palette.kt:Palette$8</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$1000</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$24</ID>
-    <ID>MagicNumber:PhoneLink.kt:PhoneLink$3</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$3000</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$3600L</ID>
+    <ID>MagicNumber:PhoneLink.kt:PhoneLink$3</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$512</ID>
-    <ID>MagicNumber:PhoneLink.kt:PhoneLink$6</ID>
     <ID>MagicNumber:PhoneLink.kt:PhoneLink$60</ID>
+    <ID>MagicNumber:PhoneLink.kt:PhoneLink$6</ID>
     <ID>MagicNumber:Physics.kt:0.12f</ID>
     <ID>MagicNumber:Physics.kt:0.32f</ID>
     <ID>MagicNumber:Physics.kt:0.45f</ID>
@@ -2025,21 +2314,21 @@
     <ID>MagicNumber:Physics.kt:PullToAct$0.85f</ID>
     <ID>MagicNumber:Physics.kt:PullToAct$2.2f</ID>
     <ID>MagicNumber:Physics.kt:PullToAct$9f</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$10</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$1000</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$10</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$12</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$20</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$3</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$300</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$4</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$40</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$3</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$400</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$40</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$45</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$5</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$4</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$50</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$6</ID>
-    <ID>MagicNumber:PostBooks.kt:PostBooks$60</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$5</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$600</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$60</ID>
+    <ID>MagicNumber:PostBooks.kt:PostBooks$6</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$8</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$90</ID>
     <ID>MagicNumber:PostBooks.kt:PostBooks$92</ID>
@@ -2072,8 +2361,8 @@
     <ID>MagicNumber:Posters.kt:Ink$16f</ID>
     <ID>MagicNumber:Posters.kt:Ink$24</ID>
     <ID>MagicNumber:Posters.kt:Ink$24f</ID>
-    <ID>MagicNumber:Posters.kt:Ink$255</ID>
     <ID>MagicNumber:Posters.kt:Ink$255.0</ID>
+    <ID>MagicNumber:Posters.kt:Ink$255</ID>
     <ID>MagicNumber:Posters.kt:Ink$26f</ID>
     <ID>MagicNumber:Posters.kt:Ink$3</ID>
     <ID>MagicNumber:Posters.kt:Ink$4f</ID>
@@ -2099,8 +2388,8 @@
     <ID>MagicNumber:QuickDetails.kt:QuickDetails$0.5</ID>
     <ID>MagicNumber:QuickDetails.kt:QuickDetails$200</ID>
     <ID>MagicNumber:QuickDetails.kt:QuickDetails$20_000</ID>
-    <ID>MagicNumber:QuickDetails.kt:QuickDetails$4</ID>
     <ID>MagicNumber:QuickDetails.kt:QuickDetails$420</ID>
+    <ID>MagicNumber:QuickDetails.kt:QuickDetails$4</ID>
     <ID>MagicNumber:QuickDetails.kt:QuickDetails$5.0</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$0.001f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$0.04f</ID>
@@ -2164,79 +2453,79 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$1.2f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$1.45f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$1.6f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$10</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$100</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$100f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$104f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$105f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$108f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$10</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$10f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$11</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$110</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$110f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$112f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$113f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$118f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$11</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$11f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$12</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$120</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$120f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$124f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$1252f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$125f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$128f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$12</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$12f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$13</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$130f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$136f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$138f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$13</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$13f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$14</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$140</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$140f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$142f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$145f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$14</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$14f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$150</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$150f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$155f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$156f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$16</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$160</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$160f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$162f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$165</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$166f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$16</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$16f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$170</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$170f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$176f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$178f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$18</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$180</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$180f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$187f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$18</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$18f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$190f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$192f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$196f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$2.5f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$20</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$200</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$200f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$205f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$207f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$20</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$20f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$210f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$212f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$215</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$22</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$220f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$22</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$22f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$230f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$23f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$24</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$240f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$24</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$24f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$250f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$255</ID>
@@ -2249,7 +2538,6 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$28f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$290f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$2f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$3</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$300f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$30f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$310f</ID>
@@ -2261,14 +2549,14 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$360f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$36f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$378f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$38</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$380f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$382f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$38</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$38f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$3</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$3f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$4</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$40</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$400f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$40</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$40f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$420f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$42f</ID>
@@ -2279,11 +2567,11 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$46f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$480f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$48f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$4</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$4f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$5</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$5.72f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$50</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$500f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$50</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$50f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$520f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$52f</ID>
@@ -2293,15 +2581,15 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$560f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$56f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$58f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$6</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$60</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$5</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$600f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$60</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$60f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$620f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$64f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$66f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$6</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$6f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$7</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$70</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$70f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$72f</ID>
@@ -2309,20 +2597,21 @@
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$760f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$76f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$78f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$7</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$7f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$8</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$80f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$820f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$84f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$85f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$86_400_000L</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$86f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$8</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$8f</ID>
-    <ID>MagicNumber:QuoteCard.kt:QuoteCard$9</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$90</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$90f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$92f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$96f</ID>
+    <ID>MagicNumber:QuoteCard.kt:QuoteCard$9</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard$9f</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard.Size.POST$1350</ID>
     <ID>MagicNumber:QuoteCard.kt:QuoteCard.Size.SQUARE$1080</ID>
@@ -2428,10 +2717,10 @@
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$22f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$24f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$255</ID>
-    <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$3</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$30f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$32f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$36f</ID>
+    <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$3</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$4f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$50f</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Scene$60f</ID>
@@ -2444,8 +2733,8 @@
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Shape.SQUARE$1080</ID>
     <ID>MagicNumber:QuoteVideo.kt:QuoteVideo.Shape.STORY$1920</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$0.98</ID>
-    <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$100</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$1000</ID>
+    <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$100</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$200</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$200_000_000</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$300</ID>
@@ -2456,8 +2745,8 @@
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$429</ID>
     <ID>MagicNumber:ReadestTracker.kt:ReadestTracker$500</ID>
     <ID>MagicNumber:ReadingApps.kt:0.05</ID>
-    <ID>MagicNumber:ReadingApps.kt:100</ID>
     <ID>MagicNumber:ReadingApps.kt:100.0</ID>
+    <ID>MagicNumber:ReadingApps.kt:100</ID>
     <ID>MagicNumber:ReadingApps.kt:25</ID>
     <ID>MagicNumber:ReadingApps.kt:3</ID>
     <ID>MagicNumber:ReadingApps.kt:3_600_000</ID>
@@ -2470,14 +2759,14 @@
     <ID>MagicNumber:ReadingExport.kt:ReadingExport$26</ID>
     <ID>MagicNumber:ReadingMode.kt:ReadingMode$0.02</ID>
     <ID>MagicNumber:ReadingMode.kt:ReadingMode$1.02</ID>
-    <ID>MagicNumber:ReadingMode.kt:ReadingMode$3</ID>
     <ID>MagicNumber:ReadingMode.kt:ReadingMode$3.5</ID>
     <ID>MagicNumber:ReadingMode.kt:ReadingMode$32000</ID>
+    <ID>MagicNumber:ReadingMode.kt:ReadingMode$3</ID>
     <ID>MagicNumber:ReadingMode.kt:ReadingMode$9000</ID>
     <ID>MagicNumber:ReadingSessions.kt:ReadingSessions$1000</ID>
     <ID>MagicNumber:ReadingSessions.kt:ReadingSessions$3600</ID>
-    <ID>MagicNumber:ReadingSessions.kt:ReadingSessions$6</ID>
     <ID>MagicNumber:ReadingSessions.kt:ReadingSessions$60.0</ID>
+    <ID>MagicNumber:ReadingSessions.kt:ReadingSessions$6</ID>
     <ID>MagicNumber:ReadingStats.kt:ReadingStats.Companion$1000</ID>
     <ID>MagicNumber:ReadwiseReaderTracker.kt:ReadwiseReaderTracker$0.0005</ID>
     <ID>MagicNumber:ReadwiseReaderTracker.kt:ReadwiseReaderTracker$0.98</ID>
@@ -2504,24 +2793,24 @@
     <ID>MagicNumber:SameBook.kt:SameBook$12</ID>
     <ID>MagicNumber:SameBook.kt:SameBook$4</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$0.8</ID>
-    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$10</ID>
-    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$100</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$100.0</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$1000</ID>
+    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$100</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$100_000_000_000L</ID>
+    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$10</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$12</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$16</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$200</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$201</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$20_000</ID>
-    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$3</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$30</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$3600L</ID>
-    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$40</ID>
+    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$3</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$400</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$401</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$404</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$409</ID>
+    <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$40</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$422</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$429</ID>
     <ID>MagicNumber:SeekquelTracker.kt:SeekquelTracker$500</ID>
@@ -2539,19 +2828,19 @@
     <ID>MagicNumber:ServicesManga.kt:1e-6</ID>
     <ID>MagicNumber:ServicesSources.kt:3</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$100</ID>
-    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$12</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$120</ID>
+    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$12</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$14</ID>
-    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$16</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$160</ID>
+    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$16</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$18</ID>
-    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$20</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$200</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$204</ID>
+    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$20</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$220</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$3</ID>
-    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$80</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$800</ID>
+    <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$80</ID>
     <ID>MagicNumber:SffArticleReader.kt:SffArticleReader$85</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$0.45</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$0.55</ID>
@@ -2568,23 +2857,23 @@
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$2.5</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$20</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$28</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$3</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$3.0</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$3.2</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$30</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$4</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$3</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$4.0</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$40</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$420</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$5</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$4</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$5.0</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$6</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$5</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$6.0</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$60</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$7</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$6</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$7.0</ID>
-    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$8</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$7</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$8.0</ID>
+    <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$8</ID>
     <ID>MagicNumber:SffArtifactAi.kt:SffArtifactAi$9.5</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.03f</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.045f</ID>
@@ -2596,44 +2885,44 @@
     <ID>MagicNumber:SffChart.kt:SffChart$0.2f</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.5</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.5f</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$0.8</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.85</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$0.9</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$0.8</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.94f</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.95f</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$0.97f</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$0.9</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$1.6</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$10</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$100</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$100.0</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$100</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$10</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$180</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$20</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$200</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$20</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$24.0</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$3</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$30</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$350</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$3600</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$3600.0</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$3600</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$3</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$400</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$50</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$6</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$60</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$600</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$60</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$6</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$75</ID>
-    <ID>MagicNumber:SffChart.kt:SffChart$8</ID>
     <ID>MagicNumber:SffChart.kt:SffChart$8.0</ID>
-    <ID>MagicNumber:SffFeed.kt:SffFeed$10</ID>
+    <ID>MagicNumber:SffChart.kt:SffChart$8</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$10.0</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$1000</ID>
+    <ID>MagicNumber:SffFeed.kt:SffFeed$10</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$120.0</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$20.0</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$24.0</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$3</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$400</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$6</ID>
-    <ID>MagicNumber:SffFeed.kt:SffFeed$7</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$72.0</ID>
+    <ID>MagicNumber:SffFeed.kt:SffFeed$7</ID>
     <ID>MagicNumber:SffFeed.kt:SffFeed$86_400</ID>
     <ID>MagicNumber:SffRadar.kt:SffRadar$1000</ID>
     <ID>MagicNumber:SffRadar.kt:SffRadar$14</ID>
@@ -2663,22 +2952,22 @@
     <ID>MagicNumber:SffSocials.kt:SffSocials$1000</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$12</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$16</ID>
-    <ID>MagicNumber:SffSocials.kt:SffSocials$3</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$320</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$340</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$360</ID>
+    <ID>MagicNumber:SffSocials.kt:SffSocials$3</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$4</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$90</ID>
     <ID>MagicNumber:SffSocials.kt:SffSocials$92</ID>
-    <ID>MagicNumber:SffSources.kt:SffSources$10</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$1000</ID>
+    <ID>MagicNumber:SffSources.kt:SffSources$10</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$20</ID>
-    <ID>MagicNumber:SffSources.kt:SffSources$3</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$300</ID>
+    <ID>MagicNumber:SffSources.kt:SffSources$3</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$4</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$5</ID>
-    <ID>MagicNumber:SffSources.kt:SffSources$8</ID>
     <ID>MagicNumber:SffSources.kt:SffSources$800</ID>
+    <ID>MagicNumber:SffSources.kt:SffSources$8</ID>
     <ID>MagicNumber:ShareActivity.kt:ShareActivity$600</ID>
     <ID>MagicNumber:ShareJobs.kt:ShareWorker$29</ID>
     <ID>MagicNumber:SheetGuard.kt:SheetGuard$0.85f</ID>
@@ -2727,9 +3016,9 @@
     <ID>MagicNumber:ShelfprintTools.kt:30f</ID>
     <ID>MagicNumber:ShelfprintTools.kt:32f</ID>
     <ID>MagicNumber:ShelfprintTools.kt:4f</ID>
-    <ID>MagicNumber:ShelfprintTools.kt:5</ID>
     <ID>MagicNumber:ShelfprintTools.kt:50f</ID>
     <ID>MagicNumber:ShelfprintTools.kt:56f</ID>
+    <ID>MagicNumber:ShelfprintTools.kt:5</ID>
     <ID>MagicNumber:ShelfprintTools.kt:6f</ID>
     <ID>MagicNumber:ShelfprintTools.kt:76f</ID>
     <ID>MagicNumber:ShelfprintTools.kt:78f</ID>
@@ -2783,26 +3072,26 @@
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$200</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$2_000</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$3600</ID>
-    <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$40</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$400</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$401</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$403</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$404</ID>
+    <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$40</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$429</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$500</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$60</ID>
     <ID>MagicNumber:SpotifyTracker.kt:SpotifyTracker$8</ID>
     <ID>MagicNumber:Startup.kt:Startup$24</ID>
     <ID>MagicNumber:StorageCard.kt:1000</ID>
-    <ID>MagicNumber:StorageCard.kt:1_000_000</ID>
     <ID>MagicNumber:StorageCard.kt:1_000_000.0</ID>
-    <ID>MagicNumber:StorageCard.kt:1_000_000_000</ID>
+    <ID>MagicNumber:StorageCard.kt:1_000_000</ID>
     <ID>MagicNumber:StorageCard.kt:1_000_000_000.0</ID>
+    <ID>MagicNumber:StorageCard.kt:1_000_000_000</ID>
     <ID>MagicNumber:Store.kt:Store$10</ID>
     <ID>MagicNumber:Store.kt:Store.Codec$260</ID>
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$0.1</ID>
-    <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$100</ID>
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$1000</ID>
+    <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$100</ID>
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$200</ID>
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$302</ID>
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker$303</ID>
@@ -2817,8 +3106,8 @@
     <ID>MagicNumber:StoryGraphTracker.kt:StoryGraphTracker.DateForm$3</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$0.01</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$0.02</ID>
-    <ID>MagicNumber:SyncEngine.kt:SyncEngine$1000</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$1000.0</ID>
+    <ID>MagicNumber:SyncEngine.kt:SyncEngine$1000</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$10_000</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$1_000_000</ID>
     <ID>MagicNumber:SyncEngine.kt:SyncEngine$3</ID>
@@ -2833,21 +3122,21 @@
     <ID>MagicNumber:SyncEngineKoreader.kt:0.0005</ID>
     <ID>MagicNumber:SyncEngineKoreader.kt:1000</ID>
     <ID>MagicNumber:SyncEngineKoreader.kt:120</ID>
-    <ID>MagicNumber:SyncEngineKoreader.kt:40</ID>
     <ID>MagicNumber:SyncEngineKoreader.kt:400</ID>
+    <ID>MagicNumber:SyncEngineKoreader.kt:40</ID>
     <ID>MagicNumber:SyncEngineKoreader.kt:6</ID>
     <ID>MagicNumber:SyncEngineKoreader.kt:8</ID>
     <ID>MagicNumber:SyncEngineManga.kt:0.001</ID>
     <ID>MagicNumber:SyncEngineManga.kt:0xffffffffL</ID>
     <ID>MagicNumber:SyncEngineManga.kt:1000</ID>
-    <ID>MagicNumber:SyncEngineManga.kt:36</ID>
     <ID>MagicNumber:SyncEngineManga.kt:3600</ID>
+    <ID>MagicNumber:SyncEngineManga.kt:36</ID>
     <ID>MagicNumber:SyncEnginePull.kt:0.001</ID>
     <ID>MagicNumber:SyncEnginePull.kt:0.005</ID>
-    <ID>MagicNumber:SyncEnginePull.kt:100</ID>
     <ID>MagicNumber:SyncEnginePull.kt:1000</ID>
-    <ID>MagicNumber:SyncEnginePull.kt:3</ID>
+    <ID>MagicNumber:SyncEnginePull.kt:100</ID>
     <ID>MagicNumber:SyncEnginePull.kt:3600</ID>
+    <ID>MagicNumber:SyncEnginePull.kt:3</ID>
     <ID>MagicNumber:SyncEnginePull.kt:40</ID>
     <ID>MagicNumber:SyncEnginePull.kt:50</ID>
     <ID>MagicNumber:SyncEnginePull.kt:6</ID>
@@ -2865,23 +3154,23 @@
     <ID>MagicNumber:SyncWorker.kt:Notices$100</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$200</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$299</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$3</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$300</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$33</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$3600</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$4</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$49</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$3</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$499</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$5</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$50</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$49</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$4</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$500</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$70</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$50</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$5</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$700</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$70</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$72</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$80</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$800</ID>
-    <ID>MagicNumber:SyncWorker.kt:Notices$90</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$80</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$900</ID>
+    <ID>MagicNumber:SyncWorker.kt:Notices$90</ID>
     <ID>MagicNumber:SyncWorker.kt:Notices$950</ID>
     <ID>MagicNumber:Theme.kt:CpColors$0x40000000</ID>
     <ID>MagicNumber:Theme.kt:CpColors$0xFF0E0509</ID>
@@ -2894,14 +3183,14 @@
     <ID>MagicNumber:Theme.kt:CpColors$0xFFD9D5C6</ID>
     <ID>MagicNumber:Theme.kt:CpColors$0xFFF7EAD9</ID>
     <ID>MagicNumber:Theme.kt:CpColors$0xFFFFFFFF</ID>
-    <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$100</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$1000</ID>
+    <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$100</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$12</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$17</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$21</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$24</ID>
-    <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$3</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$30</ID>
+    <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$3</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$40</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$5</ID>
     <ID>MagicNumber:ThreadsAuto.kt:ThreadsAuto$60</ID>
@@ -2924,40 +3213,40 @@
     <ID>MagicNumber:TodayEdition.kt:0.85f</ID>
     <ID>MagicNumber:TodayEdition.kt:Cloth$0.5f</ID>
     <ID>MagicNumber:TodayEdition.kt:Cloth$10</ID>
-    <ID>MagicNumber:Tracker.kt:100</ID>
     <ID>MagicNumber:Tracker.kt:100.0</ID>
+    <ID>MagicNumber:Tracker.kt:100</ID>
     <ID>MagicNumber:Tracker.kt:160</ID>
     <ID>MagicNumber:Tracker.kt:8</ID>
-    <ID>MagicNumber:Tracker.kt:Tracker$100</ID>
     <ID>MagicNumber:Tracker.kt:Tracker$100.0</ID>
+    <ID>MagicNumber:Tracker.kt:Tracker$100</ID>
     <ID>MagicNumber:Tracker.kt:Tracker$5.0</ID>
     <ID>MagicNumber:UpcomingPosts.kt:UpcomingPosts$1000</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$10</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$100</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$1000</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$100</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$10</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$13</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$3</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$30</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$31</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$317</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$31</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$320</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$3</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$3_500</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$4</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$401</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$403</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$4</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$5</ID>
-    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$8</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$86_400L</ID>
+    <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$8</ID>
     <ID>MagicNumber:UpcomingSff.kt:UpcomingSff$9</ID>
-    <ID>MagicNumber:WaitingRoom.kt:1_000</ID>
     <ID>MagicNumber:WaitingRoom.kt:1_000.0</ID>
-    <ID>MagicNumber:WaitingRoom.kt:1_000_000</ID>
+    <ID>MagicNumber:WaitingRoom.kt:1_000</ID>
     <ID>MagicNumber:WaitingRoom.kt:1_000_000.0</ID>
+    <ID>MagicNumber:WaitingRoom.kt:1_000_000</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$0.5</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$0.7</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$0.95</ID>
-    <ID>MagicNumber:WebNovels.kt:WebNovels$10</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$1000</ID>
+    <ID>MagicNumber:WebNovels.kt:WebNovels$10</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$200</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$3</ID>
     <ID>MagicNumber:WebNovels.kt:WebNovels$403</ID>
@@ -2984,8 +3273,8 @@
     <ID>MagicNumber:Wrapped.kt:Wrapped$1.05f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$1.35f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$1.3f</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$10</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$100f</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$10</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$10f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$110</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$110f</ID>
@@ -3027,7 +3316,6 @@
     <ID>MagicNumber:Wrapped.kt:Wrapped$270f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$28f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$290f</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$3</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$300f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$30f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$32f</ID>
@@ -3039,10 +3327,10 @@
     <ID>MagicNumber:Wrapped.kt:Wrapped$36f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$380</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$38f</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$3</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$3f</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$4</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$40</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$400f</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$40</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$40f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$420f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$42f</ID>
@@ -3051,14 +3339,15 @@
     <ID>MagicNumber:Wrapped.kt:Wrapped$470f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$480f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$48f</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$4</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$4f</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$5</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$50f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$52f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$540f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$54f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$560f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$56f</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$5</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$600f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$60f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$620f</ID>
@@ -3076,8 +3365,8 @@
     <ID>MagicNumber:Wrapped.kt:Wrapped$84f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$88f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$8f</ID>
-    <ID>MagicNumber:Wrapped.kt:Wrapped$90</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$900</ID>
+    <ID>MagicNumber:Wrapped.kt:Wrapped$90</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$90f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$92f</ID>
     <ID>MagicNumber:Wrapped.kt:Wrapped$96f</ID>
@@ -3087,14 +3376,14 @@
     <ID>MagicNumber:YearSet.kt:0x55000000</ID>
     <ID>MagicNumber:YearSet.kt:1.2f</ID>
     <ID>MagicNumber:YearSet.kt:1.3f</ID>
-    <ID>MagicNumber:YearSet.kt:10</ID>
     <ID>MagicNumber:YearSet.kt:10.0</ID>
     <ID>MagicNumber:YearSet.kt:100</ID>
     <ID>MagicNumber:YearSet.kt:100f</ID>
+    <ID>MagicNumber:YearSet.kt:10</ID>
     <ID>MagicNumber:YearSet.kt:10f</ID>
     <ID>MagicNumber:YearSet.kt:112f</ID>
-    <ID>MagicNumber:YearSet.kt:12</ID>
     <ID>MagicNumber:YearSet.kt:120f</ID>
+    <ID>MagicNumber:YearSet.kt:12</ID>
     <ID>MagicNumber:YearSet.kt:12f</ID>
     <ID>MagicNumber:YearSet.kt:144f</ID>
     <ID>MagicNumber:YearSet.kt:14f</ID>
@@ -3115,10 +3404,10 @@
     <ID>MagicNumber:YearSet.kt:32f</ID>
     <ID>MagicNumber:YearSet.kt:34f</ID>
     <ID>MagicNumber:YearSet.kt:3f</ID>
-    <ID>MagicNumber:YearSet.kt:4</ID>
     <ID>MagicNumber:YearSet.kt:40f</ID>
     <ID>MagicNumber:YearSet.kt:44f</ID>
     <ID>MagicNumber:YearSet.kt:46f</ID>
+    <ID>MagicNumber:YearSet.kt:4</ID>
     <ID>MagicNumber:YearSet.kt:50f</ID>
     <ID>MagicNumber:YearSet.kt:60f</ID>
     <ID>MagicNumber:YearSet.kt:6f</ID>
@@ -3210,26 +3499,103 @@
     <ID>MaxLineLength:BookRecap.kt:listOfNotNull(d.days?.let { "$it day" + if (it == 1) "" else "s" }, d.pages?.let { "$it pages" }, d.highlights.takeIf { it &gt; 0 }?.let { "$it highlight" + if (it == 1) "" else "s" }, d.rating?.let { "your stars" })</ID>
     <ID>MaxLineLength:BookRecap.kt:said = when (QuoteCard.postToThreads(context, all.first(), caption)) { "app" -&gt; "Opened in Threads (connect Threads under Sync to post all of them at once)"; "web" -&gt; "Threads opened in the browser"; else -&gt; "Couldn't open Threads" }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Ink</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Bedside, late", 0xFFFFC98A.toInt(), 0xFF2A2420.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.BEDSHEET, Paper.CREAM, strength = 0.9f, warmth = 0.95f, pos = 0.4f).copy(room = Room.BEDROOM, roomView = 0.28f, exposure = -0.25f, vignette = 0.8f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Café corner", 0xFFE0A86A.toInt(), 0xFF2E2018.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.DARK, Paper.IVORY, strength = 0.75f, warmth = 0.85f, pos = 0.2f).copy(room = Room.CAFE, roomView = 0.34f, roomBlur = 0.8f, angle = Angle.SLIGHT, coffeeRing = true) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Candlelit study", 0xFFFFB347.toInt(), 0xFF1B0D1E.toInt(), everyday = true) { it.scene(Light.CANDLE, Desk.VELVET, Paper.AGED, strength = 0.9f, warmth = 0.95f, pos = -0.3f).copy(vignette = 0.9f, exposure = -0.15f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("City at night", 0xFF7AC8FF.toInt(), 0xFF0C1024.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.SLATE, Paper.CREAM, strength = 0.85f, warmth = 0.7f, pos = -0.5f).copy(room = Room.NIGHT_CITY, roomView = 0.36f, roomBlur = 0.7f, angle = Angle.SLIGHT, exposure = -0.2f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Deep space", 0xFF3A2A6E.toInt(), 0xFF05060C.toInt(), setOf("ORBIT")) { it.scene(Light.MOON, Desk.SPACE, Paper.WHITE, Air.STARS, Tint.VIOLET, strength = 0.6f, softness = 0.8f, warmth = 0.2f).copy(markColor = MarkColor.PURPLE) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Desert planet", 0xFFFFB066.toInt(), 0xFF8A4A1E.toInt(), setOf("ORBIT", "CHRONOS")) { it.scene(Light.SUNBEAM, Desk.SAND, Paper.AGED, Air.DUST, strength = 0.95f, softness = 0.35f, warmth = 1f, angle = -55f).copy(markColor = MarkColor.ORANGE) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Dragon's hoard", 0xFFFFC94A.toInt(), 0xFF5A1A0A.toInt(), setOf("CITADEL")) { it.scene(Light.CANDLE, Desk.STONE, Paper.AGED, Air.EMBERS, Tint.AMBER, strength = 0.9f, warmth = 1f, pos = 0.4f).copy(markColor = MarkColor.GOLD) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Dungeon crawl", 0xFFFF8A3C.toInt(), 0xFF141414.toInt(), setOf("SPIRE")) { it.scene(Light.CANDLE, Desk.STONE, Paper.CREAM, Air.EMBERS, strength = 0.95f, softness = 0.5f, warmth = 0.95f, pos = 0.6f).copy(markColor = MarkColor.ORANGE) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Eldritch", 0xFF7DFFB0.toInt(), 0xFF0C1A12.toInt(), setOf("VOID")) { it.scene(Light.WINDOW, Desk.DARK, Paper.AGED, Air.DUST, Tint.EMERALD, strength = 0.85f, softness = 0.8f, warmth = 0.2f, angle = 20f).copy(markColor = MarkColor.GREEN, focus = 0.7f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Elven glade", 0xFFC8F0B4.toInt(), 0xFF2E4A2A.toInt(), setOf("CITADEL")) { it.scene(Light.LEAVES, Desk.OAK, Paper.IVORY, Air.DUST, Tint.EMERALD, strength = 0.7f, softness = 0.6f, warmth = 0.4f, angle = -20f).copy(markColor = MarkColor.GREEN) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Espresso bar", 0xFFB08060.toInt(), 0xFF121010.toInt(), everyday = true) { it.scene(Light.SUNBEAM, Desk.MARBLE, Paper.CREAM, strength = 0.75f, softness = 0.4f, warmth = 0.75f, angle = 35f).copy(book = Book.PRINTED, coffeeRing = true, room = Room.CAFE, roomView = 0.25f, angle = Angle.SLIGHT) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Flash at night", 0xFFF4F7FF.toInt(), 0xFF1A1918.toInt(), everyday = true) { it.scene(Light.FLASH, Desk.BLACK, Paper.WHITE, strength = 0.9f, softness = 0.2f, warmth = 0.2f).copy(shadowLength = 0.2f, shadowSoft = 0.15f, shadowDark = 0.8f, angle = Angle.OVERHEAD, filmGrain = 0.35f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Frozen north", 0xFFE8F4FF.toInt(), 0xFF5A7088.toInt(), setOf("CITADEL", "VOID")) { it.scene(Light.WINDOW, Desk.STONE, Paper.WHITE, Air.SNOW, Tint.ICE, strength = 0.65f, softness = 0.7f, warmth = 0.1f, angle = 6f).copy(markColor = MarkColor.BLUE) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Gallery white", 0xFFFFFFFF.toInt(), 0xFFDCD6CC.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.PLAIN, Paper.COLD_PRESS, strength = 0.4f, softness = 0.95f, warmth = 0.4f).copy(room = Room.LIGHT, roomView = 0.3f, vignette = 0.15f, book = Book.PRINTED, finish = Finish.TAPED) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Garden bench", 0xFFCFE0B4.toInt(), 0xFF6E4931.toInt(), everyday = true) { it.scene(Light.LEAVES, Desk.WALNUT, Paper.IVORY, strength = 0.8f, softness = 0.5f, warmth = 0.6f, angle = -25f).copy(haze = 0.25f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Golden hour", 0xFFFFC46B.toInt(), 0xFF94612D.toInt(), everyday = true) { it.scene(Light.SUNBEAM, Desk.HONEY, Paper.IVORY, strength = 0.85f, softness = 0.5f, warmth = 0.95f, angle = -45f, pos = 0f).copy(dayTime = 0.82f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Golden page", 0xFFFFD08A.toInt(), 0xFF94612D.toInt(), everyday = true) { it.scene(Light.SUNBEAM, Desk.HONEY, Paper.IVORY, strength = 0.85f, softness = 0.5f, warmth = 0.95f, angle = -45f).copy(mode = Mode.QUOTE, italic = true, zoom = 1.6f, focus = 0.3f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Green room", 0xFFB9D3A8.toInt(), 0xFF4E7A44.toInt(), everyday = true) { it.scene(Light.LEAVES, Desk.CONCRETE, Paper.WHITE, strength = 0.7f, softness = 0.6f, warmth = 0.5f, angle = 20f).copy(room = Room.PLANTS, roomView = 0.3f, angle = Angle.SLIGHT) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Grimdark keep", 0xFF8A9099.toInt(), 0xFF1A1A1E.toInt(), setOf("CITADEL", "VOID")) { it.scene(Light.MOON, Desk.STONE, Paper.AGED, Air.EMBERS, strength = 0.9f, softness = 0.7f, warmth = 0.1f, angle = 12f).copy(markColor = MarkColor.RED, focus = 0.6f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Lazy Sunday", 0xFFF4F1EA.toInt(), 0xFFCFC8BC.toInt(), everyday = true) { it.scene(Light.WINDOW, Desk.BEDSHEET, Paper.WHITE, strength = 0.5f, softness = 0.7f, warmth = 0.5f, angle = -15f).copy(angle = Angle.OVERHEAD) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Library desk", 0xFFC6914F.toInt(), 0xFF24180F.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.LEATHER, Paper.AGED, strength = 0.85f, warmth = 0.9f, pos = -0.2f).copy(room = Room.BOOKSHELF, roomView = 0.26f, roomBlur = 0.75f, angle = Angle.SLIGHT) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Midnight pen", 0xFF2A2F35.toInt(), 0xFF070707.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.BLACK, Paper.CREAM, strength = 0.95f, softness = 0.35f, warmth = 0.8f, pos = 0f).copy(vignette = 1f, book = Book.PRINTED, cardDark = true) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Morning blinds", 0xFFF6E7C1.toInt(), 0xFFB88D60.toInt(), everyday = true) { it.scene(Light.BLINDS, Desk.OAK, Paper.CREAM, strength = 0.7f, softness = 0.45f, warmth = 0.45f, angle = -30f, pos = 0.1f).copy(dayTime = 0.25f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Neon city", 0xFFFF4FD8.toInt(), 0xFF2A0A40.toInt(), setOf("ORBIT", "CHRONOS")) { it.scene(Light.NEON, Desk.METAL, Paper.WHITE, Air.RAIN, strength = 0.85f, softness = 0.6f).copy(markColor = MarkColor.PINK, focus = 0.6f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Overhead, studied", 0xFFF2E8D3.toInt(), 0xFF8B6140.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.OAK, Paper.CREAM, strength = 0.55f, softness = 0.8f, warmth = 0.55f, angle = -25f).copy(angle = Angle.OVERHEAD, focus = 0.2f, mark = Mark.HIGHLIGHTER) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Quiet wall", 0xFFD9CDBB.toInt(), 0xFFB88D60.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.OAK, Paper.WHITE, strength = 0.55f, softness = 0.9f, warmth = 0.5f, angle = 30f).copy(room = Room.WALL, roomView = 0.3f, angle = Angle.SLIGHT) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Rainy window", 0xFFBFCAD3.toInt(), 0xFF3D2618.toInt(), everyday = true) { it.scene(Light.WINDOW, Desk.WALNUT, Paper.IVORY, Air.RAIN, strength = 0.55f, softness = 0.85f, warmth = 0.15f, angle = 8f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Reading lamp", 0xFFFFB347.toInt(), 0xFF1C140F.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.DARK, Paper.CREAM, strength = 0.85f, softness = 0.6f, warmth = 0.9f, pos = -0.4f).copy(dayTime = 0.97f) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Reading nook", 0xFFE8C894.toInt(), 0xFF3A2A1E.toInt(), everyday = true) { it.scene(Light.LAMP, Desk.WALNUT, Paper.CREAM, strength = 0.8f, warmth = 0.85f, pos = -0.3f).copy(room = Room.BOOKSHELF, roomView = 0.3f, angle = Angle.SLIGHT) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Starship bridge", 0xFF7FD4FF.toInt(), 0xFF101A28.toInt(), setOf("ORBIT", "CHRONOS")) { it.scene(Light.HOLO, Desk.METAL, Paper.DARK, Air.STARS, Tint.ICE, strength = 0.75f).copy(book = Book.DATAPAD, face = Face.FUTURE, ink = Ink.SILVER, markColor = MarkColor.CYAN) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Sunday flat lay", 0xFFF1EEE9.toInt(), 0xFFE6DDCE.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.BOUCLE, Paper.WHITE, strength = 0.6f, softness = 0.85f, warmth = 0.45f, angle = -50f).copy(angle = Angle.OVERHEAD, room = Room.NONE) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Sunlit", 0xFFF6F1E4.toInt(), 0xFFCFC3AA.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.LINEN, Paper.WHITE, strength = 0.75f, softness = 0.8f, warmth = 0.6f, angle = -40f).copy(zoom = 1.5f, focus = 0.3f) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("System window", 0xFF5CF2FF.toInt(), 0xFF0A1830.toInt(), setOf("SPIRE")) { it.scene(Light.HOLO, Desk.METAL, Paper.DARK, Air.MAGIC, Tint.CYAN, strength = 0.8f).copy(book = Book.DATAPAD, face = Face.SYSTEM, ink = Ink.SILVER, markColor = MarkColor.CYAN, mark = Mark.HIGHLIGHTER) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Through the blinds", 0xFFF6E7C1.toInt(), 0xFF3B2B21.toInt(), everyday = true) { it.scene(Light.BLINDS, Desk.DARK, Paper.IVORY, strength = 0.9f, softness = 0.3f, warmth = 0.75f, angle = -35f).copy(haze = 0.35f, angle = Angle.SLIGHT) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Wasteland", 0xFFD9A45A.toInt(), 0xFF3A2E22.toInt(), setOf("CHRONOS")) { it.scene(Light.SUNBEAM, Desk.SAND, Paper.RECYCLED, Air.DUST, Tint.AMBER, strength = 0.8f, softness = 0.6f, warmth = 0.8f, angle = 35f).copy(markColor = MarkColor.RED) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Window seat", 0xFFDCE6EE.toInt(), 0xFFB8A890.toInt(), everyday = true) { it.scene(Light.DAYLIGHT, Desk.LINEN, Paper.IVORY, strength = 0.7f, softness = 0.8f, warmth = 0.35f, angle = -40f).copy(room = Room.WINDOW, roomView = 0.32f, angle = Angle.SLIGHT) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$Mood("Wizard's study", 0xFFFFB347.toInt(), 0xFF3B2416.toInt(), setOf("CITADEL", "SPIRE")) { it.scene(Light.CANDLE, Desk.LEATHER, Paper.PARCHMENT, Air.MAGIC, strength = 0.85f, warmth = 0.9f, pos = -0.3f).copy(markColor = MarkColor.GOLD) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$book("Dusk") { it.scene(Light.SUNBEAM, Desk.DARK, it.paper, strength = 0.8f, softness = 0.6f, warmth = 1f, angle = -70f, pos = 0.3f).copy(exposure = -0.3f, vignette = 0.9f, tint = Tint.AMBER) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$book("Gutter") { it.scene(Light.SUNBEAM, Desk.OAK, it.paper, strength = 0.7f, softness = 0.5f, angle = 15f).copy(zoom = 2.5f, panX = if (it.side == Side.RIGHT) -0.22f else 0.22f, spineCurve = 1.4f, angle = Angle.SLIGHT) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$book("Highlighted") { it.scene(Light.DAYLIGHT, Desk.PLAIN, it.paper, strength = 0.45f, softness = 0.9f).copy(mark = Mark.HIGHLIGHTER, markColor = MarkColor.entries.first(), marks = emptyList()) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$book("Pocket") { it.scene(Light.DAYLIGHT, Desk.BEDSHEET, it.paper, strength = 0.5f, softness = 0.85f).copy(book = Book.PAGE, zoom = 1.15f, margins = 0.25f, size = (it.size * 0.9f).coerceAtLeast(0.75f)) }</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$book?.let { b -&gt; runCatching { io.github.prithirajn.readync.sync.SffChart.sectorsOfBook(b, s.facts[b.document], s.webNovels.containsKey(b.document)).map { it.id }.toSet() }.getOrNull() } ?: emptySet()</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawBitmap(plate, android.graphics.Rect(((plate.width - sw) / 2).toInt(), ((plate.height - sh) / 2).toInt(), ((plate.width + sw) / 2).toInt(), ((plate.height + sh) / 2).toInt()), img, Paint(Paint.FILTER_BITMAP_FLAG))</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawBitmap(soft, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = ((if (kind == Book.CARD || kind == Book.PRINTED) 150 else 216) * dark).toInt().coerceIn(0, 255) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawPath(Path().apply { moveTo(x, y); quadTo(x + cos(a) * len * 0.5f + rnd.nextFloat() * 4 - 2, y + sin(a) * len * 0.5f + rnd.nextFloat() * 4 - 2, x + cos(a) * len, y + sin(a) * len) }, fibre)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawPath(cam.poly(listOf(Triple(u0, v, zt), Triple(u1, v, zt), Triple(u1, v + 0.045f, zt), Triple(u0, v + 0.045f, zt))), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tabCols[i % tabCols.size] })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawPath(flap, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(ex + sx * s, 0f, ex, s, alpha(pc, 255), argb(255, ((pc shr 16 and 0xFF) * 0.86f).toInt(), ((pc shr 8 and 0xFF) * 0.84f).toInt(), ((pc and 0xFF) * 0.8f).toInt()), Shader.TileMode.CLAMP) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(x0 - rw, 0f, x0 + rw, 0f, intArrayOf(0x00FFFFFF, 0x44FFFFFF, 0x00FFFFFF, 0x30000000), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$cv.drawRect(RectF(r.left + 6f, r.top + 10f, r.right + 6f, r.bottom + 10f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x40000000; maskFilter = android.graphics.BlurMaskFilter(14f, android.graphics.BlurMaskFilter.Blur.NORMAL) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$for ((x0, x1) in listOf(0f to 70f, w.toFloat() to w - 70f)) cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(x0, 0f, x1, 0f, argb(40, 140, 90, 40), argb(0, 140, 90, 40), Shader.TileMode.CLAMP) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$for ((y0, y1) in listOf(0f to 60f, h.toFloat() to h - 60f)) cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, y0, 0f, y1, argb(34, 140, 90, 40), argb(0, 140, 90, 40), Shader.TileMode.CLAMP) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$for (k in 1..5) { val y = cy - len / 2 + len * k / 6.5f; vein.strokeWidth = 1.3f; cv.drawLine(cx, y + 14f, cx + wid * 0.6f, y - 6f, vein); cv.drawLine(cx, y + 14f, cx - wid * 0.6f, y - 6f, vein) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$full.shader = LinearGradient(x0 - 160, 0f, x0 + 160, h * 0.3f, intArrayOf(0x00000000, alpha(0x50463C, 15 + rnd.nextInt(26)), 0x40FFFFFF, 0x00000000), floatArrayOf(0f, 0.5f, 0.56f, 1f), Shader.TileMode.CLAMP)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$fun</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$if (!p.getBoolean("framed2", false)) { val n = o.copy(zoom = max(o.zoom, DEFAULT_ZOOM), panX = 0f, panY = 0f, rotate = o.rotate.coerceIn(-4f, 4f)); p.edit().putBoolean("framed2", true).putString("options", n.toJson().toString()).apply(); n } else o</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$if (o.source) cv.drawText(TextUtils.ellipsize((if (alone) "Note · " else "") + c.title + (c.page?.let { " · p. $it" } ?: ""), head, tw.toFloat(), TextUtils.TruncateAt.END).toString(), left, 118f, head)</ID>
     <ID>MaxLineLength:BookShot.kt:BookShot$private</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$repeat(20000) { val x = rnd.nextFloat() * w; val yy = rnd.nextFloat() * h; grains.color = if (rnd.nextBoolean()) 0x22FFFFFF else 0x22603010; cv.drawRect(x, yy, x + 1.5f, yy + 1.5f, grains) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$sc.drawPath(cam.poly(listOf(Triple(-pad, -pad, 0f), Triple(1 + pad, -pad, 0f), Triple(1 + pad, 1 + pad, 0f), Triple(-pad, 1 + pad, 0f))), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xBF000000.toInt() })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$shader = LinearGradient(0f, y - 90f, 0f, y + 90f, intArrayOf(0x00000000, 0x14000000, 0x30FFFFFF, 0x24000000, 0x00000000), floatArrayOf(0f, 0.42f, 0.5f, 0.56f, 1f), Shader.TileMode.CLAMP)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$shader = LinearGradient(inset.left, inset.top, inset.right, inset.bottom, intArrayOf(0x22FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x14FFFFFF), floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$shader = RadialGradient(w / 2f, h / 2f, h * 0.8f, intArrayOf(0x00000000, 0x00000000, va shl 24), floatArrayOf(0f, (if (annotated) 0.5f else 0.375f) * (1.2f - 0.4f * o.vignette), 1f), Shader.TileMode.CLAMP)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$tc.drawRect(0f, 0f, PW.toFloat(), PH.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, PW.toFloat(), PH.toFloat(), intArrayOf(0x26FFFFFF, 0x00000000, 0x1A000000), null, Shader.TileMode.CLAMP) })</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val board = o.cloth.color ?: (c.coverColor ?: 0xFF3A2E28.toInt()).let { bc -&gt; argb(255, ((bc shr 16 and 0xFF) * 0.42f).toInt() + 14, ((bc shr 8 and 0xFF) * 0.42f).toInt() + 12, ((bc and 0xFF) * 0.42f).toInt() + 10) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val edgeCol = if (closed) 0xFFE9DFC9.toInt() else o.paper.color.let { pc -&gt; argb(255, ((pc shr 16 and 0xFF) * 0.9f).toInt(), ((pc shr 8 and 0xFF) * 0.88f).toInt(), ((pc and 0xFF) * 0.82f).toInt()) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val fp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.roman; textSize = fs * 0.62f; color = alpha(ink, 184); textAlign = if (side == Side.LEFT) Paint.Align.LEFT else Paint.Align.RIGHT }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val mp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = f.sans; textSize = 22f; color = 0xBFFFFFFF.toInt(); letterSpacing = 0.16f; isFakeBoldText = true; textAlign = Paint.Align.RIGHT; setShadowLayer(6f, 0f, 1f, 0x66000000) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val other = page(c, o, f, if (quoteSide == Side.LEFT) Side.RIGHT else Side.LEFT, false, if (plate != null) "" else facing, fromEnd = c.hasPage &amp;&amp; quoteSide == Side.RIGHT, seed = seed + 1)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val pageKey = listOf(c, o.copy(panX = 0f, panY = 0f, zoom = 1f, rotate = 0f, focus = 0f, filmGrain = 0f), myStrokes, plate?.let { System.identityHashCode(it) }, if (closed) System.identityHashCode(cover) else 0)</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val sideFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = argb(255, ((edgeCol shr 16 and 0xFF) * 0.9f).toInt(), ((edgeCol shr 8 and 0xFF) * 0.9f).toInt(), ((edgeCol and 0xFF) * 0.88f).toInt()) }</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val sp = Paint()</ID>
+    <ID>MaxLineLength:BookShot.kt:BookShot$val</ID>
+    <ID>MaxLineLength:BookStudio.kt:AnimatedContent</ID>
+    <ID>MaxLineLength:BookStudio.kt:ChipKey("↺ Reset camera", false) { val d = Options(); o = o.copy(angle = d.angle, tilt = -1f, zoom = d.zoom, rotate = d.rotate, focus = d.focus, exposure = 0f, filmGrain = d.filmGrain, panX = 0f, panY = 0f) }</ID>
+    <ID>MaxLineLength:BookStudio.kt:Dial("Exposure", (o.exposure + 1f) / 2f, "Darker", "Brighter", (if (o.exposure &gt; 0.005f) "+" else "") + String.format(java.util.Locale.US, "%.1f", o.exposure)) { o = o.copy(exposure = it * 2f - 1f) }</ID>
+    <ID>MaxLineLength:BookStudio.kt:Dial("Rotate", (o.rotate + BookShot.ROTATE_MAX) / (2 * BookShot.ROTATE_MAX), "Left", "Right", "${o.rotate.roundToInt()}°") { o = o.copy(rotate = ((it * 2f - 1f) * BookShot.ROTATE_MAX).let { r -&gt; if (kotlin.math.abs(r) &lt; 2f) 0f else r }) }</ID>
+    <ID>MaxLineLength:BookStudio.kt:Dial("Zoom", (o.zoom - 0.5f) / (BookShot.ZOOM_MAX - 0.5f), "Far", "Close", String.format(java.util.Locale.US, "%.1f×", o.zoom)) { o = o.copy(zoom = 0.5f + it * (BookShot.ZOOM_MAX - 0.5f)) }</ID>
+    <ID>MaxLineLength:BookStudio.kt:Key</ID>
+    <ID>MaxLineLength:BookStudio.kt:Modifier.size(36.dp, 32.dp)</ID>
+    <ID>MaxLineLength:BookStudio.kt:PillButton(if (cover == null) "Pick a picture of its cover" else "Use another picture", { pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })</ID>
+    <ID>MaxLineLength:BookStudio.kt:Row</ID>
+    <ID>MaxLineLength:BookStudio.kt:Text</ID>
+    <ID>MaxLineLength:BookStudio.kt:drawLine(Color(0xFFFFC14D), Offset(p.x + (kotlin.math.cos(a) * r1).toFloat(), p.y + (kotlin.math.sin(a) * r1).toFloat()), Offset(p.x + (kotlin.math.cos(a) * r2).toFloat(), p.y + (kotlin.math.sin(a) * r2).toFloat()), 2.5.dp.toPx(), cap = StrokeCap.Round)</ID>
+    <ID>MaxLineLength:BookStudio.kt:drawRect(Brush.horizontalGradient(sky.map { it.copy(alpha = 0.16f) }, startX = cx - current * span, endX = cx + (1f - current) * span), size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.62f))</ID>
+    <ID>MaxLineLength:BookStudio.kt:drawRoundRect(if (lit) c.accent else c.screenOff, Offset(i * (w + gap), 0f), androidx.compose.ui.geometry.Size(w, size.height), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))</ID>
+    <ID>MaxLineLength:BookStudio.kt:fun copy</ID>
+    <ID>MaxLineLength:BookStudio.kt:if (here &gt; 0) ChipKey("Undo stroke", false) { strokes.indexOfLast { it.book == null || it.book == o.book }.takeIf { it &gt;= 0 }?.let { strokes.removeAt(it); strokesVersion++ } }</ID>
+    <ID>MaxLineLength:BookStudio.kt:if (o.notePlace == BookShot.NotePlace.UNDER) "Not needed with the note right under the passage." else "A bracket beside the passage, with an arrow to your note."</ID>
+    <ID>MaxLineLength:BookStudio.kt:if (ring &gt; 0f) drawRoundRect(c.accent.copy(alpha = ring), Offset(-3.dp.toPx(), -3.dp.toPx()), androidx.compose.ui.geometry.Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()), style = Stroke(2.dp.toPx() * ring))</ID>
+    <ID>MaxLineLength:BookStudio.kt:if (spans.size &gt; 1) ChipKey("Remove mark ${sel + 1}", false) { setSpans(spans.filterIndexed { i, _ -&gt; i != sel }); markSel = (sel - 1).coerceAtLeast(0); pickFrom = null }</ID>
+    <ID>MaxLineLength:BookStudio.kt:if (top != null &amp;&amp; top.tool != BookShot.Mark.HIGHLIGHTER) drawLine(if (top.tool == BookShot.Mark.PEN) Color(top.color.color) else Color(0xFF77746C), Offset(0f, size.height - 2f), Offset(size.width, size.height - 2f), 2f)</ID>
+    <ID>MaxLineLength:BookStudio.kt:if</ID>
+    <ID>MaxLineLength:BookStudio.kt:r.onFailure { failed = if (it is OutOfMemoryError) "Not enough memory for that one. Try a smaller shape, or less blur and grain." else "Couldn't draw it that way. Try another setting." }</ID>
+    <ID>MaxLineLength:BookStudio.kt:val bh = bw * when (cur.book) { BookShot.Book.CARD -&gt; 760f / 1200f; BookShot.Book.OPEN -&gt; 1300f / 1800f; BookShot.Book.DATAPAD -&gt; 1440f / 1000f; BookShot.Book.PRINTED -&gt; 1250f / 1000f; else -&gt; 1300f / 900f }</ID>
+    <ID>MaxLineLength:BookStudio.kt:val bw = when (cur.book) { BookShot.Book.OPEN -&gt; 2 * BookShot.FIT_OPEN; BookShot.Book.PAGE -&gt; BookShot.FIT_PAGE; BookShot.Book.CARD -&gt; BookShot.FIT_CARD; BookShot.Book.PRINTED -&gt; BookShot.FIT_PRINTED; BookShot.Book.DATAPAD -&gt; BookShot.FIT_PAD } * cur.format.w * cur.zoom * shown</ID>
+    <ID>MaxLineLength:BookStudio.kt:val col = when (drawTool) { BookShot.Mark.HIGHLIGHTER -&gt; Color(o.markColor.color).copy(alpha = 0.5f); BookShot.Mark.PEN -&gt; Color(o.markColor.color); else -&gt; Color(0xAA55524E) }</ID>
+    <ID>MaxLineLength:BookStudio.kt:val r = withContext(Dispatchers.Default) { runCatching { BookShot.shoot(context, ask[3] as BookShot.Content, ao, ask[2] as Bitmap?, snapshot, ask[1] as Boolean, draft = true, plate = ask[5] as Bitmap?, cover = ask[6] as Bitmap?) } }</ID>
     <ID>MaxLineLength:BookWyrmTracker.kt:BookWyrmTracker$help = "Your BookWyrm server (bookwyrm.social, or yours), your username or email there and your password. Books are found among the ones your server already knows (search for one on its website once if it's missing). Two-factor sign-in isn't supported."</ID>
     <ID>MaxLineLength:BookWyrmTracker.kt:BookWyrmTracker$if (to.contains("password-reset") || to.contains("confirm-email") || to.contains("reactivate")) throw ServiceException("BookWyrm wants something done on its website first (sign in there once)")</ID>
     <ID>MaxLineLength:Bookmarks.kt:Quiet("No bookmarks on CrossPoint for this book yet. A bookmark you make on the device comes here after the device syncs this book (open it and use Sync in the reader menu, or Sync On Sleep with Wi-Fi on). KOReader's come too, with Also add them to CrossPoint.", color = c.faint)</ID>
@@ -3276,8 +3642,8 @@
     <ID>MaxLineLength:FinishSheets.kt:drawRoundRect(c.screenDim.copy(alpha = 0.5f), size = androidx.compose.ui.geometry.Size(size.width * read, 3.dp.toPx()), topLeft = Offset(0f, size.height / 2 - 1.5.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f))</ID>
     <ID>MaxLineLength:FinishSheets.kt:drawRoundRect(c.screenOff, size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()), topLeft = Offset(0f, size.height / 2 - 1.5.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f))</ID>
     <ID>MaxLineLength:FinishSheets.kt:if</ID>
-    <ID>MaxLineLength:FinishSheets.kt:val</ID>
     <ID>MaxLineLength:FinishSheets.kt:val a by pulse.animateFloat(0.35f, 0.8f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "waitA")</ID>
+    <ID>MaxLineLength:FinishSheets.kt:val</ID>
     <ID>MaxLineLength:FriendShelves.kt:FriendShelves$return (0 until a.length()).map { a.getJSONObject(it).let { o -&gt; GoodreadsTracker.ShelfBook(o.getString("i"), o.getString("t"), o.optString("a").ifBlank { null }, o.optString("c").ifBlank { null }, o.optInt("s")) } }</ID>
     <ID>MaxLineLength:Friends.kt:if (r.bothLoved.isNotEmpty()) { VSpace(12); Text("You both loved", style = CpType.small, color = c.quiet); r.bothLoved.forEach { Text(it.title, style = CpType.body, color = c.text) } }</ID>
     <ID>MaxLineLength:Friends.kt:if (r.forThem.isNotEmpty()) { VSpace(12); Text("You loved, they haven't read: lend or recommend", style = CpType.small, color = c.quiet); r.forThem.forEach { Text(it.displayTitle + (it.author?.let { a -&gt; " · $a" } ?: ""), style = CpType.body, color = c.text) } }</ID>
@@ -3372,8 +3738,8 @@
     <ID>MaxLineLength:OpenLibraryTracker.kt:OpenLibraryTracker$val r = runCatching { Http.request("GET", "$BASE/account/export?type=book_notes", headers(session) + ("Accept" to "text/csv"), timeoutMs = 60_000, followRedirects = false) }.getOrNull() ?: return null</ID>
     <ID>MaxLineLength:PageBrowser.kt:PageBrowser$val challenged = parts.getOrNull(2) == "true" || title.contains("human verification", true) || title.contains("just a moment", true) || title.contains("attention required", true) || length &lt; 3000</ID>
     <ID>MaxLineLength:PageBrowser.kt:PageBrowser$w</ID>
-    <ID>MaxLineLength:PageboundTracker.kt:PageboundTracker$if</ID>
     <ID>MaxLineLength:PageboundTracker.kt:PageboundTracker$if (r.code != 200 || token == null) throw io.github.prithirajn.readync.net.BusyException("Pagebound's server didn't answer the sign-in properly (HTTP ${r.code}); will try again", io.github.prithirajn.readync.net.BusyException.retryAfter(r))</ID>
+    <ID>MaxLineLength:PageboundTracker.kt:PageboundTracker$if</ID>
     <ID>MaxLineLength:PageboundTracker.kt:PageboundTracker$is JSONObject -&gt; "$k{" + listOfNotNull(v.idString("id")?.let { "id=$it" }, v.str("uuid")?.let { "uuid=$it" }, v.idString("user_book_id")?.let { "user_book_id=$it" }).joinToString(" ") + " keys=" + v.keys().asSequence().take(12).joinToString("/") + "}"</ID>
     <ID>MaxLineLength:PhysicalBooks.kt:(q.mrp ?: q.now)?.let { v -&gt; paid = fmtPrice(v); paidFrom = if (q.mrp != null) "List price" + (q.mrpAt?.let { " at $it" } ?: "") else "Selling now" + (q.nowAt?.let { " at $it" } ?: "") }</ID>
     <ID>MaxLineLength:PhysicalBooks.kt:AddMode$val add: (vm: AppViewModel, picked: AppViewModel.AddCandidate?, title: String?, author: String?, pages: Int?, isbn: String?, choice: String, paid: Double?, where: String?, done: (String?, String?) -&gt; Unit) -&gt; Unit</ID>
@@ -3484,12 +3850,12 @@
     <ID>MaxLineLength:ServicesKoreader.kt:listOfNotNull(Health.koLocal(state), Health.koHl(state), Health.koSsh(state)).let { hs -&gt; hs.firstOrNull { it.level == Health.Level.BAD } ?: hs.firstOrNull { it.level == Health.Level.WARN } ?: hs.firstOrNull() }</ID>
     <ID>MaxLineLength:ServicesKoreader.kt:listOfNotNull(state.koLocal?.let { "this device" }, state.koHl?.let { it.server.substringAfter("://").substringBefore('/') }, state.koSsh?.let { "KOReader over Wi-Fi" }).joinToString(" and ")</ID>
     <ID>MaxLineLength:ServicesKoreader.kt:state.koBooks.keys.count { it.startsWith("local:") }.let { n -&gt; if (n &gt; 0) "$n EPUB${if (n == 1) "" else "s"} found here too, so highlights can go on their exact words on a CrossPoint device." else null }</ID>
-    <ID>MaxLineLength:ServicesManga.kt:Quiet</ID>
     <ID>MaxLineLength:ServicesManga.kt:Quiet("Manga become volumes (\u201CChainsaw Man, Vol. 5\u201D at 49%), using MangaDex to know which chapters each volume holds. Western comics are counted by the collected volume that holds each issue (\u201CSaga, Vol. 9\u201D), as trackers list them.", color = c.faint)</ID>
     <ID>MaxLineLength:ServicesManga.kt:Quiet("MangaUpdates keeps your place by chapter. Link it and the chapter you've reached (in Mihon here, or on AniList) goes to your Reading list there, beside the volumes your book trackers get.")</ID>
     <ID>MaxLineLength:ServicesManga.kt:Quiet("Read in Mihon on a tablet or another phone? No plugin needed: link AniList in Mihon there (More \u2192 Settings \u2192 Tracking), and link the same AniList here. Each chapter Mihon sends to AniList reaches your book trackers as volumes and issues.")</ID>
     <ID>MaxLineLength:ServicesManga.kt:Quiet("Reading in Mihon on another device? Note the chapter or issue you're on here (and the page, if you're part-way), and the volume it's in is worked out and sent to your trackers.")</ID>
     <ID>MaxLineLength:ServicesManga.kt:Quiet("Single issues are counted toward the collected volume that holds them, the way book trackers list comics. When Hardcover's or Seekquel's volumes say which issues they collect (\u201CCollects #1\u20136\u201D), that's used; otherwise six issues a volume, the usual trade paperback. You can set each volume's issues yourself.", color = c.faint)</ID>
+    <ID>MaxLineLength:ServicesManga.kt:Quiet</ID>
     <ID>MaxLineLength:ServicesManga.kt:io.github.prithirajn.readync.source.ComicCollections.Map(m.title, m.volumes.map { v -&gt; io.github.prithirajn.readync.source.ComicCollections.Volume(v.number, v.chapters.map { it.number }) }, m.source, m.at)</ID>
     <ID>MaxLineLength:ServicesManga.kt:state.comicCustom[key] != null -&gt; "Set by you \u00B7 ${state.comicCustom[key]!!.volumes.size} volume${if (state.comicCustom[key]!!.volumes.size == 1) "" else "s"}, later ones the same size"</ID>
     <ID>MaxLineLength:ServicesScreen.kt:"crosspoint" -&gt; "CrossPoint account"</ID>
@@ -3523,10 +3889,10 @@
     <ID>MaxLineLength:ServicesSharing.kt:Text("Turn posting on for a book from its page (Post to Threads). Only highlights made after that go up.", style = CpType.small, color = c.faint, modifier = Modifier.padding(top = 4.dp))</ID>
     <ID>MaxLineLength:ServicesSharing.kt:Text(if (state.threadsTopic == "genre") "LitRPG, Fantasy, Science Fiction, Horror or Web Novels from what the book is; Books otherwise." else if (state.threadsTopic.isEmpty()) "No topic." else "Every post: ${state.threadsTopic}.", style = CpType.small, color = c.faint)</ID>
     <ID>MaxLineLength:ServicesSharing.kt:ThreadsSwitch("Add \u201CBuilt with Readync\u201D", "A line with the link to Readync on GitHub under each post, worded a few ways", ThreadsAuto.credit(state)) { vm.setThreadsCredit(it) }</ID>
-    <ID>MaxLineLength:ServicesSharing.kt:if</ID>
     <ID>MaxLineLength:ServicesSharing.kt:if (!busy &amp;&amp; token.isNotBlank()) { busy = true; vm.connectThreads(token, secret.ifBlank { null }) { e -&gt; busy = false; msg = e; if (e == null) { token = ""; secret = ""; showHow = false } } }</ID>
-    <ID>MaxLineLength:ServicesSignIn.kt:if</ID>
+    <ID>MaxLineLength:ServicesSharing.kt:if</ID>
     <ID>MaxLineLength:ServicesSignIn.kt:if (!guessing &amp;&amp; title.isNotBlank()) { guessing = true; failed = false; vm.lookUpBookName(title + (if (author.isNotBlank()) " $author" else "")) { r -&gt; guessing = false; if (r == null) failed = true else guesses = r } }</ID>
+    <ID>MaxLineLength:ServicesSignIn.kt:if</ID>
     <ID>MaxLineLength:ServicesSources.kt:Quiet("Where you read or listen. \u21C4 Two-way: your place goes there and theirs comes back. \u2190 Brings in: your reading there comes here. Your library: books you read only there come in too.")</ID>
     <ID>MaxLineLength:ServicesSources.kt:Text(b.title, style = CpType.body, color = if (p.already != null) c.quiet else c.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)</ID>
     <ID>MaxLineLength:ServicesSources.kt:Text(ch.name, fontFamily = io.github.prithirajn.readync.ui.theme.DisplaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, color = c.text, maxLines = 1)</ID>
@@ -3665,6 +4031,8 @@
     <ID>NestedBlockDepth:AppViewModelSources.kt:internal fun AppViewModel.historyEntries: Triple&lt;io.github.prithirajn.readync.sync.HistoryImport.Source, List&lt;io.github.prithirajn.readync.sync.HistoryImport.Entry&gt;, List&lt;Pair&lt;String, String&gt;&gt;&gt;</ID>
     <ID>NestedBlockDepth:AppViewModelSources.kt:internal fun AppViewModel.koreaderBooks: List&lt;io.github.prithirajn.readync.sync.HistoryImport.KoBook&gt;</ID>
     <ID>NestedBlockDepth:BookPrices.kt:BookPrices$private fun boichitro: List&lt;PricePoint&gt;</ID>
+    <ID>NestedBlockDepth:BookShot.kt:BookShot$private fun light</ID>
+    <ID>NestedBlockDepth:BookShot.kt:BookShot$private fun shootNow: Shot</ID>
     <ID>NestedBlockDepth:EpubText.kt:EpubText.Chapter.Companion$internal fun parse: Chapter?</ID>
     <ID>NestedBlockDepth:Http.kt:Http$fun bytes: ByteArray?</ID>
     <ID>NestedBlockDepth:KoSidecarFolder.kt:KoSidecarFolder$fun read: List&lt;KoSidecar.Raw&gt;</ID>
@@ -3782,6 +4150,7 @@
     <ID>ReturnCount:BookPrices.kt:BookPrices$private fun storeCover: String?</ID>
     <ID>ReturnCount:BookPrices.kt:BookPrices$private fun wrongEdition: Boolean</ID>
     <ID>ReturnCount:BookRecap.kt:BookRecap.Film$private fun highlights</ID>
+    <ID>ReturnCount:BookShot.kt:BookShot$fun pageAt: FloatArray?</ID>
     <ID>ReturnCount:BookWyrmTracker.kt:BookWyrmTracker$override fun search: List&lt;RemoteBook&gt;</ID>
     <ID>ReturnCount:ComicCollections.kt:ComicCollections$fun combine: Map?</ID>
     <ID>ReturnCount:ComicCollections.kt:ComicCollections$fun parseCollects: List&lt;Double&gt;</ID>
@@ -4136,9 +4505,9 @@
     <ID>ReturnCount:WebNovels.kt:WebNovels$private fun get: String?</ID>
     <ID>ReturnCount:XPost.kt:XPost$fun pictures: String?</ID>
     <ID>StringShouldBeRawString:AppViewModelHighlights.kt:"This is a photo of a book page someone marked with a pen or pencil. 1) Copy exactly the printed text they underlined, bracketed, circled or marked with a line in the margin (null if nothing is marked). 2) Copy any words they handwrote on the page (null if none). Answer with JSON only: {\"marked\":\"…\",\"note\":\"…\"}"</ID>
+    <ID>StringShouldBeRawString:Assistant.kt:"&lt;(?:end_of_turn|start_of_turn|eos|/s|\\|im_end\\||\\|eot_id\\|)&gt;[^\\n]*"</ID>
     <ID>StringShouldBeRawString:Assistant.kt:"(?i)^\\s*(here is|here's|sure[,!]?|certainly[,!]?)[^\\n]*:\\s*\\n"</ID>
     <ID>StringShouldBeRawString:Assistant.kt:"(?m)^\\s*(?:#|No\\.\\s*)?(\\d{1,2})\\s*\\|\\s*([0-9.]+)\\s*\\|\\s*(.+)$"</ID>
-    <ID>StringShouldBeRawString:Assistant.kt:"&lt;(?:end_of_turn|start_of_turn|eos|/s|\\|im_end\\||\\|eot_id\\|)&gt;[^\\n]*"</ID>
     <ID>StringShouldBeRawString:Assistant.kt:"[^.!?\\n]+(?:[.!?]+[\"'\u201D\u2019)\\]*|]*)?"</ID>
     <ID>StringShouldBeRawString:Assistant.kt:"\\d+(?:\\.\\d+)?"</ID>
     <ID>StringShouldBeRawString:Assistant.kt:Assistant$"(?im)\\b${f.name}\\b\\W{0,4}(\\d{1,2})"</ID>
@@ -4225,8 +4594,8 @@
     <ID>StringShouldBeRawString:HtmlForm.kt:"series(_name|\\]\\[name|\\]?$| name)"</ID>
     <ID>StringShouldBeRawString:HtmlForm.kt:HtmlForm$"--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"$name\"\r\nContent-Type: $mime\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:HtmlForm.kt:HtmlForm$"--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n"</ID>
-    <ID>StringShouldBeRawString:HtmlForm.kt:HtmlForm.Companion$"(?&lt;![\\w-])$name\\s*=\\s*(\"([^\"]*)\"|'([^']*)')"</ID>
     <ID>StringShouldBeRawString:HtmlForm.kt:HtmlForm.Companion$"&lt;option\\b([^&gt;]*\\bselected\\b[^&gt;]*)&gt;"</ID>
+    <ID>StringShouldBeRawString:HtmlForm.kt:HtmlForm.Companion$"(?&lt;![\\w-])$name\\s*=\\s*(\"([^\"]*)\"|'([^']*)')"</ID>
     <ID>StringShouldBeRawString:Http.kt:"(?i)HTTP (429|5\\d\\d)\\b|rate.?limit|too many requests|\\bbusy\\b|try again later|temporarily|timed? ?out|service unavailable|bad gateway|gateway time|cloudflare|bot check|just a moment"</ID>
     <ID>StringShouldBeRawString:Http.kt:Http$"sec-ch-ua" to "\"$brand\";v=\"$v\", \"Chromium\";v=\"$v\", \"Not?A_Brand\";v=\"99\""</ID>
     <ID>StringShouldBeRawString:JellyfinTracker.kt:JellyfinTracker$"MediaBrowser Client=\"$CLIENT\", Device=\"$CLIENT\", DeviceId=\"$device\", Version=\"1.0\""</ID>
@@ -4238,8 +4607,8 @@
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:"(?s)&lt;input([^&lt;]*?data-cid=\"(\\d+)\"[^&lt;]*?)&lt;span&gt;([^&lt;]*)&lt;/span&gt;"</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:"LibraryThing\\.is_signed_in\\s*=\\s*0"</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:"value=\"([^\"]*)\""</ID>
-    <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"(?s)&lt;select[^&gt;]*name=\"form_review_language\".*?&lt;option[^&gt;]*value=\"(\\w+)\"[^&gt;]*selected"</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"&lt;img[^&gt;]*src=\"([^\"]+)\""</ID>
+    <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"(?s)&lt;select[^&gt;]*name=\"form_review_language\".*?&lt;option[^&gt;]*value=\"(\\w+)\"[^&gt;]*selected"</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"\"text\"\\s*:\\s*\"(.*?)\""</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"data-workid=\"(\\d+)\""</ID>
     <ID>StringShouldBeRawString:LibraryThingTracker.kt:LibraryThingTracker$"name=\"newdate(\\w+?)A\\[(\\d+)]\""</ID>
@@ -4305,26 +4674,26 @@
     <ID>StringShouldBeRawString:SeekquelTracker.kt:SeekquelTracker$"\"$k\":\""</ID>
     <ID>StringShouldBeRawString:SeekquelTracker.kt:SeekquelTracker$"\"$k\":\\d"</ID>
     <ID>StringShouldBeRawString:ServicesSharing.kt:"1. On developers.facebook.com, create an app and pick the \u201CAccess the Threads API\u201D use case.\n" + "2. In the app, under App roles \u203A Roles, add your Threads account as a Threads Tester. Accept the invitation in Threads: Settings \u203A Account \u203A Website permissions \u203A Invites.\n" + "3. In the use case, add the threads_basic and threads_content_publish permissions. Then on its Settings tab, scroll to the bottom and tap Generate access token (it starts with TH).\n" + "4. Paste the token here. If it lasts only an hour, paste the app's Threads secret too and it's made into one that lasts 60 days."</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)(&lt;br\\s*/?&gt;\\s*(&amp;nbsp;|\\u00A0)?\\s*){2,}"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)&lt;(div|section|aside|ul)\\b[^&gt;]+(?:id|class)=[\"'][^\"']*(?:ad-slot|ad-wrapper|ad-unit|ad-container|dfp-ad|taboola|outbrain|mediavine|adthrive|newsletter|subscribe|social-share|share-buttons|related-posts|related-articles|cookie-banner|paywall|comments-area)[^\"']*[\"'][^&gt;]*&gt;.*?&lt;/\\1&gt;"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)&lt;div[^&gt;]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^&gt;]*&gt;(.*?)&lt;/div&gt;"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"&lt;meta[^&gt;]+content=[\"'](https?://[^\"']+)[\"'][^&gt;]+property=[\"']og:image[\"']"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"&lt;meta[^&gt;]+name=[\"']author[\"'][^&gt;]+content=[\"']([^\"']+)[\"']"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"&lt;meta[^&gt;]+property=[\"']og:image[\"'][^&gt;]+content=[\"'](https?://[^\"']+)[\"']"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)&lt;(div|section|aside|ul)\\b[^&gt;]+(?:id|class)=[\"'][^\"']*(?:ad-slot|ad-wrapper|ad-unit|ad-container|dfp-ad|taboola|outbrain|mediavine|adthrive|newsletter|subscribe|social-share|share-buttons|related-posts|related-articles|cookie-banner|paywall|comments-area)[^\"']*[\"'][^&gt;]*&gt;.*?&lt;/\\1&gt;"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)&lt;div[^&gt;]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^&gt;]*&gt;(.*?)&lt;/div&gt;"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:"(?is)(&lt;br\\s*/?&gt;\\s*(&amp;nbsp;|\\u00A0)?\\s*){2,}"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"\\*\\*([^*]+)\\*\\*"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"\\n\\s*\\n"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:"\\|\\|([^|]+)\\|\\|"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?i)(/pagead/|/ads/|/adserver|/adunit|/adframe|/banner[-_]?ad|/popunder|/prebid|\\.ads\\.|/gpt\\.js|/adsbygoogle|/show_ads|/sponsor|/dfp/|/gam-|/pixel\\.|/beacon\\.)"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?i)(?&lt;![\\w-])" + Regex.escape(name) + "\\s*=\\s*[\"']([^\"']+)[\"']"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)&lt;(figure|h[1-4]|p|blockquote|ul|ol|table|pre|hr)\\b[^&gt;]*&gt;(.*?)&lt;/\\1&gt;|&lt;img\\b[^&gt;]+/&gt;"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)&lt;div[^&gt;]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^&gt;]*&gt;"</ID>
-    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)^\\s*&lt;(h[1-4])\\b[^&gt;]*&gt;(.*?)&lt;/\\1&gt;\\s*"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;a class=\"other\" href=\"readync://perspective/${o.index}\"&gt;&lt;div class=\"o-src\"&gt;${escapeHtml(o.source)}&lt;/div&gt;&lt;div class=\"o-title\"&gt;${escapeHtml(o.title)}&lt;/div&gt;" + (o.summary?.takeIf { it.isNotBlank() }?.let { "&lt;div class=\"o-sum\"&gt;${escapeHtml(it.take(220))}&lt;/div&gt;" } ?: "") + "&lt;/a&gt;"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;a class=\"tag\" href=\"readync://tag/" + java.net.URLEncoder.encode(it, "UTF-8") + "\"&gt;#" + escapeHtml(it) + "&lt;/a&gt;"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;figure&gt;&lt;img src=\"$img\" alt=\"Post image\"/&gt;&lt;/figure&gt;"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;img src=\"$resolved\" alt=\"$alt\" loading=\"eager\" onerror=\"this.style.display='none'\"/&gt;"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;img[^&gt;]+src=[\"'](https?://[^\"']+)[\"']"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"&lt;span class=\"spoiler\" onclick=\"this.classList.toggle('revealed')\"&gt;${it.groupValues[1]}&lt;/span&gt;"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?i)(/pagead/|/ads/|/adserver|/adunit|/adframe|/banner[-_]?ad|/popunder|/prebid|\\.ads\\.|/gpt\\.js|/adsbygoogle|/show_ads|/sponsor|/dfp/|/gam-|/pixel\\.|/beacon\\.)"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?i)(?&lt;![\\w-])" + Regex.escape(name) + "\\s*=\\s*[\"']([^\"']+)[\"']"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)&lt;(figure|h[1-4]|p|blockquote|ul|ol|table|pre|hr)\\b[^&gt;]*&gt;(.*?)&lt;/\\1&gt;|&lt;img\\b[^&gt;]+/&gt;"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)&lt;div[^&gt;]+class=[\"'][^\"']*(?:chapter-inner|chapter-content|entry-content|post-content|article-content|article-body|story-body|rich-text|prose)[^\"']*[\"'][^&gt;]*&gt;"</ID>
+    <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"(?is)^\\s*&lt;(h[1-4])\\b[^&gt;]*&gt;(.*?)&lt;/\\1&gt;\\s*"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"\\balt=[\"']([^\"']*)[\"']"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"\\bhref=[\"']([^\"']+)[\"']"</ID>
     <ID>StringShouldBeRawString:SffArticleReader.kt:SffArticleReader$"src=\"([^\"]+)\""</ID>
@@ -4353,10 +4722,10 @@
     <ID>StringShouldBeRawString:Socials.kt:MastodonClient$"--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"quote.png\"\r\nContent-Type: image/png\r\n\r\n"</ID>
     <ID>StringShouldBeRawString:SpotifyTracker.kt:SpotifyTracker$"Spotify needs an app of your own (it's free and takes a minute):\n" + "1. At developer.spotify.com/dashboard, sign in with your Spotify account and Create app.\n" + "2. Add the redirect URI below, tick Web API, and save.\n" + "3. Copy the app's Client ID from its Settings and paste it here."</ID>
     <ID>StringShouldBeRawString:StorageCard.kt:"Android's \"Data\" for Readync is all of this together; \"Cache\" is the pictures line, which Android may clear by itself when space is short."</ID>
+    <ID>StringShouldBeRawString:StoryGraphTracker.kt:"&lt;img[^&gt;]+src=\"(https://[^\"]+)\""</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"([\\d,.]+[kKmM]?)\\s+reviews?\\b"</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"(\\d\\.\\d{1,2})\\s*(?:average|avg)"</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"(^|[\\[_])day\\b|day\\]"</ID>
-    <ID>StringShouldBeRawString:StoryGraphTracker.kt:"&lt;img[^&gt;]+src=\"(https://[^\"]+)\""</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"edit-progress[^&gt;]*&gt;\\s*&lt;div[^&gt;]*style=\"width:\\s*(\\d+)%\""</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"format:\\s*([A-Za-z][A-Za-z ]*?)\\s*(?:[•·|]|first pub|\\d|$)"</ID>
     <ID>StringShouldBeRawString:StoryGraphTracker.kt:"href=\"(/read_instances/[^\"/?]+/edit[^\"]*)\""</ID>
@@ -4558,9 +4927,10 @@
     <ID>TooManyFunctions:BookMenu.kt:io.github.prithirajn.readync.ui.BookMenu.kt</ID>
     <ID>TooManyFunctions:BookOrbitTracker.kt:BookOrbitTracker : Tracker</ID>
     <ID>TooManyFunctions:BookPrices.kt:BookPrices</ID>
-    <ID>TooManyFunctions:BookRecap.kt:BookRecap</ID>
     <ID>TooManyFunctions:BookRecap.kt:BookRecap$Film : Frames</ID>
+    <ID>TooManyFunctions:BookRecap.kt:BookRecap</ID>
     <ID>TooManyFunctions:BookShot.kt:BookShot</ID>
+    <ID>TooManyFunctions:BookStudio.kt:io.github.prithirajn.readync.ui.BookStudio.kt</ID>
     <ID>TooManyFunctions:BookWyrmTracker.kt:BookWyrmTracker : Tracker</ID>
     <ID>TooManyFunctions:CatalogsScreen.kt:io.github.prithirajn.readync.ui.CatalogsScreen.kt</ID>
     <ID>TooManyFunctions:Components.kt:io.github.prithirajn.readync.ui.Components.kt</ID>
@@ -4629,8 +4999,8 @@
     <ID>TooManyFunctions:SpotifyTracker.kt:SpotifyTracker : Tracker</ID>
     <ID>TooManyFunctions:Store.kt:Store</ID>
     <ID>TooManyFunctions:StoryGraphTracker.kt:StoryGraphTracker : Tracker</ID>
-    <ID>TooManyFunctions:SyncEngine.kt:SyncEngine</ID>
     <ID>TooManyFunctions:SyncEngine.kt:SyncEngine$Companion</ID>
+    <ID>TooManyFunctions:SyncEngine.kt:SyncEngine</ID>
     <ID>TooManyFunctions:SyncEngineKoreader.kt:io.github.prithirajn.readync.sync.SyncEngineKoreader.kt</ID>
     <ID>TooManyFunctions:SyncEngineManga.kt:io.github.prithirajn.readync.sync.SyncEngineManga.kt</ID>
     <ID>TooManyFunctions:SyncEnginePull.kt:io.github.prithirajn.readync.sync.SyncEnginePull.kt</ID>

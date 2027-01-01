@@ -296,7 +296,7 @@ internal enum class TopSize(val label: String, val w: Int, val h: Int) { POST("P
 internal fun topBooks(s: Snapshot, year: Int, n: Int): List<Book> {
     val z = ZoneId.systemDefault()
     return s.books.values.filter { b ->
-        b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 &&
+        !b.uncounted && b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 &&
             java.time.Instant.ofEpochSecond(b.finishedAt!!).atZone(z).year == year
     }.sortedWith(
         compareByDescending<Book> { it.rating ?: -1.0 }
@@ -444,7 +444,7 @@ internal fun renderTop(
     cv.drawText(if (n >= 1000) "Everything I read" else "My top ${books.size}", pad, y, p)
     // The year's numbers, under the heading.
     val z = ZoneId.systemDefault()
-    val all = s.books.values.filter { b -> b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 && java.time.Instant.ofEpochSecond(b.finishedAt!!).atZone(z).year == year }
+    val all = s.books.values.filter { b -> !b.uncounted && b.status == ReadStatus.FINISHED && (b.finishedAt ?: 0) > 0 && java.time.Instant.ofEpochSecond(b.finishedAt!!).atZone(z).year == year }
     val pages = all.sumOf { it.pageCount ?: 0 }
     val avg = all.mapNotNull { it.rating }.takeIf { it.isNotEmpty() }?.average()
     if (stats) {

@@ -62,6 +62,56 @@ object MangaVolumes {
         return out
     }
 
+    /** A finished series with no volumes listed anywhere is taken as one book up to this many chapters. */
+    const val ONE_BOOK_CHAPTERS = 12
+
+    /**
+     * The volumes of a finished series, made to end where the series does (29 Dec: Domu, one volume, 4 chapters
+     * on MangaDex and 6 in Mihon). Nothing is still to come, so chapters past MangaDex's last one are:
+     *  - the same book split another way, when it has one volume and there are only a few more: the source's
+     *    own chapters are used, their pages from the ones you've read;
+     *  - the end of the last volume, when there are only a few more;
+     *  - else volumes MangaDex hasn't filled in yet, each the size of the others (or [TYPICAL_PER_VOLUME]).
+     * With no volumes listed at all (an estimate), a short series is one book and a long one's last volume
+     * ends at its last chapter. A series still running, or volumes you set, stay as they are.
+     */
+    fun settle(map: MangaDex.Map, s: MihonBackup.Series): MangaDex.Map {
+        if (map.source == "you" || !(s.complete || map.complete == true) || map.volumes.isEmpty()) return map
+        val last = map.lastChapter ?: return map
+        val top = Math.floor(listOfNotNull(s.lastListed, s.chapters.mapNotNull { it.number }.maxOrNull()).maxOrNull() ?: return map).toInt()
+        if (top < 1) return map
+        val seen = s.chapters.filter { it.read && it.number != null && it.lastPage >= 5 }.associate { it.number!! to it.lastPage + 1 }
+        fun chapters(r: IntRange) = r.map { MangaDex.Chapter(it.toDouble(), seen[it.toDouble()]) }
+        if (map.estimated) {
+            if (top <= ONE_BOOK_CHAPTERS) return map.copy(volumes = listOf(MangaDex.Volume("1", chapters(1..top))))
+            return map.copy(volumes = map.volumes.map { v -> v.copy(chapters = v.chapters.filter { it.number <= top }) }.filter { it.chapters.isNotEmpty() })
+        }
+        if (top < last - 1e-6) return map
+        val end = map.volumes.last()
+        val more = top - last.toInt()
+        if (more <= 0) {
+            // Settled before: a chapter read since then tells its pages.
+            if (end.chapters.none { it.pages == null && it.number in seen }) return map
+            return map.copy(volumes = map.volumes.dropLast(1) + end.copy(chapters = end.chapters.map { c -> if (c.pages == null) c.copy(pages = seen[c.number]) else c }))
+        }
+        val size = map.volumes.map { it.chapters.size }.average()
+        if (map.volumes.size == 1 && more <= size) return map.copy(volumes = listOf(end.copy(chapters = chapters(1..top))))
+        if (map.volumes.size > 1 && more <= size / 2) return map.copy(volumes = map.volumes.dropLast(1) + end.copy(chapters = end.chapters + chapters(last.toInt() + 1..top)))
+        val per = if (map.volumes.size > 1) Math.round(size).toInt().coerceAtLeast(1) else TYPICAL_PER_VOLUME
+        val n = end.number.toDoubleOrNull()?.toInt() ?: return map
+        val added = (last.toInt() + 1..top).chunked(per).mapIndexed { k, c -> MangaDex.Volume((n + 1 + k).toString(), chapters(c.first()..c.last())) }
+        return map.copy(volumes = map.volumes + added)
+    }
+
+    /** Finished, and all of it one volume: a book of its own ("Domu"), not "Vol. 1" of something. */
+    fun oneBook(map: MangaDex.Map, s: MihonBackup.Series): Boolean = map.source != "you" && map.volumes.size == 1 &&
+        // From your phone's list of it, or MangaDex's word (all a tablet's Send to Readync before 1.2.0 leaves to go by).
+        (s.complete || (map.complete == true && map.lastVolume?.toDoubleOrNull() == map.volumes.single().number.toDoubleOrNull()))
+
+    /** The volume number a manga or comic book here is: from its title, else its ID ("manga:…:v1"; a one-volume book's title has none). */
+    fun numberOf(book: io.github.prithirajn.readync.data.Book): String? = Matcher.volume(book.title ?: "")
+        ?: (listOf(book.document) + book.aliases).firstNotNullOfOrNull { Regex("^(?:manga|comic):.*:v(\\d+(?:\\.\\d+)?)$").find(it)?.groupValues?.get(1) }
+
     /** Chapters in a typical manga volume, when MangaDex hasn't the series. */
     const val TYPICAL_PER_VOLUME = 9
 

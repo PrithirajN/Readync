@@ -980,6 +980,8 @@ data class Book(
     /** Your rating out of 5 (half stars) and review, from the finish flow. */
     val rating: Double? = null,
     val review: String? = null,
+    /** The book in one sentence, above your review (Seekquel's "one-liner", 30 Dec). */
+    val oneLiner: String? = null,
     /** The finish flow was offered for this book (rated or dismissed), so it isn't offered again. */
     val reviewAsked: Boolean = false,
     /**
@@ -999,6 +1001,8 @@ data class Book(
     val owned: Boolean = false,
     /** How you're reading it, when you said (a book added by hand): "physical", "ebook" or "audiobook". */
     val format: String? = null,
+    /** Left out of your stats, wrap-ups and counts (its own page, progress and trackers go on as before). */
+    val uncounted: Boolean = false,
 ) {
     val percent: Int get() = Math.round(percentage * 100).toInt().coerceIn(0, 100)
     /**
@@ -1040,6 +1044,7 @@ data class Book(
         .put("startedAt", startedAt ?: JSONObject.NULL)
         .put("rating", rating ?: JSONObject.NULL)
         .put("review", review ?: JSONObject.NULL)
+        .apply { oneLiner?.let { put("oneLiner", it) } }
         .put("reviewAsked", reviewAsked)
         .put("manualAt", manualAt ?: JSONObject.NULL)
         .put("isbn", isbn ?: JSONObject.NULL)
@@ -1048,6 +1053,7 @@ data class Book(
             if (shelves.isNotEmpty()) put("shelves", jsonArrayOf(shelves))
             if (favorite) put("favorite", true)
             if (owned) put("owned", true)
+            if (uncounted) put("uncounted", true)
             format?.let { put("format", it) }
         }
 
@@ -1072,7 +1078,7 @@ data class Book(
             currentPage = o.int("currentPage"),
             startedAt = o.long("startedAt"),
             rating = o.num("rating"),
-            review = o.str("review"),
+            review = o.str("review"), oneLiner = o.str("oneLiner"),
             reviewAsked = o.bool("reviewAsked"),
             manualAt = o.long("manualAt"),
             isbn = o.str("isbn"),
@@ -1081,6 +1087,7 @@ data class Book(
             favorite = o.bool("favorite"),
             owned = o.bool("owned"),
             format = o.str("format"),
+            uncounted = o.bool("uncounted"),
         )
     }
 }
@@ -2337,3 +2344,15 @@ data class Snapshot(
  */
 val Book.finishDay: Long?
     get() = finishedAt?.takeIf { it > 0 } ?: timestamp.takeIf { it > 0 && origin == null }
+
+/** Your one-liner and your review as one text, for places that have only a review: the sentence first, then the rest. */
+val Book.reviewText: String?
+    get() = listOfNotNull(oneLiner?.trim()?.ifEmpty { null }, review?.trim()?.ifEmpty { null }).joinToString("\n\n").ifEmpty { null }
+
+/** The same with your one-liner as a heading over the review ("### …"), for trackers that show one (Tracker.titlesReviews). Alone, it's the review itself. */
+val Book.reviewTitled: String?
+    get() {
+        val line = oneLiner?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { null }
+        val rest = review?.trim()?.ifEmpty { null }
+        return if (line != null && rest != null) "### $line\n\n$rest" else reviewText
+    }

@@ -3,6 +3,7 @@ package io.github.prithirajn.readync.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,6 +116,38 @@ internal fun LazyListScope.activityInsights(vm: AppViewModel, state: Snapshot, d
             item(key = "stamps", contentType = "stamps") { StampsCard(vm, state, m.stamps) }
             item(key = "tools", contentType = "tools") { DebugTimed("tools") { androidx.compose.foundation.layout.Column { ReadingToolsRow(vm, state, data.reviewLeft, onReviewClosed) } } }
         }
+    }
+}
+
+/** How many books these numbers leave out, and which; each can be counted again from here. */
+@Composable
+internal fun LeftOutLine(vm: AppViewModel, state: Snapshot) {
+    val left = remember(state.books) { io.github.prithirajn.readync.sync.Counted.left(state) }
+    var open by remember { mutableStateOf(false) }
+    if (left.isNotEmpty()) Quiet(
+        "${left.size} book${if (left.size == 1) "" else "s"} left out of these numbers  ›",
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp).clickable(onClickLabel = "See which") { open = true }.padding(vertical = 8.dp),
+        color = Cp.colors.faint,
+    )
+    if (open) PlainSheet("Left out of your stats", { open = false }) {
+        Quiet("These stay in your library and keep syncing. To leave out another, open it and choose Leave out of stats in its ⋯ menu.")
+        VSpace(12)
+        if (left.isEmpty()) Quiet("Every book is counted.") else CpCard {
+            Column {
+                left.forEachIndexed { i, b ->
+                    if (i > 0) RowDivider()
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(b.displayTitle, style = CpType.body, color = Cp.colors.text, maxLines = 2)
+                            b.author?.let { Quiet(it, color = Cp.colors.faint, maxLines = 1) }
+                        }
+                        HSpace(8)
+                        PillButton("Count it", { vm.setUncounted(b.document, false) })
+                    }
+                }
+            }
+        }
+        VSpace(12)
     }
 }
 

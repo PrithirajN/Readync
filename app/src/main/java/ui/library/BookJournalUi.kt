@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.data.reviewText
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
@@ -174,7 +175,7 @@ object JournalPicture {
             y += 30
         }
         // What you thought.
-        val review = b.review?.trim()?.takeIf { it.isNotEmpty() }
+        val review = b.reviewText
         if (review != null && y < H - 400) {
             y = draw(layout("What I thought", 50f, width, red), left, y)
             val l = layout(review.take(900), 46f, width, ink, spacing = 1.08f)
@@ -212,7 +213,7 @@ fun JournalSheet(state: Snapshot, book: Book, onClose: () -> Unit) {
     var dark by remember { mutableStateOf(false) }
     var bmp by remember { mutableStateOf<Bitmap?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(dark, book.review, book.rating, state.journal[book.document]) {
+    LaunchedEffect(dark, book.reviewText, book.rating, state.journal[book.document]) {
         bmp = withContext(Dispatchers.IO) { runCatching { JournalPicture.render(context, state, book, dark) }.getOrNull() }
     }
     PlainSheet("Journal page", onClose) {

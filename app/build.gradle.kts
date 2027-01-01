@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.prithirajn.trackersync"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1002
-        versionName = "5.30.0"
+        versionCode = 1030
+        versionName = "5.30.24"
         // Only the processors phones and e-readers use (64-bit and older 32-bit ARM). The on-device
         // AI, text recognition and barcode libraries are native code, one copy per processor type, so
         // leaving out x86 (emulators, a few old tablets) takes away about half the APK.
@@ -96,7 +96,7 @@ android {
     }
 
     // The parts that aren't in the public code live in src/private, which only the private repo
-    // has: the Book photo studio, and the Kindle, Libby and Audible connections. Without it (the
+    // has: Your collection, and the Kindle, Libby and Audible connections. Without it (the
     // public repo), the build uses the stand-ins in src/stubs, so it still builds and runs.
     // The shared edition never gets Kindle, Libby or Audible, even when building privately, nor
     // the reading corner (it keeps the reading room).
@@ -186,6 +186,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Reads the page number off a photo of a page, on the phone (Latin script model bundled).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Reads pages in every other script, on the phone (Tesseract, Apache 2.0); each language's file is fetched once.
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     // KOReader on a Kindle/Kobo over its own SSH server (SFTP and commands), for highlights and bookmarks without a plugin.
     implementation("com.github.mwiede:jsch:0.2.20")
     // Runs a language model you add (Gemma, Qwen, Llama, Phi… as .litertlm) on the phone, for the AI helpers.

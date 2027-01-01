@@ -127,36 +127,42 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             .fillMaxSize()
             .background(Cp.colors.page)
     ) {
-        // The sample library: a bar across the top while it shows, with the way out.
-        // Asked of the store, not by comparing objects: a change that alters nothing gives the store a new,
-        // equal copy that never reaches the screen, and the bar (and the way out) went missing (27 Dec).
-        val sample = vm.store.demo != null
         var welcomed by remember { mutableStateOf(Welcomed.seen(context)) }
+        // Back from the first question: the welcome's last page, not its first.
+        var backToWelcome by remember { mutableStateOf(false) }
+        var restoring by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
-        if (sample) SampleBar { vm.endSample() }
         // Signed out: no CrossPoint account, and not chosen to go without one.
         Crossfade(state.account == null && state.extras[NO_CROSSPOINT] != "1", animationSpec = Motion.medium(), label = "signedIn") { signedOut ->
             if (signedOut && !welcomed) {
-                // First run: what Readync does, then sign in, or the sample library first.
+                // First run: what Readync does, then setting up, or a backup brought back over this page.
                 // A new install starts with the simpler layout (13 Dec); the two questions come next.
-                WelcomeScreen(onStart = { vm.setExtra(FirstRun.SIMPLE, "1"); Welcomed.mark(context); welcomed = true },
-                    onSample = { vm.setExtra(FirstRun.SIMPLE, "1"); Welcomed.mark(context); welcomed = true; vm.startSample() },
-                    onBackup = { BackupAsk.open.value = true; Welcomed.mark(context); welcomed = true })
-            } else if (signedOut && FirstRun.simple(state) && state.extras[FirstRun.ASKED] != "1" && !sample) {
-                // Where you read, and which tracker: then only what those need.
-                SetupQuestions { reads, tracker -> vm.finishFirstRun(reads, tracker) }
+                WelcomeScreen(
+                    onStart = { vm.setExtra(FirstRun.SIMPLE, "1"); Welcomed.mark(context); welcomed = true; backToWelcome = true },
+                    onBackup = { restoring = true }, startAtEnd = backToWelcome,
+                )
+            } else if (signedOut && (FirstRun.simple(state) || backToWelcome) && state.extras[FirstRun.ASKED] != "1") {
+                // Where you read, and which trackers: then only what those need.
+                SetupQuestions(onBack = { welcomed = false }) { reads, trackers, shares -> vm.finishFirstRun(reads, trackers, shares) }
             } else if (signedOut) {
                 SignInScreen(vm)
             } else {
-                // Once: the Highlighter look, offered to whoever is on Riso (not over the sample library).
-                if (!sample) LookIntro()
+                // A backup brought back on the welcome: that was the first run.
+                LaunchedEffect(Unit) { if (!welcomed) { Welcomed.mark(context); welcomed = true } }
+                // Once: the Highlighter look, offered to whoever is on Riso.
+                if (state.extras[FirstRun.SETUP] != "1") LookIntro()
+                // Once, in the first week of 2027.
+                NewYearPopup(vm, state)
                 // The thumb cuts run down to the bottom edge, under the gesture bar; the rest keeps clear of the bars.
-                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(if (sample) androidx.compose.foundation.layout.WindowInsetsSides.Horizontal else androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.only(androidx.compose.foundation.layout.WindowInsetsSides.Top + androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))) {
                     // All the tabs stay built, side by side, so switching only slides them:
                     // nothing is rebuilt mid-animation.
                     val pager = rememberPagerState(initialPage = tab.ordinal) { Tab.entries.size }
                     val scope = io.github.prithirajn.readync.ui.rememberSafeScope()
                     LaunchedEffect(pager.settledPage) { tab = Tab.entries[pager.settledPage] }
+                    // The tour goes from tab to tab.
+                    val tourTab by Tour.tab.collectAsState()
+                    LaunchedEffect(tourTab) { tourTab?.let { t -> Tour.tab.value = null; if (t.ordinal != pager.currentPage) scope.launch { pager.animateScrollToPage(t.ordinal) } } }
                     // Shortcuts and notifications: go to the right tab (the Library handles its own).
                     val pendingAction by AppActions.pending.collectAsState()
                     LaunchedEffect(pendingAction) {
@@ -322,10 +328,26 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
             }
         }
         }
+        // The first run, over the tabs: what's picked connected here (each sheet opens above it), then the tour.
+        val inside = state.account != null || state.extras[NO_CROSSPOINT] == "1"
+        val settingUp = inside && state.extras[FirstRun.SETUP] == "1"
+        androidx.compose.animation.AnimatedVisibility(settingUp, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+            NearlyThere(state, onKoWhere = { vm.setKoWhere(it) }) { Tour.tab.value = Tab.LIBRARY; vm.leaveSetup() }
+        }
+        if (inside) {
+            NotificationsAsk(state)
+            val due = !settingUp && state.extras[FirstRun.TOUR] == "wait"
+            LaunchedEffect(due) { if (due) { kotlinx.coroutines.delay(700); Tour.start() } }
+            // The first book through, noted with its day: the help card stops, and the other features start.
+            val flowing = state.extras[FirstRun.TOUR] == "done" && state.extras[FirstRun.FLOWING] == null && remember(state.sent, state.extras, state.services, state.threadsPostLog) { FirstRun.bookSynced(state) }
+            LaunchedEffect(flowing) { if (flowing) vm.setExtra(FirstRun.FLOWING, java.time.LocalDate.now().toEpochDay().toString()) }
+            AppTour(state) { vm.setExtra(FirstRun.TOUR, "done") }
+        }
+        if (restoring) BackupRestoreSheet(vm) { restoring = false }
         // At the top, under the status bar: at the bottom it sat over the last row, where the next tap goes.
         Toaster(vm, Modifier.align(Alignment.TopCenter), atTop = true)
         CrashReport()
-        UpdatePopup()
+        if (!settingUp && state.extras[FirstRun.TOUR] != "wait") UpdatePopup()
         PlayBooksMovedNotice(vm, state)
         DnfSceneOverlay()
         if (state.account != null) FinishCelebrationOverlay(vm, state)
@@ -369,6 +391,7 @@ private fun TabBar(current: Tab, tabs: List<Tab>, modifier: Modifier = Modifier,
             Column(
                 Modifier
                     .weight(1f)
+                    .tourSpot("tab:${t.name}")
                     .fillMaxHeight()
                     .graphicsLayer {
                         // Unchosen cuts sit lower (their foot runs off the screen); a press pushes one down.
@@ -426,6 +449,7 @@ private fun HiTabBar(current: Tab, tabs: List<Tab>, nav: androidx.compose.ui.uni
                 Column(
                     Modifier
                         .weight(1f)
+                        .tourSpot("tab:${t.name}")
                         .fillMaxHeight()
                         .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = t.label) {
                             if (!on) Haptics.tick(view)

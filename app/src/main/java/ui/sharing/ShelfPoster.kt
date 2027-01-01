@@ -76,7 +76,7 @@ object ShelfPoster {
     private fun yearOf(b: Book, zone: ZoneId) = b.finishDay?.let { Instant.ofEpochSecond(it).atZone(zone).year }
 
     fun finished(s: Snapshot, year: Int?, zone: ZoneId = ZoneId.systemDefault()): List<Book> =
-        s.books.values.filter { it.status == ReadStatus.FINISHED && (year == null || yearOf(it, zone) == year) }
+        s.books.values.filter { !it.uncounted && it.status == ReadStatus.FINISHED && (year == null || yearOf(it, zone) == year) }
             .sortedBy { it.finishedAt ?: it.timestamp }
 
     fun draw(context: Context, books: List<Book>, year: Int, style: Style, w: Int, h: Int): Bitmap {

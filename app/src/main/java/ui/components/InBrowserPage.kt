@@ -50,7 +50,7 @@ object InBrowserPage {
     fun passed(context: Context, origin: String) {
         failedAt.remove(origin)
         prefs(context).edit().remove("needs").apply()
-        if (needsCheck.value == origin) needsCheck.value = null
+        // The window shows it's clear for a moment, then closes itself (SiteCheck).
         lastNote = "check passed on a shown page"
     }
     private const val IDLE_MS = 45_000L
@@ -60,7 +60,7 @@ object InBrowserPage {
      * only on a small page.
      */
     fun onCheck(html: String, title: String, len: Int): Boolean =
-        title.contains("just a moment", true) || title.contains("security verification", true) || len < 3000 || html.contains("in-app browsers is not supported", true) || (CHALLENGE.containsMatchIn(html) && len < 15000)
+        html.contains("Unusual activity detected", true) || title.contains("just a moment", true) || title.contains("security verification", true) || len < 3000 || html.contains("in-app browsers is not supported", true) || (CHALLENGE.containsMatchIn(html) && len < 15000)
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("site_check", Context.MODE_PRIVATE)
 

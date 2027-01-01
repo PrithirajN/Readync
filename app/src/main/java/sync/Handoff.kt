@@ -47,7 +47,7 @@ object Handoff {
             var merged: Book = c.copy(
                 pageCount = pages,
                 rating = c.rating ?: m.rating,
-                review = c.review ?: m.review,
+                review = c.review ?: m.review, oneLiner = c.oneLiner ?: m.oneLiner,
                 reviewAsked = c.reviewAsked || m.reviewAsked,
                 startedAt = listOfNotNull(c.startedAt, m.startedAt).minOrNull(),
                 finishedAt = c.finishedAt ?: m.finishedAt,

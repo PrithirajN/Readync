@@ -240,6 +240,8 @@ internal fun AppViewModel.editXPost(path: String, text: String) {
 }
 
 internal fun AppViewModel.syncNow(quiet: Boolean = false) {
+    // A sync of yours is what ends the app tour.
+    if (!quiet) Tour.done("sync")
     viewModelScope.launch {
         // Told as soon as your trackers are up to date; the extras finish quietly after.
         var told = false

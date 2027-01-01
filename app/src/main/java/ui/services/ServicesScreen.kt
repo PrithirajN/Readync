@@ -132,6 +132,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     var page by remember { mutableStateOf<String?>(null) }
     var readingLog by remember { mutableStateOf(false) }
     var appSettings by remember { mutableStateOf(false) }
+    var things by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     // Which kind the Add sheet is for: book trackers, or reading apps and servers.
     var addingApps by remember { mutableStateOf(false) }
@@ -149,6 +150,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
         }
     }
     val c = Cp.colors
+    val tourPart by Tour.part.collectAsState()
     val linked = Trackers.all.filter { state.service(it.id).linked }
     val more = Trackers.all.filter { !state.service(it.id).linked }
     val linkedTrackers = linked.filter { isBookTracker(it) }
@@ -159,6 +161,8 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
     val appVersion = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
 
     val pageScroll = rememberScrollState()
+    // The tour's stops on this page.
+    LaunchedEffect(tourPart) { tourPart?.let { servicesTab = it; pageScroll.scrollTo(0) } }
     // Pull past the top to sync now.
     val pullSync = rememberPullToAct { if (!state.running) vm.syncNow() }
     PullFrame(pullSync, state.running, "Pull to sync", "Let go to sync", "Syncing…") { pm ->
@@ -250,7 +254,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         onOpenPost = { openPost = it },
                     )
                 }
-                PageTabs(listOf("Trackers", "Sources", "Sharing", "Devices"), servicesTab) { servicesTab = it }
+                Box(Modifier.tourSpot("parts")) { PageTabs(listOf("Trackers", "Sources", "Sharing", "Devices"), servicesTab) { servicesTab = it } }
                 // The tab's page slides in from the side you moved toward.
                 androidx.compose.animation.AnimatedContent(
                     servicesTab,
@@ -267,11 +271,14 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     if (io.github.prithirajn.readync.ui.theme.Look.hi) {
                         // Highlighter: the trackers as a grid of cards, the last cell adding one.
                         VSpace(16)
+                        // The ones you said you use, not signed in to yet: here to be, until Getting started is put away.
+                        val waiting = if (state.extras["gettingStarted.hidden"] == "1") emptyList() else FirstRun.picked(state).filter { !FirstRun.trackerOn(state, it) }
                         HiTrackerGrid(
                             vm, state, linkedTrackers,
                             onOpen = { settings = it }, onRelink = { signingIn = it },
                             onAdd = if (moreTrackers.isNotEmpty()) { { addingApps = false; adding = true } } else null,
-                            addLabel = if (linkedTrackers.isEmpty()) "Link a book tracker" else "Add a tracker",
+                            addLabel = if (linkedTrackers.isEmpty() && waiting.isEmpty()) "Link a book tracker" else "Add a tracker",
+                            waiting = waiting, onSignIn = { AppActions.pending.value = FirstRun.goToTracker(it) },
                         )
                     } else if (linkedTrackers.isNotEmpty()) {
                         VSpace(16)
@@ -285,7 +292,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         // Everything not linked yet waits in the Add sheet instead of a long list here.
                         if (moreTrackers.isNotEmpty() && !io.github.prithirajn.readync.ui.theme.Look.hi) {
                             VSpace(12)
-                            AddServiceRow(if (linkedTrackers.isEmpty()) "Link a book tracker" else "Add a book tracker") { addingApps = false; adding = true }
+                            AddServiceRow(if (linkedTrackers.isEmpty()) "Link a book tracker" else "Add a book tracker", Modifier.tourSpot("add-tracker")) { addingApps = false; adding = true }
                         }
                         // Before highlights go out: off unless you want to look at each one first (for spoilers).
                         if (linkedTrackers.isNotEmpty()) {
@@ -298,6 +305,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     val unsetSources = buildList {
                         val full = io.github.prithirajn.readync.Edition.full
                         if (full && state.kindle == null) add(Triple("kindle", "Amazon Kindle", "Your Kindle reading progress and highlights"))
+                        if (!clippingsIn(state)) add(Triple("clippings", "Kindle clippings file", "Highlights and notes from a Kindle's My Clippings.txt, sideloaded books too"))
                         if (full && state.libby == null) add(Triple("libby", "Libby", "Library loans, or a Reading Journey export"))
                         if (full && state.audible == null) add(Triple("audible", "Audible", "Audiobook listening progress"))
                         if (state.hoopla == null) add(Triple("hoopla", "hoopla", "Borrowed ebooks and audiobooks"))
@@ -332,6 +340,12 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                         ) { page = "crosspoint" }
                     }
 
+                        // A Kindle's clippings file, once one has been brought in: here for the next one.
+                        if (clippingsIn(state)) rows += 0 to @Composable {
+                            val n = state.historyClips.count { it.id.startsWith(CLIPPINGS_ID) }
+                            NavRow(R.drawable.lucide_book_open, "Kindle clippings file", tile = "Kindle", tags = listOf("\u2190 Brings in", "Highlights"),
+                                summary = "$n highlight${if (n == 1) "" else "s"}") { page = "clippings" }
+                        }
                         // Only the sources you've set up are listed; the rest wait under "Add a source".
                         val full = io.github.prithirajn.readync.Edition.full
                         if (full && state.kindle != null) { rows += 2 to @Composable {
@@ -508,11 +522,11 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     // Highlighter: adding one is a card of its own after the groups.
                     if (io.github.prithirajn.readync.ui.theme.Look.hi && choices.isNotEmpty()) {
                         VSpace(18)
-                        RisoList(gridInHi = true) { AddServiceRow("Add a source") { addingSource = true } }
+                        RisoList(gridInHi = true) { AddServiceRow("Add a source", Modifier.tourSpot("add-source")) { addingSource = true } }
                     }
                     if (choices.isNotEmpty() && !io.github.prithirajn.readync.ui.theme.Look.hi) {
                         VSpace(12)
-                        AddServiceRow("Add a source") { addingSource = true }
+                        AddServiceRow("Add a source", Modifier.tourSpot("add-source")) { addingSource = true }
                     }
                     if (addingSource) AddSourceSheet(choices, onClose = { addingSource = false })
                     }
@@ -553,13 +567,17 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                 // The simpler layout's extras, switched on here (13 Dec).
                 if (FirstRun.simple(state)) { VSpace(20); MoreFeaturesCard(vm, state) }
                 // Under every tab: the log and the diagnostics file, for when something doesn't go through.
-                VSpace(20)
-                DiagnosticsRow(onLog = { showLog = true })
+                // Not on a new install with nothing connected: there's nothing to have gone wrong yet.
+                if (!FirstRun.simple(state) || FirstRun.anyTracker(state) || FirstRun.anySource(state)) {
+                    VSpace(20)
+                    DiagnosticsRow(onLog = { showLog = true })
+                }
                 if (showLog) SyncLogSheet(state) { showLog = false }
             }
         }
     }
 
+    if (things) ThingsSheet({ appSettings = false }) { things = false }
     if (appSettings) {
         SettingsSheet("Settings", onClose = { appSettings = false }) {
             RisoList {
@@ -577,13 +595,15 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     model?.first?.substringBeforeLast('.')?.let { "$it · on this phone" } ?: "Off · add a model to try it",
                 ) { appSettings = false; page = "ai" }
                 RowDivider()
+                NavRow(R.drawable.lucide_lightbulb, "Things you can do", "The tour again, and what else Readync does") { things = true }
+                RowDivider()
                 NavRow(R.drawable.lucide_hash, "Storage", "What the app keeps on this phone, and clearing it") { appSettings = false; page = "storage" }
                 RowDivider()
                 NavRow(R.drawable.lucide_refresh_cw, "App update", if (appVersion.isNotEmpty()) "Version $appVersion" else null) { appSettings = false; page = "update" }
             }
             VSpace(24)
             Text(
-                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Fraunces, Literata, Lora, Inter, Caveat, IBM Plex Sans, Kalam (OFL) · Icons: Lucide (ISC) · Requests based on ShelfSync (MIT)",
+                "${io.github.prithirajn.readync.Edition.name} $appVersion · Fonts: Fraunces, Literata, Lora, Inter, Caveat, IBM Plex Sans, Kalam, Anton, Shrikhand (OFL) · Icons: Lucide (ISC) · Pages in other scripts read by Tesseract (Apache 2.0) · Requests based on ShelfSync (MIT)",
                 style = CpType.small,
                 color = c.faint,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -617,7 +637,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
         val webPages = io.github.prithirajn.readync.source.WebFollows.Site.values().map { "web:${it.key}" }
         SettingsSheet(
             when (p) {
-                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "librera" -> "Librera"; "kobofile" -> "Kobo e-reader"; "kohl" -> "KOReader highlights & bookmarks"; "arcs" -> "ARC reviews"; "bookfunnel" -> "BookFunnel"; "webfollows" -> "Web novels you follow"
+                "crosspoint" -> "CrossPoint account"; "kindle" -> "Amazon Kindle"; "clippings" -> "Kindle clippings file"; "libby" -> "Libby"; "audible" -> "Audible"; "hoopla" -> "hoopla"; "everand" -> "Everand"; "mihon" -> "Manga & comics"; "kosync" -> "KOSync server"; "moon" -> "Moon+ Reader"; "librera" -> "Librera"; "kobofile" -> "Kobo e-reader"; "kohl" -> "KOReader highlights & bookmarks"; "arcs" -> "ARC reviews"; "bookfunnel" -> "BookFunnel"; "webfollows" -> "Web novels you follow"
                 else -> if (p.startsWith("arc:")) io.github.prithirajn.readync.source.Arcs.Site.of(p.removePrefix("arc:"))?.title ?: "ARC reviews"
                     else if (p.startsWith("web:")) webSite(p.removePrefix("web:"))?.title ?: "Web novels" else null
             } ?: when (p) {
@@ -651,6 +671,7 @@ fun ServicesScreen(vm: AppViewModel, state: Snapshot) {
                     Box(Modifier.padding(16.dp)) { BigButton("Sign out", { page = null; signingOut = true }, filled = false, danger = true) }
                 }
                 "kindle" -> KindleCard(vm, state, onLink = { linkingKindle = true }, onRemove = { page = null; removingKindle = true })
+                "clippings" -> ClippingsCard(vm)
                 "mihon" -> MihonCard(vm, state, onRemove = { removingMihon = true }, onLinkMu = { linkingMu = true }, onRemoveMu = { removingMu = true }, onLinkAl = { linkingAl = true }, onRemoveAl = { removingAl = true })
                 "audible" -> AudibleCard(vm, state, onLink = { linkingAudible = true }, onRemove = { page = null; removingAudible = true })
                 "libby" -> LibbyCard(vm, state, onLink = { linkingLibby = true }, onRemove = { page = null; removingLibby = true })

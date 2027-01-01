@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.sync.SyncEngine.*
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.COVER_LOOKUPS_PER_RUN
 import io.github.prithirajn.readync.sync.SyncEngine.Companion.DAY
@@ -121,6 +122,7 @@ internal fun SyncEngine.pullChanges() {
         val removed = HashMap(s.removedBooks)
         // Books seen here for the first time (from the library list or the change feed).
         val newBooks = HashSet<String>()
+        val coverNotes = HashMap<String, String>()
         for (item in library) {
             val old = books[item.document]
             if (old == null) {
@@ -144,7 +146,7 @@ internal fun SyncEngine.pullChanges() {
                 status = if (manual) old.status else item.status,
                 timestamp = if (keepOld) old.timestamp else item.timestamp,
                 aliases = old?.aliases ?: emptyList(),
-                coverUrl = item.coverUrl ?: old?.coverUrl,
+                coverUrl = Covers.reported(item.document, old?.coverUrl, item.coverUrl, s.extras, coverNotes),
                 description = old?.description,
                 descriptionSource = old?.descriptionSource,
                 detailsFetched = old?.detailsFetched ?: false,
@@ -157,14 +159,14 @@ internal fun SyncEngine.pullChanges() {
                 finishedAt = old?.finishedAt,
                 startedAt = old?.startedAt,
                 rating = old?.rating,
-                review = old?.review,
+                review = old?.review, oneLiner = old?.oneLiner,
                 reviewAsked = old?.reviewAsked ?: false,
                 manualAt = old?.manualAt,
                 currentPage = if (manual) old.currentPage else null,
             )
         }
         val grew = HashMap(s.grewAt)
-        val extras = HashMap(s.extras)
+        val extras = HashMap(s.extras).also { it.putAll(coverNotes) }
         for (c in changed.values) {
             val old = books[c.document]
             val remPct = removed[c.document]
@@ -297,6 +299,7 @@ internal fun SyncEngine.pullRatings() {
     val t = SeekquelTracker
     val svc = store.snapshot.service(t.id)
     if (!svc.linked || svc.needsReauth) return
+    runCatching { pullOneLiners() }.onFailure { store.log(t.id, "One-liners not read: ${it.message}") }
     val items = libraries[t.id] ?: try {
         val session = Session(svc.credential)
         t.library(session).also {
@@ -307,6 +310,54 @@ internal fun SyncEngine.pullRatings() {
         return
     }
     importRatings(t, items)
+}
+
+/** Extras: each book's one-liner as Seekquel last had it (document -> sentence). */
+private const val SQ_LINES = "seekquel.oneLiners"
+
+/**
+ * Your one-sentence verdicts on Seekquel (30 Dec), onto the same books here, so they open your review on
+ * the other trackers. Its Reading API doesn't have them; they're read with the Seekquel account signed in.
+ */
+internal fun SyncEngine.pullOneLiners() {
+    val t = SeekquelTracker
+    val svc = store.snapshot.service(t.id)
+    if (t.accountEmail(svc.credential) == null) return
+    val session = Session(svc.credential)
+    // Everything the first time, then what changed lately.
+    val items = try { t.oneLiners(session, all = store.snapshot.extras[SQ_LINES] == null) }
+    finally { if (session.changed) store.updateService(t.id) { it.copy(credential = session.encode()) } }
+    val names = ArrayList<String>()
+    store.update { s -> names.clear(); takeOneLiners(s, items.mapNotNull { i -> ratedDocument(s, t, i)?.let { d -> d to i.oneLiner } }, names) }
+    if (names.isNotEmpty()) store.log(t.id, "One-liner from ${t.name}: " + names.take(3).joinToString(", ") + if (names.size > 3) " and ${names.size - 3} more" else "")
+}
+
+/**
+ * [found] (document to sentence) put on the books of [s]. One you changed here stays. The first time, what
+ * comes in counts as sent: years of old reviews aren't edited on every tracker at once.
+ */
+internal fun takeOneLiners(s: Snapshot, found: List<Pair<String, String?>>, names: MutableList<String> = ArrayList()): Snapshot {
+    val first = s.extras[SQ_LINES] == null
+    val had = s.extras[SQ_LINES]?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: org.json.JSONObject()
+    val books = HashMap(s.books); val links = HashMap(s.links)
+    for ((doc, line) in found) {
+        val b = books[doc] ?: continue
+        val last = had.optString(doc).ifEmpty { null }
+        if (line == null) had.remove(doc) else had.put(doc, line)
+        if (b.oneLiner != null && b.oneLiner != last) continue
+        // Until 5.30.2 history import put it on top of the review itself.
+        val review = if (line != null && b.oneLiner == null && b.review != null && b.review.startsWith(line)) b.review.removePrefix(line).trim().ifEmpty { null } else b.review
+        val nb = b.copy(oneLiner = line, review = review)
+        if (nb == b) continue
+        books[doc] = nb
+        names += b.displayTitle
+        val same = nb.reviewText == b.reviewText
+        for ((k, l) in s.links) if (l.document == doc && (same || first)) {
+            val wasIn = l.reviewSent == SyncEngine.reviewPrint(b)
+            if (wasIn || first && b.rating == null && b.reviewText == null) links[k] = l.copy(reviewSent = SyncEngine.reviewPrint(nb))
+        }
+    }
+    return s.copy(books = books, links = links, extras = s.extras + (SQ_LINES to had.toString()))
 }
 
 /**
@@ -346,7 +397,9 @@ internal fun SyncEngine.importRatings(source: Tracker, items: List<LibraryBook>)
             val ownLink = links[Link.key(source.id, doc)]?.takeIf { it.externalId != null && it.source != LinkSource.NONE }
             // Changed here (Seekquel still has what it had) and about to be sent there: yours stays.
             val yoursOnItsWay = sending && ownLink != null && b.rating != null && b.rating != last && (r == last || r == null)
-            if (!yoursOnItsWay) {
+            // Taken off here: Seekquel's old one isn't brought back; a new one there is.
+            val takenOff = b.rating == null && FinishFlow.tookAway(s.extras, doc, r)
+            if (!yoursOnItsWay && !takenOff) {
                 if (r != null) {
                     seen[doc] = r
                     if (b.rating != r) {
@@ -718,6 +771,10 @@ internal fun SyncEngine.learnLibraryKeys(source: Tracker, session: Session) {
     }
 }
 
+/** Whether [b] came in from a reading app's own files, rather than from a tracker's library or its history. */
+private fun fromReadingApp(b: Book): Boolean =
+    b.origin == MoonSync.ORIGIN || b.origin == KoHighlightSync.ORIGIN || b.origin == "librera" || b.origin == "kobofile"
+
 /** Merges [items] from [source] into the book list and queues what changed for the other trackers. */
 internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>, bridgeOnly: Boolean = false) {
     val now = System.currentTimeMillis()
@@ -807,6 +864,45 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
                 continue
             }
             if (bridgeOnly) continue
+            // A copy you merged into another book, or the same title and author already here from a reading
+            // app (Moon+ Reader, Librera, KOReader, a Kobo's file): that book, with this source's place and
+            // a link to it. Only CrossPoint's and hand-added books were looked at before, so someone without
+            // CrossPoint got a second copy, and got it back after every merge (pull request #2, and 1 Jan).
+            val joined = BookEditor.mergedInto(books, doc)?.takeIf { it.document != doc && it.origin != source.id }
+                ?: if (old != null) null else books.values.firstOrNull { b -> fromReadingApp(b) && !b.isMangaOrComic && b.title != null &&
+                    Matcher.sameBook(item.title, item.author, b.title, b.author) && !Matcher.differentVolumes(item.title, b.title) &&
+                    SameBook.keyOf(b.document, doc) !in s.keptApart }
+            if (joined != null) {
+                val jDoc = joined.document
+                val jKey = Link.key(source.id, jDoc)
+                val there = if (item.status == ReadStatus.FINISHED && (item.fraction ?: 0.0) < 0.01) 1.0 else item.fraction
+                // CrossPoint's own books get their place through the link, as before.
+                if (joined.origin != null && joined.origin != ManualBooks.ORIGIN && there != null && there > joined.percentage + 0.005 && item.updatedAt > joined.timestamp &&
+                    item.status in IMPORTED_STATUSES) {
+                    val done = item.status == ReadStatus.FINISHED
+                    if (joined.timestamp > 0) moves += io.github.prithirajn.readync.source.Change(document = jDoc, aliases = emptyList(), percentage = joined.percentage, timestamp = joined.timestamp, device = null, spine = null)
+                    moves += io.github.prithirajn.readync.source.Change(document = jDoc, aliases = emptyList(), percentage = there, timestamp = item.updatedAt, device = null, spine = null)
+                    books[jDoc] = joined.copy(
+                        percentage = there, timestamp = item.updatedAt, currentPage = null,
+                        status = if (done) ReadStatus.FINISHED else if (joined.status == null || joined.status == ReadStatus.TO_READ || joined.status == ReadStatus.PAUSED) ReadStatus.READING else joined.status,
+                        startedAt = joined.startedAt ?: item.startedAt,
+                        finishedAt = if (done) joined.finishedAt ?: item.finishedAt ?: item.updatedAt else joined.finishedAt,
+                    )
+                    changedCount++
+                    if (!joined.held) for (t in Trackers.all) {
+                        if (t.id == source.id || s.service(t.id).let { !it.linked || !it.enabled }) continue
+                        val key = Link.key(t.id, jDoc)
+                        if (links[key]?.source == LinkSource.NONE) continue
+                        pending[key] = pending[key]?.copy(tries = 0) ?: Pending(t.id, jDoc, now)
+                    }
+                }
+                if (links[jKey] == null) links[jKey] = Link(
+                    service = source.id, document = jDoc, externalId = item.id, title = item.title, author = item.author, source = LinkSource.AUTO,
+                    lastPercent = there?.let { Math.round(it * 100).toInt() } ?: joined.percent, lastStatus = item.status ?: joined.status ?: ReadStatus.READING,
+                    libraryKeys = item.keys.sorted(), updatedAt = now,
+                )
+                continue
+            }
             // Readest knows a file by the same hash CrossPoint does: that book is already here.
             // And a CrossPoint book already linked to this very item there (by you or by a match),
             // however differently the app spells its title.
@@ -814,11 +910,6 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
             // knows a file by the same hash CrossPoint does), an id it gave a copy sent there, or the
             // same title and author.
             val hereAs: String? = linkedHere[item.id]
-                // You merged this copy into another book, whatever either came from: that book is
-                // this item. Without this the id is no longer a key here, so the copy is added back
-                // on every sync. The checks below only know books CrossPoint owns, and someone with
-                // no CrossPoint account has none, so nothing else here would ever match.
-                ?: BookEditor.mergedInto(books, doc)?.document?.takeIf { it != doc }
                 ?: item.keys.firstNotNullOfOrNull { k -> k.removePrefix("hash:").takeIf { k.startsWith("hash:") && s.books[it]?.let { b -> b.origin == null || b.origin == ManualBooks.ORIGIN } == true } }
                 ?: item.keys.firstNotNullOfOrNull { sentKeysTo[it] }
                 ?: onCrossPoint.firstOrNull { Matcher.score(item.title, item.author, it) >= SAME_BOOK || Matcher.sameBook(item.title, item.author, it.title, it.author) }?.id
@@ -895,7 +986,7 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
                     else item.fraction ?: old?.percentage ?: 0.0,
                 status = if (manual) old.status else item.status,
                 timestamp = if (manual) old.timestamp else if (item.updatedAt > 0) item.updatedAt else old?.timestamp ?: now / 1000,
-                coverUrl = item.coverUrl ?: old?.coverUrl,
+                coverUrl = Covers.reported(doc, old?.coverUrl, item.coverUrl, s.extras, newExtras),
                 // The tracker's own description, when it sends one (Seekquel).
                 description = old?.description ?: item.description?.takeIf { it.isNotBlank() },
                 descriptionSource = old?.descriptionSource ?: item.description?.takeIf { it.isNotBlank() }?.let { source.name },
@@ -905,7 +996,7 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
                 startedAt = startedDay,
                 held = held,
                 rating = old?.rating,
-                review = old?.review,
+                review = old?.review, oneLiner = old?.oneLiner,
                 reviewAsked = old?.reviewAsked ?: (item.status != ReadStatus.READING),
                 manualAt = old?.manualAt,
                 currentPage = if (manual) old.currentPage else null,
@@ -1013,7 +1104,8 @@ internal fun SyncEngine.pullReadingSessions() {
     if (!ReadingSessions.due(store.snapshot.extras)) return
     val tz = -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
     val list = CrossPointClient(account).sessions(tz)
-    val summary = ReadingSessions.summarize(list)
+    val left = Counted.left(store.snapshot).flatMap { listOf(it.document) + it.aliases }.toSet()
+    val summary = ReadingSessions.summarize(if (left.isEmpty()) list else list.filter { it.document !in left })
     store.update { s ->
         s.copy(extras = (if (summary != null) s.extras + (ReadingSessions.KEY to ReadingSessions.toJson(summary)) else s.extras - ReadingSessions.KEY) + ReadingSessions.stamp())
     }

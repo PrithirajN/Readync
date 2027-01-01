@@ -367,6 +367,16 @@ object PageboundTracker : Tracker, GoogleViaWeb {
     }
 
     /** Pagebound's own review form: overall rating (to the quarter star) and text. */
+    /**
+     * An edit of your review there ([edit]) with what isn't being changed as it is in [theirs]: a rating sent
+     * alone blanked the review's words, and any edit its other ratings (until 30 Dec). Left out where not known.
+     */
+    internal fun keepTheirs(edit: JSONObject, theirs: JSONObject?, rating: Boolean, text: Boolean) {
+        val same = listOf("quality_rating", "entertainment_rating", "plot_rating", "audiobook_rating", "character_rating", "emojis") +
+            (if (rating) emptyList() else listOf("overall_rating")) + (if (text) emptyList() else listOf("review", "is_spoiler"))
+        for (k in same) { val v = theirs?.opt(k); if (v == null || v == JSONObject.NULL) edit.remove(k) else edit.put(k, v) }
+    }
+
     override fun setReview(session: Session, link: Link, rating: Double?, text: String?) {
         val bookId = link.externalId ?: throw ServiceException("Book isn't linked")
         val ub = book(session, link).obj("user_book") ?: throw ServiceException("Put the book on a Pagebound shelf first")
@@ -443,6 +453,7 @@ object PageboundTracker : Tracker, GoogleViaWeb {
             // As Pagebound's "Edit review": PUT /reviews/{id}, marked edited (PATCH, or under the user book, when that isn't there).
             val edit = JSONObject(review.toString()).put("is_edited", true)
             listOf("book_id", "user_book_id", "is_dnf").forEach { edit.remove(it) }
+            keepTheirs(edit, appReview, rating != null, text != null)
             val editBody = JSONObject().put("review", edit)
             // Its other name (a review can be known by a number and a uuid; the address may want either),
             // and "user_reviews" too: Pagebound calls a book's own review its "user_review".
@@ -795,7 +806,7 @@ object PageboundTracker : Tracker, GoogleViaWeb {
         val userBookNow = bookNow?.obj("user_book")
         val total = (userBookNow?.num("total_page_count") ?: userBookNow?.let { currentRead(it) }?.num("total_page_count") ?: bookNow?.num("page_count"))
             ?.toInt()?.takeIf { it > 0 }
-        val title = postTitle("Quote", at, clip.chapter, clip.pageIn(total))
+        val title = postTitle("Quote", at, clip.chapter, clip.pageOf(total))
         val content = quoteContent(clip.text, clip.note).take(10_000)
         val spoiler = clip.spoiler || (clip.note?.let { Markdown.hasSpoiler(it) } ?: false)
         if (previousId != null) {

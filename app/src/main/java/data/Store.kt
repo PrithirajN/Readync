@@ -25,38 +25,11 @@ interface Secrets {
  * through [update], which saves the file and notifies listeners (the UI).
  * Secrets (the crosspoint-sync key and each tracker's login) are encrypted on disk.
  */
-/** Whether the sample library is showing: nothing is sent anywhere while it is. */
-object Demo {
-    @Volatile var on: Boolean = false
-}
-
 class Store(private val file: File, private val secrets: Secrets) {
     @Volatile
     private var real: Snapshot = load().also { Regions.current = Regions.of(it) }
 
-    /**
-     * The sample library, while you look around in it (4 Dec): shown in place of yours, changed
-     * only in memory, never saved, and gone when you leave it (or the app is closed).
-     */
-    @Volatile
-    var demo: Snapshot? = null
-        private set
-
-    val snapshot: Snapshot get() = demo ?: real
-
-    @Synchronized
-    fun startDemo(sample: Snapshot) {
-        demo = sample; Demo.on = true
-        Regions.current = Regions.of(sample)
-        tell(sample)
-    }
-
-    @Synchronized
-    fun endDemo() {
-        demo = null; Demo.on = false
-        Regions.current = Regions.of(real)
-        tell(real)
-    }
+    val snapshot: Snapshot get() = real
 
     private val listeners = CopyOnWriteArrayList<(Snapshot) -> Unit>()
 
@@ -68,16 +41,11 @@ class Store(private val file: File, private val secrets: Secrets) {
 
     @Synchronized
     fun update(transform: (Snapshot) -> Snapshot): Snapshot {
-        demo?.let { d ->
-            val next = transform(d)
-            demo = next
-            if (next.extras[Regions.KEY] != d.extras[Regions.KEY]) Regions.current = Regions.of(next)
-            tell(next)
-            return next
-        }
         val before = real
         // Changes made while a source runs pass its main-source check (sync.Primary) on the way in.
         val next = transform(before).let { n -> gate?.invoke(before, n) ?: n }.let { keepOwnCovers(before, it) }
+            // Where each book moved, for its day by day.
+            .let { io.github.prithirajn.readync.sync.ReadPace.noted(before, it) }
         real = next
         if (next.extras[Regions.KEY] != before.extras[Regions.KEY]) Regions.current = Regions.of(next)
         save(next)
@@ -86,15 +54,16 @@ class Store(private val file: File, private val secrets: Secrets) {
     }
 
     /**
-     * A cover you chose from your photos stays when a source reports the book again with its own
-     * cover; only choosing another cover (or the automatic one) under Change cover replaces it.
+     * A cover you chose (from your photos, the list or a link) stays when a source reports the book again
+     * with its own cover, or a lookup finds another; only choosing another cover (or the automatic one) under Change cover replaces it.
      */
     private fun keepOwnCovers(before: Snapshot, next: Snapshot): Snapshot {
         if (next.books === before.books || coverEdit.get() == true) return next
         var books: HashMap<String, Book>? = null
-        for ((doc, old) in before.books) {
-            val own = old.coverUrl?.takeIf { it.startsWith("file:") } ?: continue
-            val nb = next.books[doc] ?: continue
+        for ((doc, nb) in next.books) {
+            val was = before.books[doc]?.coverUrl
+            if (nb.coverUrl == was && was != null) continue
+            val own = was?.takeIf { it.startsWith("file:") } ?: before.extras[io.github.prithirajn.readync.sync.Covers.MINE + doc] ?: continue
             if (nb.coverUrl != own) (books ?: HashMap(next.books).also { books = it })[doc] = nb.copy(coverUrl = own)
         }
         return books?.let { next.copy(books = it) } ?: next
@@ -224,7 +193,7 @@ class Store(private val file: File, private val secrets: Secrets) {
     private fun fromJson(o: JSONObject): Snapshot = decode(o, secrets)
 
     /** Replaces everything (a restored backup). Running state isn't carried over. */
-    fun replace(next: Snapshot) = update { repaired(next.copy(running = false)) }
+    fun replace(next: Snapshot) = coverChange { update { repaired(next.copy(running = false)) } }
 
     private object Codec {
     fun encode(s: Snapshot, secrets: Secrets): JSONObject {

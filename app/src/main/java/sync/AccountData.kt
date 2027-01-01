@@ -162,7 +162,7 @@ object AccountData {
             finishedAt = base.finishedAt ?: other.finishedAt,
             startedAt = base.startedAt ?: other.startedAt,
             rating = base.rating ?: other.rating,
-            review = base.review?.takeIf { it.isNotBlank() } ?: other.review,
+            review = base.review?.takeIf { it.isNotBlank() } ?: other.review, oneLiner = base.oneLiner?.takeIf { it.isNotBlank() } ?: other.oneLiner,
             reviewAsked = base.reviewAsked || other.reviewAsked,
             isbn = base.isbn ?: other.isbn,
             held = cur.held,

@@ -32,8 +32,9 @@ object Bedtime {
 }
 
 class BedtimeWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
-    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result = io.github.prithirajn.readync.sync.AppBusy.job("Bedtime reminder") { work() }
+
+    private suspend fun work(): androidx.work.ListenableWorker.Result {
         val ctx = applicationContext
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED

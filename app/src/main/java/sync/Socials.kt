@@ -358,8 +358,9 @@ object XQueue {
  * with the oldest one filled in (one tap to post). Scheduled again each time the time changes.
  */
 class XDailyWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
-    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result = io.github.prithirajn.readync.sync.AppBusy.job("Posts waiting for X") { work() }
+
+    private suspend fun work(): androidx.work.ListenableWorker.Result {
         val ctx = applicationContext
         val waiting = XQueue.count(ctx)
         if (waiting == 0) return androidx.work.ListenableWorker.Result.success()

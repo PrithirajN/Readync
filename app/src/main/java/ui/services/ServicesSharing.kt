@@ -228,8 +228,8 @@ internal fun ThreadsCard(vm: AppViewModel, state: Snapshot) {
 
 /** The way into the Add sheet: one dashed row, instead of every unlinked service listed. */
 @Composable
-internal fun AddServiceRow(text: String, onClick: () -> Unit) {
-    if (LocalHiGrid.current) { HiAddCell(text, Modifier.fillMaxWidth().fillMaxHeight(), onClick); return }
+internal fun AddServiceRow(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (LocalHiGrid.current) { HiAddCell(text, modifier.fillMaxWidth().fillMaxHeight(), onClick); return }
     val c = Cp.colors
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -237,7 +237,7 @@ internal fun AddServiceRow(text: String, onClick: () -> Unit) {
     val edge by animateColorAsState(if (pressed) c.accent else c.track, Motion.fast(), label = "addEdge")
     val hiLook = io.github.prithirajn.readync.ui.theme.Look.hi
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .clip(CpShapes.card)
             // An empty slot waiting for a service: a dashed outline (Highlighter: a faint card).
             .then(if (hiLook) Modifier.background(c.surface.copy(alpha = 0.5f)) else Modifier.drawBehind {

@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -66,7 +67,7 @@ internal object RecapImage {
         cv.drawText("pages", 72f, 430f, p)
         r.change?.let { ch -> p.typeface = sans; p.textSize = 32f; p.color = if (ch >= 0) inks[3] else dim; cv.drawText("${if (ch >= 0) "up" else "down"} ${kotlin.math.abs(ch)}% on the week before", 260f, 428f, p) }
         // The days as bars.
-        val all = io.github.prithirajn.readync.sync.Shelves.allDays(s)
+        val all = io.github.prithirajn.readync.sync.Shelves.allDays(s.counted())
         val days = (0..6).map { r.from.plusDays(it.toLong()) }
         val vals = days.map { all[it.toString()] ?: 0 }
         val max = (vals.maxOrNull() ?: 0).coerceAtLeast(1)

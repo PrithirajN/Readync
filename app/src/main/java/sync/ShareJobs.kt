@@ -83,8 +83,9 @@ class ShareWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             else androidx.work.ForegroundInfo(io.github.prithirajn.readync.ui.LiveUpdates.POST_ID, n)
     }
 
-    override suspend fun doWork(): Result {
-        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("A shared link") { work() }
+
+    private suspend fun work(): Result {
         val kind = inputData.getString("kind") ?: return Result.success()
         val url = inputData.getString("url") ?: return Result.success()
         val key = "$kind:$url"

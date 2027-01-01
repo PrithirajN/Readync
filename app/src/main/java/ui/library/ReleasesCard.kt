@@ -158,6 +158,7 @@ fun ReleasesCard(vm: AppViewModel, state: Snapshot, sortedOut: List<Release>? = 
                 }
             }
         }
+        SeekquelAddRow(vm, state, (if (showYours) coming + out else emptyList()) + (if (showSff) sff else emptyList()))
         if (showSff) {
             if (showYours) {
                 VSpace(22)

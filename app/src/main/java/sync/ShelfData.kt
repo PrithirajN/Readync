@@ -80,13 +80,17 @@ object ShelfData {
         return all + (today to maxOf(runCatching { Shelves.todayPages(s, now) }.getOrNull() ?: 0, all[today] ?: 0))
     }
 
+    /** Days in a row, every book counted. */
+    private fun streak(whole: Snapshot, now: Long) = Shelves.streak(whole, runCatching { Shelves.todayPages(whole, now) }.getOrNull(), now)
+
     /** The numbers in the page's first box. */
     internal class Stats(val today: String, val week: String, val month: String, val streak: String, val reading: String, val finished: String, val toRead: String)
-    internal fun stats(s: Snapshot, now: Long = System.currentTimeMillis()): Stats {
+    internal fun stats(whole: Snapshot, now: Long = System.currentTimeMillis()): Stats {
+        val s = whole.counted()
         val p = pages(s, now); val today = day(now / 1000); val live = p[today] ?: 0; val b = books(s)
         fun count(st: ReadStatus) = n(b.count { it.status == st })
         return Stats("${plural(live, "page")} today", "${plural((0L..6L).sumOf { p[today.minusDays(it)] ?: 0 }, "page")} this week", "${plural(Shelves.pagesThisMonth(s, live, now), "page")} this month",
-            "${plural(Shelves.streak(s, live, now), "day")} in a row", "📖 Reading: ${count(ReadStatus.READING)}", "⭐ Finished: ${count(ReadStatus.FINISHED)}", "📭 To read: ${count(ReadStatus.TO_READ)}")
+            "${plural(streak(whole, now), "day")} in a row", "📖 Reading: ${count(ReadStatus.READING)}", "⭐ Finished: ${count(ReadStatus.FINISHED)}", "📭 To read: ${count(ReadStatus.TO_READ)}")
     }
 
     /** A time you sat down with a book ([at], [zone]: when), or a day you read it where only the day is known. */
@@ -167,7 +171,8 @@ object ShelfData {
 
     /** A year of reading; [goal] is known for this one only. */
     internal class Year(val year: Int, val books: Int, val pages: Int, val goal: Int?)
-    internal fun years(s: Snapshot, now: Long = System.currentTimeMillis()): List<Year> {
+    internal fun years(whole: Snapshot, now: Long = System.currentTimeMillis()): List<Year> {
+        val s = whole.counted()
         val b = books(s); val p = pages(s, now); val this0 = day(now / 1000).year
         val done = b.filter { it.status == ReadStatus.FINISHED }.mapNotNull { x -> x.finishDay?.let { day(it).year to (x.pageCount ?: 0) } }.groupBy({ it.first }, { it.second })
         val days = p.entries.groupBy({ it.key.year }, { it.value }).mapValues { it.value.sum() }.filterValues { it > 0 }
@@ -184,7 +189,8 @@ object ShelfData {
     // ---- the pictures ----
 
     /** The page's pictures by name. A chart with nothing to show says so in itself. */
-    internal fun pictures(s: Snapshot, sessions: List<ReadingSession>, theme: Theme, now: Long = System.currentTimeMillis()): Map<String, NotionArt.Pic> {
+    internal fun pictures(whole: Snapshot, sessions: List<ReadingSession>, theme: Theme, now: Long = System.currentTimeMillis()): Map<String, NotionArt.Pic> {
+        val s = whole.counted()
         val here = Locale.getDefault(); val today = day(now / 1000); val books = books(s); val p = pages(s, now); val live = p[today] ?: 0
         val done = books.filter { it.status == ReadStatus.FINISHED }
         val year = (11L downTo 0L).map { YearMonth.from(today).minusMonths(it) }
@@ -220,7 +226,7 @@ object ShelfData {
         val writers = done.flatMap { authors(it) }.groupingBy { it }.eachCount().toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
         val recent = p.filterKeys { it.isAfter(today.minusYears(1)) }
         val pics = linkedMapOf(
-            "poster" to NotionArt.poster(NotionArt.Numbers(Shelves.streak(s, live, now), (6L downTo 0L).map { today.minusDays(it) }.map { it.dayOfWeek.getDisplayName(TextStyle.NARROW, here) to (p[it] ?: 0) }, today.year, finishedIn(books, today.year), s.settings.yearGoal)),
+            "poster" to NotionArt.poster(NotionArt.Numbers(streak(whole, now), (6L downTo 0L).map { today.minusDays(it) }.map { it.dayOfWeek.getDisplayName(TextStyle.NARROW, here) to (p[it] ?: 0) }, today.year, finishedIn(books, today.year), s.settings.yearGoal)),
             "days" to NotionArt.columns("Pages this month", plural(month, "page"), days.map { "${it.dayOfMonth}" }, split.ifEmpty { listOf(days.map { 0 }) }, if (split.size > 1) key else emptyList()),
             "months" to NotionArt.months(year.map { short(it) to (byMonth[it] ?: 0) }),
             "piles" to NotionArt.piles(year.map { short(it) to (endedIn[it]?.size ?: 0) }),

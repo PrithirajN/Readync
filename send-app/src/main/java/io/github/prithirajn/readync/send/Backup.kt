@@ -77,7 +77,7 @@ object Backup {
     class NotABackup(message: String) : Exception(message)
 
     /** The reading in a backup, as JSON for Readync. Throws [NotABackup] when it isn't one. */
-    fun progress(bytes: ByteArray, from: String, now: Long = System.currentTimeMillis()): JSONObject {
+    fun progress(bytes: ByteArray, from: String, now: Long = System.currentTimeMillis(), madeAt: Long? = null): JSONObject {
         if (bytes.isEmpty()) throw NotABackup("The file is empty")
         val raw = runCatching { gunzipIfNeeded(bytes) }.getOrElse { throw NotABackup("That file isn't a Mihon backup (it didn't unpack)") }
         val top = runCatching { read(raw) }.getOrElse { throw NotABackup("That file isn't a Mihon backup") }
@@ -103,6 +103,9 @@ object Backup {
             m.str(5)?.trim()?.takeIf { it.isNotEmpty() }?.let { s.put("a", it) }
             m.str(9)?.takeIf { it.startsWith("http") }?.let { s.put("c", it) }
             if (m.has(100)) s.put("f", m.bool(100))
+            // Whether the series is finished, and the last chapter listed (only the ones you've read are sent).
+            m.long(8)?.takeIf { it > 0 }?.let { s.put("st", it) }
+            m.msgs(16).mapNotNull { it.float(9)?.toDouble()?.takeIf { n -> n >= 0 } }.maxOrNull()?.let { s.put("n", Math.round(it * 1000) / 1000.0) }
             val tr = JSONArray()
             for (t in m.msgs(18)) {
                 val id = t.long(100) ?: t.long(3) ?: 0L
@@ -112,6 +115,8 @@ object Backup {
             series.put(s)
         }
         return JSONObject().put("v", 1).put("at", now).put("from", from.ifBlank { "Another device" }).put("s", series)
+            // When Mihon made the backup: an old one sent again doesn't pass for today's reading.
+            .also { o -> madeAt?.takeIf { it > 0 }?.let { o.put("b", it) } }
     }
 
     /** Sealed with the pairing key: only Readync on your phone can open it. */

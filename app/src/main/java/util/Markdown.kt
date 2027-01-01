@@ -159,6 +159,13 @@ object Markdown {
         }
     }
 
+    /** A review's title (its first line, when that's a "### " heading) and the rest, for sites with a title of its own. */
+    fun titled(md: String): Pair<String?, String> {
+        val t = md.trim()
+        if (!t.startsWith("### ") || '\n' !in t) return null to t
+        return plain(inlines(t.substringBefore('\n').removePrefix("### ").trim())) to t.substringAfter('\n').trim()
+    }
+
     /**
      * HTML for Goodreads' review box: <b>, <i>, <s>, <a>, <blockquote>, <spoiler> and <br>
      * (it has no lists or headings, so those become bullets and bold lines).

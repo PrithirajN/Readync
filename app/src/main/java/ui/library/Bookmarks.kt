@@ -193,7 +193,7 @@ internal fun BookmarkSheet(vm: AppViewModel, state: Snapshot, book: Book, b: Cro
     LaunchedEffect(pending) {
         val uri = pending ?: return@LaunchedEffect
         reading = true; error = null
-        val r = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PageScanner.scan(context, uri) } }
+        val r = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PageScanner.scan(context, uri, io.github.prithirajn.readync.sync.PageLang.of(state, book)) } }
         reading = false; pending = null
         photo?.first?.let { runCatching { it.delete() } }; photo = null
         r.onFailure { error = it.message ?: "Couldn't read that picture." }

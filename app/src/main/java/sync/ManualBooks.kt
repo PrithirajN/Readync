@@ -123,6 +123,7 @@ object ManualBooks {
                 held = false,
             )))
         }
+        ReadPace.refill(store)
         queueEverywhere(store, document)
     }
 
@@ -141,6 +142,7 @@ object ManualBooks {
                 held = false,
             )))
         }
+        ReadPace.refill(store)
         queueEverywhere(store, document)
     }
 
@@ -352,7 +354,7 @@ object PageReader {
         data class Cand(val page: Int, val score: Float)
         val cands = ArrayList<Cand>()
         for (l in lines) {
-            val text = l.text.trim()
+            val text = PageLang.digits(l.text.trim())
             if (text.isEmpty()) continue
             val edge = minOf(l.top, 1f - l.bottom).coerceAtLeast(0f)
             val near = (1f - edge / 0.18f).coerceIn(0f, 1f) // 1 at the very edge, 0 from 18% in
@@ -445,6 +447,7 @@ object ProgressOverride {
                 finishedAt = if (finished) b.finishedAt ?: sec else b.finishedAt,
             )))
         }
+        ReadPace.refill(store)
         for (svc in store.snapshot.services.values.filter { it.linked && it.enabled && it.id != b.origin }) {
             SyncEngine.queue(store, svc.id, listOf(document))
         }

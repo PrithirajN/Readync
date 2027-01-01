@@ -98,7 +98,9 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
 
     override suspend fun getForegroundInfo(): ForegroundInfo = progressNote(null)
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Downloading the on-device model") { work() }
+
+    private suspend fun work(): Result {
         val ctx = applicationContext
         val choice = LocalModel.catalog.firstOrNull { it.name == name } ?: return Result.failure()
         ModelDownload.state.value = ModelDownload.State(choice.name, 0f)

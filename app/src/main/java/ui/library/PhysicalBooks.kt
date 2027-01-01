@@ -115,7 +115,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
         val isbn = scanned
         results = null; error = null
         if (isbn != null) {
-            // A scanned barcode: that exact edition, from Hardcover, Seekquel or Open Library.
+            // A scanned barcode: that exact edition, from Hardcover, Seekquel, Goodreads or Open Library.
             vm.isbnCandidates(isbn) { r, e -> results = r; error = e }
         } else if (sources.isNotEmpty() && searched.isNotEmpty()) {
             // Only once you search: loading every shelf up front made the sheet slow to open.
@@ -184,7 +184,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
                 Column(Modifier.weight(1f)) {
                     Text(pick.book.title, style = CpType.bodyStrong, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     pick.book.author?.let { Quiet(it, maxLines = 1) }
-                    Quiet("From ${pick.tracker?.name ?: "Open Library"}" + (pick.shelf?.let { " · $it" } ?: ""), color = c.faint)
+                    Quiet("From ${pick.from}" + (pick.shelf?.let { " · $it" } ?: ""), color = c.faint)
                 }
             }
             VSpace(16)
@@ -360,7 +360,7 @@ fun AddBookSheet(vm: AppViewModel, initialQuery: String = "", scanAtOnce: Boolea
                                 Quiet(listOfNotNull(cand.book.author, cand.book.year?.toString(), cand.book.pages?.let { "$it pages" }).joinToString(" · "), maxLines = 1)
                                 VSpace(4)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Chip(cand.tracker?.name ?: "Open Library")
+                                    Chip(cand.from)
                                     cand.shelf?.let { Chip(it, color = c.accentText, background = c.accentTint) }
                                     cand.fraction?.takeIf { it > 0 }?.let { Chip("${Math.round(it * 100)}%") }
                                 }
@@ -525,6 +525,7 @@ private fun EnterPageSheet(vm: AppViewModel, book: Book, guess: PageReader.Guess
     var busy by remember { mutableStateOf(false) }
     Sheet(if (byPage) "Which page are you on?" else "How far are you?", onClose) {
         note?.let { Quiet(it, Modifier.padding(top = 4.dp), color = if (guess == null) c.errorText else c.quiet) }
+        if (note != null) { VSpace(10); PageLangRow(vm, vm.state.collectAsState().value, book) }
         VSpace(16)
         if (book.pageCount != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -658,6 +659,7 @@ fun UpdateProgressSheet(vm: AppViewModel, book: Book, startPercent: Int? = null,
                 try { camera.launch(p.second) } catch (e: ActivityNotFoundException) { photoNote = "No camera app found. Type the page instead." }
             }, busy = reading, filled = false)
             photoNote?.let { Quiet(it, Modifier.padding(top = 6.dp)) }
+            if (photoNote != null) PageLangRow(vm, vm.state.collectAsState().value, book)
             if (others.isNotEmpty()) {
                 VSpace(6)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

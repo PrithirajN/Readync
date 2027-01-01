@@ -30,7 +30,7 @@ object MoreExports {
     enum class Kind { FIELDS, FOLDER, GOOGLE, ANKI, WEBHOOK, PAIR }
 
     val places = listOf(
-        Place("anki", "AnkiDroid", "Each highlight becomes a flashcard (the passage, then the book and your note), in a deck called Readync, for spaced repetition.",
+        Place("anki", "AnkiDroid", "Each highlight becomes a flashcard, in a deck per book with its cover. With a note on it, your note is the question and the passage the answer.",
             "Needs AnkiDroid on this phone; Readync asks for its permission to add cards.", emptyList(), pastToo = true, kind = Kind.ANKI),
         Place("logseq", "Logseq", "A page per book in your Logseq graph, as an outline: each passage a block, your note under it. Anything you add outside Readync's part is kept.",
             "Choose your graph's pages folder.", emptyList(), pastToo = true, kind = Kind.FOLDER),
@@ -312,22 +312,37 @@ object MoreExports {
 
     // ---- AnkiDroid ----
 
-    /** Adds a card for each highlight through AnkiDroid's own API (set by the app); false when it can't. */
-    @Volatile var ankiAdd: ((front: String, back: String, tags: Set<String>) -> Boolean)? = null
+    /**
+     * One flashcard. With a note, the note is what you're asked and the passage is the answer; without
+     * one, the passage is, and the answer is where it's from. [deck]: the book's own, inside "Readync".
+     */
+    data class AnkiCard(val front: String, val back: String, val book: String, val deck: String, val coverUrl: String?, val tags: Set<String>)
+
+    /** Adds a card through AnkiDroid's own API (set by the app); false when it can't. */
+    @Volatile var ankiAdd: ((AnkiCard) -> Boolean)? = null
+
+    /** The book's deck: "Readync::Title". Anki nests decks at "::" and doesn't take quotes in a name. */
+    internal fun ankiDeck(b: Book): String =
+        "Readync::" + b.displayTitle.replace(Regex(":{2,}"), ":").replace('"', '\'').replace(Regex("\\s+"), " ").trim().trim(':').take(90).trim().ifEmpty { "Untitled" }
+
+    internal fun ankiCard(b: Book, i: Highlights.Item): AnkiCard {
+        fun html(x: String) = escape(x.trim()).replace("\n", "<br>")
+        val passage = html(i.clip.text)
+        val note = i.clip.note?.takeIf { it.isNotBlank() }?.let(::html)
+        val book = buildString {
+            append("<b>").append(escape(b.displayTitle)).append("</b>")
+            b.author?.let { append("<br>").append(escape(it)) }
+            place(i)?.let { append("<br><small>").append(escape(it)).append("</small>") }
+        }
+        return AnkiCard(note ?: passage, if (note != null) passage else "", book, ankiDeck(b), b.coverUrl?.takeIf { it.startsWith("http") || it.startsWith("file:") },
+            setOf("readync", b.displayTitle.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "_").trim('_').take(40)))
+    }
 
     private fun anki(store: Store) = each(store, "anki") { _, b, items ->
         val add = ankiAdd ?: throw Fail("AnkiDroid isn't reachable: is it installed, and is Readync allowed to add cards?")
         for (i in items) {
             if (isNote(i)) continue
-            val back = buildString {
-                append("<b>").append(escape(b.displayTitle)).append("</b>")
-                b.author?.let { append("<br>").append(escape(it)) }
-                place(i)?.let { append("<br><small>").append(escape(it)).append("</small>") }
-                i.clip.note?.takeIf { it.isNotBlank() }?.let { append("<hr>").append(escape(it)) }
-            }
-            if (!add(escape(i.clip.text.trim()).replace("\n", "<br>"), back, setOf("readync", b.displayTitle.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "_").trim('_').take(40)))) {
-                throw Fail("AnkiDroid didn't take the card: allow Readync in AnkiDroid's settings (Advanced › AnkiDroid API)")
-            }
+            if (!add(ankiCard(b, i))) throw Fail("AnkiDroid didn't take the card: allow Readync in AnkiDroid's settings (Advanced › AnkiDroid API)")
         }
     }
 

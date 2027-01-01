@@ -201,7 +201,8 @@ class NotionShelfTest {
         assertEquals(listOf(g), links(value("Reading log", "Glass", "Book"))); assertEquals(120, value("Reading log", "Glass", "To page").getInt("number")); assertEquals(90, value("Reading log", "Glass", "From page").getInt("number"))
         assertEquals(listOf(g), links(value("Highlights", "Rain keeps", "Book"))); assertEquals("Yellow", value("Highlights", "Rain keeps", "Colour").getJSONObject("select").getString("name"))
         assertEquals(listOf(y.key), links(value("Reading history", "Salt", "Year"))); assertEquals(2, rows("Reading history").size)
-        assertEquals(listOf("w10$page", "w1$page").toSet(), links(value("Yearly goals", "reading", "Achievements")).toSet()); assertEquals(10, value("Yearly goals", "reading", "Books goal").getInt("number"))
+        // Around New Year the days counted fall in two years, each with its own goal.
+        assertEquals(listOf("w10$page", "w1$page").toSet(), rows("Yearly goals").values.flatMap { links(it.second.getJSONObject(fields.getValue(tables.getValue("Yearly goals")).getValue("Achievements"))) }.toSet()); assertEquals(10, value("Yearly goals", "${today.year}", "Books goal").getInt("number"))
         assertEquals("📖 Reading: 1", say(value("Reading stats", "Reading", "Reading")))
         // Every picture is drawn, and a cover for each of the two books without one, handed over once.
         assertEquals(names.size + 2, sent()); assertTrue("h1" !in store.snapshot.notionDone)

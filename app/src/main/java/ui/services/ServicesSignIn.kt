@@ -413,6 +413,10 @@ internal fun WebSignIn(vm: AppViewModel, t: Tracker, onPassword: (() -> Unit)? =
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 loading = false
                                 CookieManager.getInstance().flush()
+                                // "Unusual activity detected": StoryGraph has said no for now. Said plainly, and nothing more is tried.
+                                if (t.id == "storygraph") view?.evaluateJavascript("(function(){return document.body?document.body.innerText.slice(0,2000):''})()") { r ->
+                                    if (io.github.prithirajn.readync.trackers.StoryGraphTracker.restricted(r.orEmpty())) error = io.github.prithirajn.readync.trackers.StoryGraphTracker.RESTRICTED
+                                }
                                 // StoryGraph sets this cookie only once you're signed in.
                                 val sessionCookie = t.sessionCookie
                                 val cookies = t.cookieUrl?.let { CookieManager.getInstance().getCookie(it) } ?: ""

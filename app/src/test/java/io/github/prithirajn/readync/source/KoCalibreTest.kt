@@ -77,6 +77,8 @@ class KoCalibreTest {
         l.start()
         try {
             val script = File(javaClass.classLoader!!.getResource("fake_koreader.py").toURI())
+            // The stand-in for KOReader is a Python script: skipped, not failed, on a computer without Python.
+            org.junit.Assume.assumeTrue("python3 isn't on this computer", runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false))
             val p = ProcessBuilder("python3", script.absolutePath, root.absolutePath, readerPassword, "127.0.0.1").redirectErrorStream(true).start()
             assertTrue("KOReader stand-in didn't finish", p.waitFor(60, TimeUnit.SECONDS))
             val out = p.inputStream.bufferedReader().readText().trim()

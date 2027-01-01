@@ -129,7 +129,6 @@ object Journal {
      * not more than once in a few hours, never for a first look at a book.
      */
     fun afterSession(context: Context, store: Store) {
-        if (io.github.prithirajn.readync.data.Demo.on) return
         val s = store.snapshot
         val now = System.currentTimeMillis() / 1000
         val reading = s.books.values.filter { it.status == ReadStatus.READING && !it.held }

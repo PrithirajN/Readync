@@ -55,7 +55,7 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
     val fromMihon = state.extras[io.github.prithirajn.readync.sync.Collected.nowKey(volumesKey)] != null
     CpCard {
         Column(Modifier.padding(16.dp)) {
-            Text(if (whole) "Your place in this book" else "Your place in this volume", style = CpType.label, color = c.text)
+            Text(if (whole || io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") == null) "Your place in this book" else "Your place in this volume", style = CpType.label, color = c.text)
             VSpace(4)
             Quiet(
                 book.shownPlace
@@ -66,7 +66,7 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
             if (whole && book.pageCount == null) Quiet("Counted against ${io.github.prithirajn.readync.sync.Collected.TYPICAL_PAGES} pages until its page count is found (or set Print pages in ⋯).", color = c.faint)
             val map = state.comicMaps[volumesKey]
             if (!whole && comic && map != null) {
-                val v = map.volumes.firstOrNull { it.number == io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") }?.takeIf { it.issues.isNotEmpty() }
+                val v = map.volumes.firstOrNull { it.number == io.github.prithirajn.readync.sync.MangaVolumes.numberOf(book) }?.takeIf { it.issues.isNotEmpty() }
                 v?.let { Quiet("This volume: issues #${io.github.prithirajn.readync.sync.ComicIssues.label(it.issues.min())}–${io.github.prithirajn.readync.sync.ComicIssues.label(it.issues.max())}" +
                     (state.comicCustom[volumesKey]?.let { " · set by you" } ?: if (map.exact) " · from ${io.github.prithirajn.readync.source.ComicCollections.sourceName(map)}" else " · estimated"), color = c.faint) }
             }
@@ -140,13 +140,13 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
                 val est = !comic && state.mangaMaps[volumesKey]?.estimated == true
                 if (est) { VSpace(6); Quiet("MangaDex doesn't list this series' volumes, so it's counted as ${io.github.prithirajn.readync.sync.MangaVolumes.TYPICAL_PER_VOLUME} chapters a volume. Set the real ones under Chapters in it.", color = c.faint) }
                 // What's in this volume: each issue (with its cover) or chapter, and how far you are in it.
-                val volNo = io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "")
+                val volNo = io.github.prithirajn.readync.sync.MangaVolumes.numberOf(book)
                 val numbers: List<Double> = if (comic) state.comicMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.issues.orEmpty()
                     else state.mangaMaps[volumesKey]?.volumes?.firstOrNull { it.number == volNo }?.chapters?.map { it.number }.orEmpty()
                 if (numbers.isNotEmpty()) {
                     VSpace(14)
                     RowDivider()
-                    IssueList(vm, state, title, comic, numbers, state.seriesRead[volumesKey], log?.dates.orEmpty()) { n ->
+                    IssueList(vm, state, title, comic, io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") == null, numbers, state.seriesRead[volumesKey], log?.dates.orEmpty()) { n ->
                         // One you've read (or are in): its days. One further on: logging your place there.
                         val r = state.seriesRead[volumesKey]
                         if (r?.isRead(n) == true || (log != null && r?.current?.let { kotlin.math.abs(it - n) < 1e-6 } == true)) daysFor = n
@@ -163,7 +163,7 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
         LogReadingSheet(vm, state, null, onClose = { logging = false }, prefillTitle = title, prefillComic = comic, prefillNumber = n)
     }
     if (volumes) {
-        val volNo = io.github.prithirajn.readync.sync.Matcher.volume(book.title ?: "") ?: "1"
+        val volNo = io.github.prithirajn.readync.sync.MangaVolumes.numberOf(book) ?: "1"
         VolumeRangeSheet(vm, state, volumesKey, volNo, comic) { volumes = false }
     }
     daysFor?.let { n -> IssueDaysSheet(vm, title, comic, n, log?.dates?.get(n)) { daysFor = null } }
@@ -176,7 +176,7 @@ fun MangaLogCard(vm: AppViewModel, state: Snapshot, book: Book, series: Triple<S
  */
 @Composable
 private fun IssueList(
-    vm: AppViewModel, state: Snapshot, series: String, comic: Boolean, numbers: List<Double>,
+    vm: AppViewModel, state: Snapshot, series: String, comic: Boolean, oneBook: Boolean, numbers: List<Double>,
     read: io.github.prithirajn.readync.data.SeriesRead?, dates: Map<Double, Pair<Long?, Long?>>, onPick: (Double) -> Unit,
 ) {
     val c = Cp.colors
@@ -187,7 +187,7 @@ private fun IssueList(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("${if (comic) "Issues" else "Chapters"} in this volume", style = CpType.label, color = c.text)
+            Text("${if (comic) "Issues" else "Chapters"} in this ${if (oneBook) "book" else "volume"}", style = CpType.label, color = c.text)
             Quiet("$done of ${numbers.size} read", color = c.faint)
         }
         Icon(

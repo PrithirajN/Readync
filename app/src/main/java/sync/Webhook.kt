@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.ReadStatus
 import io.github.prithirajn.readync.data.Snapshot
@@ -48,7 +49,7 @@ object Webhook {
             fun of(o: JSONObject?): Sent? = o?.let {
                 Sent(if (it.has("p")) it.optInt("p") else null, it.optString("s").ifBlank { null }, if (it.has("r")) it.optDouble("r") else null, if (it.has("v")) it.optInt("v") else null)
             }
-            fun now(b: Book) = Sent(b.percent, b.status?.name, b.rating, b.review?.trim()?.takeIf { it.isNotEmpty() }?.hashCode())
+            fun now(b: Book) = Sent(b.percent, b.status?.name, b.rating, b.reviewText?.hashCode())
         }
     }
 
@@ -106,7 +107,7 @@ object Webhook {
                 }
                 if (Kind.REVIEW in kinds && (now.rating != before.rating || now.review != before.review) && (now.rating != null || now.review != null)) {
                     out += Event("book.review", "review:${b.document}:${now.rating}:${now.review}", b,
-                        JSONObject().put("rating", b.rating ?: JSONObject.NULL).put("review", b.review?.takeIf { it.isNotBlank() } ?: JSONObject.NULL), at)
+                        JSONObject().put("rating", b.rating ?: JSONObject.NULL).put("review", b.review?.takeIf { it.isNotBlank() } ?: JSONObject.NULL).apply { b.oneLiner?.takeIf { it.isNotBlank() }?.let { put("one_liner", it) } }, at)
                 }
             }
         }

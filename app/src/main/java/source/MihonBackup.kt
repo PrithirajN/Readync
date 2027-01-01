@@ -44,6 +44,10 @@ object MihonBackup {
         val comic: Boolean? = null,
         /** Start and finish days you gave per chapter or issue (unix seconds), from your log. */
         val issueDates: Map<Double, Pair<Long?, Long?>> = emptyMap(),
+        /** Mihon says the series is finished: no more chapters or volumes to come. */
+        val complete: Boolean = false,
+        /** The last chapter its source lists, read or not. */
+        val lastListed: Double? = null,
     ) {
         /** A key for the series that stays the same between backups. */
         val key: String get() = "$source:$url"
@@ -56,6 +60,9 @@ object MihonBackup {
 
     /** Reads the newest backup in a folder: (file name, its time in unix seconds, bytes). Set by the app. */
     @Volatile var reader: ((folder: String) -> Triple<String, Long, ByteArray>?)? = null
+
+    /** Mihon's "Completed" and "Publishing finished". */
+    val COMPLETE = setOf(2L, 4L)
 
     const val MYANIMELIST = 1
     const val ANILIST = 2
@@ -78,6 +85,8 @@ object MihonBackup {
                 author = m.str(5)?.trim()?.takeIf { it.isNotEmpty() },
                 coverUrl = m.str(9)?.takeIf { it.startsWith("http") },
                 favorite = m[100]?.let { m.bool(100) } ?: true,
+                complete = m.long(8) in COMPLETE,
+                lastListed = m.messages(16).mapNotNull { it.float(9)?.toDouble()?.takeIf { n -> n >= 0 } }.maxOrNull(),
                 chapters = m.messages(16).map { c ->
                     val url = c.str(1).orEmpty()
                     Chapter(

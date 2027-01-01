@@ -184,7 +184,12 @@ object LiteralTracker : Tracker {
         val existing = profile?.let {
             runCatching { gql(token(session), "query (\$b: String!, \$p: String!) { review(bookId: \$b, profileId: \$p) { id } }", JSONObject().put("b", book).put("p", it)).obj("review")?.idString("id") }.getOrNull()
         }
-        val vars = JSONObject().put("r", (rating ?: 0.0).let { Math.round(it * 2) / 2.0 }.coerceIn(0.0, 5.0)).put("t", text?.trim().orEmpty())
+        // Its edit takes the stars and the words together, so a rating alone goes with the words already there
+        // (they were blanked until 30 Dec); when those can't be read, nothing is sent.
+        val words = text?.trim() ?: if (existing == null) "" else runCatching {
+            gql(token(session), "query (\$b: String!, \$p: String!) { review(bookId: \$b, profileId: \$p) { id text } }", JSONObject().put("b", book).put("p", profile)).obj("review")
+        }.getOrNull()?.let { it.str("text") ?: "" } ?: throw io.github.prithirajn.readync.net.SkipException("Literal's review couldn't be read, so your rating wasn't sent (it would have cleared the review there)")
+        val vars = JSONObject().put("r", (rating ?: 0.0).let { Math.round(it * 2) / 2.0 }.coerceIn(0.0, 5.0)).put("t", words)
         if (existing != null) {
             gql(token(session), "mutation (\$id: String!, \$r: Float!, \$t: String!) { updateReview(id: \$id, rating: \$r, text: \$t, spoiler: false, tags: []) { id } }", vars.put("id", existing))
         } else {

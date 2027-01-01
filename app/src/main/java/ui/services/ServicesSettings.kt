@@ -308,7 +308,7 @@ internal fun HistoryImportCard(vm: AppViewModel) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             Text("Import reading history", style = CpType.label, color = c.text)
-            Quiet("A Goodreads, StoryGraph or Hardcover export (CSV), any other CSV of your books, KOReader's statistics.sqlite3 (in its settings folder) or a ZIP of it, up to 50 MB. With the on-device AI set up, a CSV with unfamiliar column names is worked out for you.")
+            Quiet("A Goodreads, StoryGraph or Hardcover export (CSV), any other CSV of your books, KOReader's statistics.sqlite3 (in its settings folder) or a ZIP of it, or a Kindle's My Clippings.txt, up to 50 MB. With the on-device AI set up, a CSV with unfamiliar column names is worked out for you.")
             VSpace(6)
             Quiet("Books already here keep their progress, statuses, dates and stats; only a missing rating, review or dates are filled in. New books come in as history, sent to no tracker until you choose. You see what's in it before anything changes.", color = c.faint)
             VSpace(12)
@@ -333,65 +333,104 @@ internal fun HistoryImportCard(vm: AppViewModel) {
             error?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
         }
     }
-    plan?.let { p ->
-        var withWant by remember(p) { mutableStateOf(false) }
-        var applying by remember(p) { mutableStateOf(false) }
-        var applyError by remember(p) { mutableStateOf<String?>(null) }
-        GuardedSheet(
-            dragHandle = { SheetGrip() },
-            onDismissRequest = { plan = null },
-            sheetState = rememberSheetState(skipPartiallyExpanded = true),
-            shape = CpShapes.sheet,
-            containerColor = c.page,
-        ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
-                Text("Your ${p.source.name} history", style = CpType.section, color = c.text)
-                VSpace(4)
-                Quiet("${p.total} book${if (p.total == 1) "" else "s"} in it.")
-                if (p.columnsByAi.isNotEmpty()) {
-                    VSpace(10)
-                    CpCard {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("Columns worked out by the on-device AI", style = CpType.label, color = c.text)
-                            Quiet("Its column names weren't ones Readync knows, so the model read a few rows. Each match was checked against the values; if one looks wrong, close this and fix that column's name in the file.", color = c.faint)
-                            VSpace(8)
-                            for ((field, column) in p.columnsByAi) {
-                                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                    Text(field.replaceFirstChar { it.uppercase() }, style = CpType.body, color = c.textMid, modifier = Modifier.weight(1f))
-                                    Text("\u201C$column\u201D", style = CpType.body, color = c.text)
-                                }
+    plan?.let { p -> HistoryPlanSheet(vm, p) { plan = null } }
+}
+
+/** Whether a Kindle's clippings file has been brought in before. */
+internal fun clippingsIn(state: Snapshot) = state.historyClips.any { it.id.startsWith(CLIPPINGS_ID) }
+internal const val CLIPPINGS_ID = "hist-clippings-"
+
+/** A Kindle's own "My Clippings.txt": where to find it, and the file. In every version of Readync. */
+@Composable
+internal fun ClippingsCard(vm: AppViewModel) {
+    val c = Cp.colors
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var plan by remember { mutableStateOf<io.github.prithirajn.readync.sync.HistoryImport.Plan?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true; error = null
+        vm.readHistoryFile(uri) { p, e -> busy = false; plan = p; error = e }
+    }
+    CpCard {
+        Column(Modifier.padding(16.dp)) {
+            Quiet("A Kindle writes every highlight and note into one file, My Clippings.txt, for sideloaded and sent books too. No Amazon sign-in is needed.")
+            VSpace(10)
+            Text("Where it is", style = CpType.label, color = c.text)
+            Quiet("1. Connect the Kindle by USB, to a computer or to this phone.\n2. Open its “documents” folder and find “My Clippings.txt”.\n3. Copy it to this phone, or choose it straight from the Kindle.")
+            VSpace(12)
+            BigButton("Choose My Clippings.txt", { pick.launch(arrayOf("*/*")) }, busy = busy)
+            error?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
+            VSpace(10)
+            Quiet("You see what's in it first. Highlights go onto the same books here, and a book you don't have comes in as history. Nothing is sent to your trackers. Bring in a newer copy any time: only what's new is added.", color = c.faint)
+        }
+    }
+    plan?.let { p -> HistoryPlanSheet(vm, p) { plan = null } }
+}
+
+/** What a history file would bring in, before anything changes. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HistoryPlanSheet(vm: AppViewModel, p: io.github.prithirajn.readync.sync.HistoryImport.Plan, onClose: () -> Unit) {
+    val c = Cp.colors
+    var withWant by remember(p) { mutableStateOf(false) }
+    var applying by remember(p) { mutableStateOf(false) }
+    var applyError by remember(p) { mutableStateOf<String?>(null) }
+    GuardedSheet(
+        dragHandle = { SheetGrip() },
+        onDismissRequest = onClose,
+        sheetState = rememberSheetState(skipPartiallyExpanded = true),
+        shape = CpShapes.sheet,
+        containerColor = c.page,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            Text("Your ${p.source.name} history", style = CpType.section, color = c.text)
+            VSpace(4)
+            val quotes = (p.fresh + p.fills.map { it.entry }).sumOf { it.quotes.size }
+            Quiet("${p.total} book${if (p.total == 1) "" else "s"} in it" + (if (quotes > 0) ", with $quotes highlight${if (quotes == 1) "" else "s"} and notes." else "."))
+            if (p.columnsByAi.isNotEmpty()) {
+                VSpace(10)
+                CpCard {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Columns worked out by the on-device AI", style = CpType.label, color = c.text)
+                        Quiet("Its column names weren't ones Readync knows, so the model read a few rows. Each match was checked against the values; if one looks wrong, close this and fix that column's name in the file.", color = c.faint)
+                        VSpace(8)
+                        for ((field, column) in p.columnsByAi) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Text(field.replaceFirstChar { it.uppercase() }, style = CpType.body, color = c.textMid, modifier = Modifier.weight(1f))
+                                Text("\u201C$column\u201D", style = CpType.body, color = c.text)
                             }
                         }
                     }
                 }
-                VSpace(14)
-                CpCard {
-                    Column(Modifier.padding(16.dp)) {
-                        val byStatus = p.fresh.groupingBy { it.status?.label ?: "No status" }.eachCount()
-                        HistoryLine("New here", p.fresh.size, byStatus.entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key.lowercase()}" })
-                        HistoryLine("Already here, gaps filled", p.fills.size,
-                            p.fills.flatMap { it.adds }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key}" })
-                        HistoryLine("Already here, nothing to add", p.same, null)
-                        HistoryLine("Want to Read", p.wantToRead.size, if (withWant) "brought in" else "left out")
-                    }
-                }
-                if (p.wantToRead.isNotEmpty()) {
-                    VSpace(10)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Bring in Want to Read too", style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
-                        CpToggle(withWant, { withWant = it }, "Bring in Want to Read too")
-                    }
-                }
-                VSpace(12)
-                Quiet("Nothing is sent to your trackers. New books show under the library as history; open one and tap Send to my trackers to sync it.", color = c.faint)
-                applyError?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
-                VSpace(16)
-                val count = p.fresh.size + p.fills.size + (if (withWant) p.wantToRead.size else 0)
-                BigButton(if (count == 0) "Nothing to bring in" else "Bring in $count book${if (count == 1) "" else "s"}", {
-                    applying = true; applyError = null
-                    vm.applyHistory(p, withWant) { e -> applying = false; if (e == null) plan = null else applyError = e }
-                }, busy = applying, enabled = count > 0)
             }
+            VSpace(14)
+            CpCard {
+                Column(Modifier.padding(16.dp)) {
+                    val byStatus = p.fresh.groupingBy { it.status?.label ?: "without a status" }.eachCount()
+                    HistoryLine("New here", p.fresh.size, byStatus.entries.sortedByDescending { it.value }.joinToString(" · ") { "${it.value} ${it.key.lowercase()}" })
+                    HistoryLine("Already here, gaps filled", p.fills.size,
+                        p.fills.flatMap { it.adds }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.joinToString(" · ") { if (it.value == 1 && it.key == "highlights") "highlights on 1 book" else if (it.key == "highlights") "highlights on ${it.value} books" else "${it.value} ${it.key}" })
+                    HistoryLine("Already here, nothing to add", p.same, null)
+                    HistoryLine("Want to Read", p.wantToRead.size, if (withWant) "brought in" else "left out")
+                }
+            }
+            if (p.wantToRead.isNotEmpty()) {
+                VSpace(10)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Bring in Want to Read too", style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
+                    CpToggle(withWant, { withWant = it }, "Bring in Want to Read too")
+                }
+            }
+            VSpace(12)
+            Quiet("Nothing is sent to your trackers. New books show under the library as history; open one and tap Send to my trackers to sync it.", color = c.faint)
+            applyError?.let { VSpace(8); Text(it, style = CpType.small, color = c.errorText) }
+            VSpace(16)
+            val count = p.fresh.size + p.fills.size + (if (withWant) p.wantToRead.size else 0)
+            BigButton(if (count == 0) "Nothing to bring in" else "Bring in $count book${if (count == 1) "" else "s"}", {
+                applying = true; applyError = null
+                vm.applyHistory(p, withWant) { e -> applying = false; if (e == null) onClose() else applyError = e }
+            }, busy = applying, enabled = count > 0)
         }
     }
 }

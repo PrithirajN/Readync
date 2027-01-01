@@ -46,16 +46,16 @@ import java.util.Locale
  * the rest as a tight grid, what fits in 15 min / 30 min / 1 h on one line, and where it came from.
  */
 @Composable
-fun ReadingDigestCard(book: Book, days: Map<String, ReadDay>?) {
+fun ReadingDigestCard(book: Book, days: Map<String, ReadDay>?, /** Minutes for what was read outside any day kept ([io.github.prithirajn.readync.sync.ReadPace.untimed]). */ untimed: Int = 0) {
     val context = LocalContext.current.applicationContext
     val c = Cp.colors
     val finished = book.status == ReadStatus.FINISHED || book.percent >= 99
     val r = remember(book, days) { ReadingStats.of(book, readDays = days) }
-    val timeData = produceState<Pair<ReadingLog.BookTime, Int?>?>(null, book, days) {
+    val timeData = produceState<Pair<ReadingLog.BookTime, Int?>?>(null, book, days, untimed) {
         value = withContext(Dispatchers.Default) {
             runCatching {
                 val t = ReadingLog.bookTime(SessionLog.load(), setOf(book.document) + book.aliases, book.pageCount, book.percentage, finished, days)
-                    ?: return@runCatching null
+                    .let { ReadingLog.withUntimed(it, untimed) } ?: return@runCatching null
                 val words = if (t.sessions > 0) runCatching { WordCounts.of(context, book.document) }.getOrNull() else null
                 t to words
             }.getOrNull()
@@ -86,7 +86,7 @@ fun ReadingDigestCard(book: Book, days: Map<String, ReadDay>?) {
     // The rest, small.
     val cells = buildList {
         t?.let { b ->
-            if (b.sessions > 0) add("Sessions" to "${b.sessions}")
+            if (b.sessions > 0) add("Sessions" to "${b.sessions}") else if (b.daysRead > 0) add("Sessions" to "about ${b.daysRead}")
             if (b.sessions > 1) add("Typical" to readTime(b.averageSecs.toLong()))
             if (b.sessions > 1) add("Longest" to readTime(b.longestSecs.toLong()))
             b.secsPerPage?.let { s ->
@@ -187,8 +187,11 @@ fun ReadingDigestCard(book: Book, days: Map<String, ReadDay>?) {
 
             // Where it came from, one line.
             val notes = listOfNotNull(
-                if (t?.estimated == true) "Time worked out from pages a day at your usual pace" else if ((t?.sessions ?: 0) > 0) "Times from your CrossPoint sessions" else null,
-                days?.values?.map { it.source }?.distinct()?.takeIf { it.isNotEmpty() }?.let { "days from ${it.joinToString(", ")}" },
+                if (t?.estimated == true) "Time worked out from the pages, at the pace you usually read" else if ((t?.sessions ?: 0) > 0) "Times from your CrossPoint sessions" else null,
+                days?.values?.map { it.source }?.distinct()?.takeIf { it.isNotEmpty() }?.let { from ->
+                    val named = from.filter { it != io.github.prithirajn.readync.sync.ReadPace.SOURCE }.map { if (it == io.github.prithirajn.readync.sync.ReadPace.TIMER) "the reading timer" else it }
+                    "days from " + (named + (if (named.size < from.size) listOf("your page updates") else emptyList())).joinToString(", ")
+                },
             )
             if (notes.isNotEmpty()) { VSpace(8); Text(notes.joinToString("; ") + ".", style = CpType.small, color = c.faint) }
         }

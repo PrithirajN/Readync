@@ -32,6 +32,17 @@ internal object CardStats {
         Wrapped.Period.LAST_YEAR -> today.minusYears(1).withDayOfYear(1).let { it to it.withDayOfYear(it.lengthOfYear()) }
     }
 
+    /** As above, for the cards' longer list of stretches; all time starts at your first day or finished book. */
+    fun range(p: ShareCards.Span, s: Snapshot, today: LocalDate = LocalDate.now()): Pair<LocalDate, LocalDate> = p.period?.let { range(it, today) } ?: when (p) {
+        ShareCards.Span.WEEK -> today.minusDays((today.dayOfWeek.value - 1).toLong()) to today
+        ShareCards.Span.MONTHS3 -> today.withDayOfMonth(1).minusMonths(2) to today
+        else -> {
+            val first = (Shelves.allDays(s).filterValues { it > 0 }.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() } +
+                s.books.values.filter { it.status == ReadStatus.FINISHED }.mapNotNull { day(it.finishDay) }).filter { it.year > 1950 && !it.isAfter(today) }.minOrNull()
+            (first ?: today.withDayOfYear(1)) to today
+        }
+    }
+
     private fun inside(d: LocalDate?, r: Pair<LocalDate, LocalDate>) = d != null && !d.isBefore(r.first) && !d.isAfter(r.second)
 
     // ---- tiers: your stars, sorted into S to D ----
@@ -267,11 +278,15 @@ internal object CardStats {
 
     /** The longest run of reading days inside [r], and the run going on now. */
     fun streaks(s: Snapshot, r: Pair<LocalDate, LocalDate>): Pair<Int, Int> {
-        val all = Shelves.allDays(s)
+        return longest(Shelves.allDays(s), r) to Shelves.streak(s, null)
+    }
+
+    /** The longest run of days with pages inside [r]. */
+    fun longest(all: Map<String, Int>, r: Pair<LocalDate, LocalDate>): Int {
         var run = 0; var best = 0
         var d = r.first
         while (!d.isAfter(r.second)) { if ((all[d.toString()] ?: 0) > 0) { run++; best = maxOf(best, run) } else run = 0; d = d.plusDays(1) }
-        return best to Shelves.streak(s, null)
+        return best
     }
 
     /** Finished books inside [r], oldest first. */

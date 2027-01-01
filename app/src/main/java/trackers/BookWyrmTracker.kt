@@ -56,6 +56,9 @@ object BookWyrmTracker : Tracker {
     override val deletesHighlights = true
     override val bringsHighlights = true
     override val reviews = ReviewSupport.RATING_AND_TEXT
+    override val titlesReviews = true
+    /** Only a review posted from here is edited; one written there stays beside it. */
+    override fun reviewThere(session: Session, link: Link): String = ""
     override val takesDates = true
     override val serverLogin = ServerLogin(
         serverPlaceholder = "bookwyrm.social",
@@ -268,11 +271,13 @@ object BookWyrmTracker : Tracker {
         val n = book(link)
         val stars = rating?.takeIf { it > 0 }?.let { (Math.round(it * 2) / 2.0).coerceIn(0.5, 5.0).toString() }.orEmpty()
         val kind = if (text.isNullOrBlank()) "rating" else "review"
+        // A review has a title of its own here (255 characters at most).
+        val (title, words) = io.github.prithirajn.readync.util.Markdown.titled(text.orEmpty())
         if (kind == "rating" && stars.isEmpty()) return
         val mine = session.data.optJSONObject("reviews") ?: JSONObject()
         val had = mine.optJSONObject(n)
         val fields = if (kind == "rating") listOf("user" to userId(session), "book" to n, "rating" to stars, "privacy" to privacyOf(session))
-        else listOf("user" to userId(session), "book" to n, "name" to "", "content" to text!!.trim(), "rating" to stars,
+        else listOf("user" to userId(session), "book" to n, "name" to title.orEmpty().take(255), "content" to words, "rating" to stars,
             "content_warning" to "", "privacy" to privacyOf(session))
         val oldId = had?.optString("id")?.takeIf { it.isNotBlank() }
         if (oldId != null && had.optString("kind") == kind) {

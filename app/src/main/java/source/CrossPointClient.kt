@@ -76,6 +76,12 @@ data class Clipping(
     fun pageIn(total: Int?): Int? = page ?: percent?.let { p ->
         total?.takeIf { it > 0 }?.let { t -> Math.round(p.coerceIn(0.0, 1.0) * t).toInt().coerceIn(1, t) }
     }
+
+    /**
+     * Its page in another edition, of [total] pages: worked out from its place, since [page] counts
+     * in your own copy (page 93 of 176 is page 86 of 163). [page] only when its place isn't known.
+     */
+    fun pageOf(total: Int?): Int? = percent?.let { p -> total?.takeIf { it > 0 }?.let { t -> Math.round(p.coerceIn(0.0, 1.0) * t).toInt().coerceIn(1, t) } } ?: page
 }
 
 data class ChangesPage(val cursor: Long, val more: Boolean, val changes: List<Change>)

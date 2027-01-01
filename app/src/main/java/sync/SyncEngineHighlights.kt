@@ -251,19 +251,21 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                 // for a book already Finished at 99.4%, and the Finished was then held back).
                 val pct = book?.shownPercent ?: 0
                 val link = linkNow
-                // Each highlight at its own place in the book (26%, 28%…), never past where you are.
+                // Each highlight at its own place in the book (26%, 28%…), never past where you are, and
+                // where an entry sets your progress, never behind what's there (see EntryPlace).
                 // Trackers other than Hardcover and Seekquel get them a few at a time, a little apart.
                 val byHand = t.id !in API_TRACKERS
-                fun at(c: io.github.prithirajn.readync.source.Clipping): Int =
-                    c.percent?.let { Math.round(it * 100).toInt().coerceIn(0, 100) }?.coerceAtMost(pct) ?: pct
+                // The position the last entry went out at: where the tracker's progress is left.
+                var lastAt: Int? = null
+                fun at(c: io.github.prithirajn.readync.source.Clipping): Int = EntryPlace.percent(
+                    c.percent?.let { Math.round(it * 100).toInt().coerceIn(0, 100) },
+                    if (t.highlightEntriesSetProgress) maxOf(linkNow.lastPercent ?: 0, lastAt ?: 0) else null, pct)
                 val (again, new) = group.partition { "${t.id}|${it.id}" in store.snapshot.resend }
                 val sortedNew = new.sortedWith(compareBy({ it.percent ?: 0.0 }, { it.createdAt }))
                     // A few per book per sync (counting every pass of this sync); the rest go on the next one.
                     .let { if (byHand) it.take((BY_HAND_PER_RUN - (byHandSent["${t.id}|$doc"] ?: 0)).coerceAtLeast(0)) else it }
                 var posted = 0
                 fun pace() { if (byHand && posted++ > 0) Thread.sleep(BY_HAND_GAP_MS + (Math.random() * BY_HAND_JITTER_MS).toLong()) }
-                // The position the last entry went out at: where the tracker's progress is left.
-                var lastAt: Int? = null
                 /**
                  * One highlight posted. One the tracker refuses (too long, characters it won't take)
                  * doesn't hold up the rest: a long one is tried again cut to $LONG_CLIP characters,
@@ -310,7 +312,10 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                         if (e is NetworkException && e.maybeSent && previous == null) {
                             store.update { s -> s.copy(extras = s.extras + (unsureKey to (System.currentTimeMillis() / 1000).toString())) }
                         }
-                        if (transient(e)) throw e; e
+                        if (transient(e)) throw e
+                        // Nothing in this book can go there (no EPUB of it): said once, and tried again once there is one.
+                        if (e is SkipException && "no EPUB" in (e.message ?: "")) throw e
+                        e
                     }
                     if (c.text.length > LONG_CLIP) {
                         try {
@@ -325,6 +330,7 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                     return kotlin.Result.failure(first)
                 }
                 val positions = ArrayList<Int>()
+                var went = 0
                 try {
                     // Sent again with no entry there to replace (no id, not keyed by ours): first look at
                     // what the tracker already has, so a note still there isn't doubled. A tracker that
@@ -353,7 +359,8 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                     if (alreadyThere > 0) store.log(t.id, "$name: $alreadyThere highlight${if (alreadyThere == 1) " is" else "s are"} still on ${t.name}, so not sent again")
                     if (unread > 0) store.log(t.id, "$name: couldn't read what's on ${t.name}, so $unread highlight${if (unread == 1) " wasn't" else "s weren't"} sent again (to avoid doubles)")
                     // Sent again: replace the earlier entry where the tracker allows, else post anew.
-                    for (c in againToSend) {
+                    // (In book order too, so each is counted from the one before.)
+                    for (c in againToSend.sortedBy { it.percent ?: 1.0 }) {
                         pace()
                         val key = "${t.id}|${c.id}"
                         val previous = store.snapshot.clipRemote[key]
@@ -387,6 +394,7 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                                 record("${t.id}|${c.id}", id, rawById[c.id] ?: c)
                                 lastAt = clipPct
                                 positions += clipPct
+                                went++
                             }
                         } else {
                             try {
@@ -399,35 +407,43 @@ internal fun SyncEngine.pushHighlights(onlyDocument: String? = null): Int {
                             }
                             store.update { s -> s.copy(sentClippings = s.sentClippings + sortedNew.map { "${t.id}|${it.id}" }) }
                             stampSent(t.id, sortedNew.map { rawById[it.id] ?: it })
+                            went = sortedNew.size
                         }
                     }
-                    // Entries that also set your progress (Goodreads, StoryGraph) went out at the
-                    // highlights' own places: your real position goes last, so the tracker ends where you are.
+                    // Entries that also set your progress (Goodreads, StoryGraph) may have gone out before
+                    // where you are: your real position goes last, so the tracker ends where you are.
                     val endedAt = lastAt
                     var restoredProgress: Int? = null
                     if (t.highlightEntriesSetProgress && endedAt != null) {
                         if (endedAt != pct) {
                             t.pushProgress(session, linkNow, pct, svc.visibility)
                             restoredProgress = pct
-                            store.log(t.id, "$name: back to $pct% after the highlights")
+                            store.log(t.id, "$name: $pct% again after the highlights")
                         }
                         store.snapshot.link(t.id, doc)?.let { curr -> store.putLink(curr.copy(lastPercent = pct)) }
                     }
-                    if (sortedNew.isNotEmpty()) {
-                        store.log(t.id, "$name: sent ${sortedNew.size} highlight${if (sortedNew.size == 1) "" else "s"}")
+                    // Only the ones the tracker took (one it refused was counted as sent before).
+                    if (went > 0) {
+                        store.log(t.id, "$name: sent $went highlight${if (went == 1) "" else "s"}")
                         // "at 26%, 28%" where each went in as its own entry at its own place,
                         // followed by ", back to X%" if your real reading progress was restored.
                         val where = if (t.highlightEntriesSetProgress && positions.isNotEmpty()) {
                             val atStr = "at " + positions.distinct().joinToString(", ") { "$it%" }
                             if (restoredProgress != null) "$atStr, then your place ($restoredProgress%)" else atStr
                         } else null
-                        recordSent(t.id, doc, SendEvent(at = System.currentTimeMillis(), highlights = sortedNew.size, other = where))
-                        sent.addAndGet(sortedNew.size)
+                        recordSent(t.id, doc, SendEvent(at = System.currentTimeMillis(), highlights = went, other = where))
+                        sent.addAndGet(went)
                     }
                 } catch (e: AuthException) {
                     throw e
                 } catch (e: NetworkException) {
                     throw e
+                } catch (e: SkipException) {
+                    val said = "hl.skip.${t.id}.$doc"
+                    if (store.snapshot.extras[said] != e.message) {
+                        store.log(t.id, "$name: highlights not sent (${e.message})")
+                        store.update { s -> s.copy(extras = s.extras + (said to (e.message ?: ""))) }
+                    }
                 } catch (e: Exception) {
                     store.log(t.id, "$name: highlights not sent (${e.message})", error = true)
                 }

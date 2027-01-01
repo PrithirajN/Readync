@@ -1,6 +1,8 @@
 package io.github.prithirajn.readync.sync
 
 import io.github.prithirajn.readync.data.Book
+import io.github.prithirajn.readync.data.reviewText
+import io.github.prithirajn.readync.data.reviewTitled
 import io.github.prithirajn.readync.data.Link
 import io.github.prithirajn.readync.data.LinkSource
 import io.github.prithirajn.readync.data.Pending
@@ -251,6 +253,7 @@ class SyncEngine(internal val store: Store) {
                 if (everyS > 0 && !timeUp()) store.update { it.copy(extras = it.extras + (key to nowS.toString())) }
             }
             extra("Ratings", everyS = 6 * 3600L) { pullRatings() }
+            extra("Books added to Seekquel", everyS = 6 * 3600L) { SeekquelAdded.check(store) }
             // Your books on a KOSync server that can't list them: looked for once a day (KosyncFind).
             extra("KOSync books") {
                 val at = store.snapshot.extras["kosync.findAt"]?.toLongOrNull() ?: 0L
@@ -272,11 +275,15 @@ class SyncEngine(internal val store: Store) {
             extra("Reading sessions") { pullReadingSessions() }
             // The time you read on your CrossPoint, day by day, to Seekquel (hourly, changed days only).
             extra("Reading time") { sendReadingTime(); sendReadwiseBooksSessions() }
-            extra("Embertale reading time") { sendEmbertaleTime() }
+            if (store.snapshot.service(io.github.prithirajn.readync.trackers.EmbertaleTracker.id).linked) extra("Embertale reading time") { sendEmbertaleTime() }
             // Your shelves, favourites and owned books: BookOrbit's in (daily), then out to the trackers that take them.
             extra("Shelves and favourites") { pullBookOrbitShelves(); sendMarks() }
             // Highlights out to Readwise, Notion and Obsidian, where set up.
-            extra("Exports") { Exports.run(store) }
+            extra("Exports") {
+                // Stop on the Notion bookshelf was for that time only: this sync goes on with the rest.
+                if (!ShelfJob.running.value) NotionShelf.halt = false
+                Exports.run(store)
+            }
             extra("Stories from books", everyS = 6 * 3600L) { storiesFromEpubs() }
             // Your ARC shelves (NetGalley, Edelweiss+, BookSirens, Booksprout), each every 12 hours.
             extra("ARCs") { arcShelves(); arcAuthorWatch() }
@@ -315,8 +322,6 @@ class SyncEngine(internal val store: Store) {
     }
 
     fun runThen(onDone: ((Result) -> Unit)?, extras: Boolean = true): Result {
-        // The sample library is only to look around in: nothing is fetched or sent for it.
-        if (io.github.prithirajn.readync.data.Demo.on) return Result("This is the sample library: nothing syncs. Leave it from the bar at the top.").also { onDone?.invoke(it) }
         if (!lock.tryLock()) {
             if (store.snapshot.running) return Result("A sync is already running")
             // Only the last sync's extras are going: they stop after the one they're on, and this sync
@@ -411,6 +416,8 @@ class SyncEngine(internal val store: Store) {
                 if (store.snapshot.koSsh?.enabled == true) timed("To KOReader over Wi-Fi") { runCatching { pushToKoSsh() } }
                 timed("Highlights") { refreshClips() }
                 runCatching { deleteHighlights() }
+                // Time for the days nothing measured, before anything that sends or shows it.
+                runCatching { store.update { s -> ReadPace.fill(s).let { d -> if (d === s.readingDays) s else s.copy(readingDays = d) } } }
                 step("Sending to trackers")
                 val highlights = timed("Highlights") {
                     try {
@@ -917,7 +924,18 @@ class SyncEngine(internal val store: Store) {
             else -> ReadStatus.READING
         }
         // On your Want to read list and not begun: nothing to say it's being read yet.
-        if (cp == ReadStatus.TO_READ && target == ReadStatus.READING && book.percentage <= 0.0) return null
+        if (cp == ReadStatus.TO_READ && target == ReadStatus.READING && book.percentage <= 0.0) {
+            // Sent as Reading by mistake before 5.30 (28 Dec, a report: a dozen at once): put back, once, when the
+            // tracker still has it just as it was sent.
+            if (wronglyReading(link) && remote.status == ReadStatus.READING && (remote.percent ?: 0) <= 0 && ReadStatus.TO_READ in tracker.statuses) {
+                tracker.setStatus(session, link, ReadStatus.TO_READ)
+                store.putLink(link.copy(lastStatus = ReadStatus.TO_READ, lastPercent = null, note = null, updatedAt = System.currentTimeMillis()))
+                store.log(tracker.id, "${book.displayTitle}: back to ${ReadStatus.TO_READ.label} (it had gone as Reading by mistake)")
+                recordSent(tracker.id, book.document, SendEvent(at = System.currentTimeMillis(), other = "back to ${ReadStatus.TO_READ.label}"))
+                return ReadStatus.TO_READ.label
+            }
+            return null
+        }
         // Opened, not read (under 1%, a book tapped by mistake or looked into): trackers don't get it as
         // Reading yet. It goes once you pass 1%, or straight away when you set it to Reading yourself.
         if (target == ReadStatus.READING && book.percentage < 0.01 && book.manualAt == null && !rereading && !ManualBooks.isManual(book) &&
@@ -1114,6 +1132,9 @@ class SyncEngine(internal val store: Store) {
         return did
     }
 
+    /** A book this app marked Reading at 0% on a tracker, with nothing read since. */
+    internal fun wronglyReading(l: Link) = l.externalId != null && l.source != LinkSource.NONE && l.lastStatus == ReadStatus.READING && (l.lastPercent ?: 0) <= 0
+
     /** The update went through but its days didn't: kept queued a few syncs more to try the days again. */
     internal class DatesRetry(val did: String?, message: String?) : Exception(message)
 
@@ -1132,7 +1153,8 @@ class SyncEngine(internal val store: Store) {
     internal fun pushReviews(onlyDocument: String? = null): Int {
         if (!PostingDevice.isThis(store.snapshot)) return 0
         val s0 = store.snapshot
-        val books = s0.books.values.filter { (it.rating != null || !it.review.isNullOrBlank()) && !it.held && (onlyDocument == null || it.document == onlyDocument) }
+        val books = s0.books.values.filter { (it.rating != null || !it.reviewText.isNullOrBlank()) && !it.held && (onlyDocument == null || it.document == onlyDocument) }
+        clearRatings()
         if (books.isEmpty()) return 0
         var sent = 0
         for (t in Trackers.all) {
@@ -1161,10 +1183,19 @@ class SyncEngine(internal val store: Store) {
                     if (t.id == SeekquelTracker.id && b.rating != null && store.snapshot.seekquelRatings[b.document] == b.rating) {
                         store.putLink(link.copy(reviewSent = fp)); continue
                     }
-                    val text = if (t.reviews == ReviewSupport.RATING_AND_TEXT) b.review?.takeIf { it.isNotBlank() } else null
+                    val text = if (t.reviews == ReviewSupport.RATING_AND_TEXT) (if (t.titlesReviews) b.reviewTitled else b.reviewText) else null
+                    val alone = text != null && b.review.isNullOrBlank()
                     if (b.rating == null && text == null) continue
                     try {
+                        // A one-liner alone is the whole review there: it never replaces one written on the tracker.
+                        if (alone && !OneLinerPosts.ours(store.snapshot, link) && t.reviewThere(session, link) != "") {
+                            if (b.rating != null) t.setReview(session, link, b.rating, null)
+                            store.putLink(link.copy(reviewSent = fp))
+                            store.log(t.id, "${b.displayTitle}: one-liner not sent; ${t.name} may have a review of yours, which it would replace")
+                            continue
+                        }
                         t.setReview(session, link, b.rating, text)
+                        if (alone) OneLinerPosts.posted(store, link)
                         store.putLink(link.copy(reviewSent = fp))
                         if (t.id == SeekquelTracker.id) b.rating?.let { r -> store.update { s -> s.copy(seekquelRatings = s.seekquelRatings + (b.document to t.stepRating(r))) } }
                         store.log(t.id, "${b.displayTitle}: " + listOfNotNull(b.rating?.let { "rated ${stars(it)}" }, text?.let { "review sent" }).joinToString(", "))
@@ -1205,6 +1236,30 @@ class SyncEngine(internal val store: Store) {
             }
         }
         return sent
+    }
+
+    /** Ratings you took off a book here, taken off the trackers that allow it ([Tracker.clearsRatings]); each once. */
+    internal fun clearRatings() {
+        for ((k, v) in store.snapshot.extras.filterKeys { it.startsWith(FinishFlow.UNSENT) }) {
+            val doc = k.removePrefix(FinishFlow.UNSENT)
+            val left = v.split(',').filter { id ->
+                val t = Trackers.byId(id) ?: return@filter false
+                val svc = store.snapshot.service(id)
+                val link = store.snapshot.link(id, doc)
+                if (!svc.linked || !svc.enabled || link?.externalId == null || link.source == LinkSource.NONE || !link.confirmed || store.snapshot.books[doc]?.rating != null) return@filter false
+                if (svc.needsReauth || resting(id)) return@filter true
+                val session = Session(svc.credential).also { it.visibility = svc.visibility }
+                try {
+                    t.setReview(session, link, 0.0, null)
+                    store.log(id, "${store.snapshot.books[doc]?.displayTitle}: rating removed")
+                    false
+                } catch (e: AuthException) { true } catch (e: NetworkException) { true } catch (e: Exception) {
+                    store.log(id, "${store.snapshot.books[doc]?.displayTitle}: rating not removed (${e.message})", error = true)
+                    false
+                } finally { if (session.changed) store.updateService(id) { it.copy(credential = session.encode()) } }
+            }
+            store.update { it.copy(extras = if (left.isEmpty()) it.extras - k else it.extras + (k to left.joinToString(","))) }
+        }
     }
 
     /** A first match not confirmed yet: its update waits. */
@@ -1289,6 +1344,7 @@ class SyncEngine(internal val store: Store) {
         }
         if (results.isEmpty() && Matcher.plainTitle(title) != title) results = tracker.search(session, Matcher.plainTitle(title), author)
         if (results.isEmpty()) results = tracker.search(session, Matcher.plainTitle(title).substringBefore(":").trim(), null)
+        results = Matcher.forReading(results, book.format == "audiobook")
         val decision = Matcher.decide(title, book.author, results)
         val best = decision.best
         if (!decision.accepted || best == null) {
@@ -1473,7 +1529,7 @@ class SyncEngine(internal val store: Store) {
 
                 // PRIORITY 3: Search with verified title and author from matchedBook
                 val results = runCatching { t.search(session, title, Matcher.naturalAuthor(author)) }.getOrDefault(emptyList())
-                val decision = Matcher.decide(title, author, results)
+                val decision = Matcher.decide(title, author, Matcher.forReading(results, book.format == "audiobook"))
                 if (decision.accepted && decision.best != null) {
                     store.putLink(linkFor(t.id, document, decision.best, LinkSource.AUTO))
                     store.log(t.id, "${book.displayTitle}: auto-matched to \"${decision.best.title}\" from ${Trackers.byId(fromTrackerId)?.name ?: fromTrackerId}")
@@ -1551,7 +1607,7 @@ class SyncEngine(internal val store: Store) {
             edits[c.id]?.let { c.copy(text = it.text, note = it.note) } ?: c
 
         /** What was sent for a book's rating and review, to send each change once. */
-        fun reviewPrint(b: Book): String = "${b.rating ?: ""}|${(b.review ?: "").trim().hashCode()}"
+        fun reviewPrint(b: Book): String = "${b.rating ?: ""}|${(b.review ?: "").trim().hashCode()}" + (b.oneLiner?.trim()?.ifEmpty { null }?.let { "|" + it.hashCode() } ?: "")
 
         fun stars(r: Double): String = (if (r % 1.0 == 0.0) r.toInt().toString() else r.toString()) + "\u2605"
 

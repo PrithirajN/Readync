@@ -88,19 +88,21 @@ internal class StatsMore(
             return g?.trim()?.replace('-', ' ')?.split(' ')?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercaseChar() } }
         }
 
-        fun of(s: Snapshot, all: Map<String, Int>, year: Insights.Year, streak: Int, today: LocalDate): StatsMore {
+        /** [whole]: the library with the books left out of the stats in it, for what isn't a count (what's next, days in a row). */
+        fun of(s: Snapshot, all: Map<String, Int>, year: Insights.Year, streak: Int, today: LocalDate, whole: Snapshot = s): StatsMore {
+            val every = if (whole === s) null else whole.books.values.filter { !it.isMangaOrComic }
             val books = s.books.values.filter { !it.isMangaOrComic }
             return StatsMore(
-                forecasts = runCatching { forecasts(s, books, today) }.getOrDefault(emptyList()),
+                forecasts = runCatching { forecasts(whole, every ?: books, today) }.getOrDefault(emptyList()),
                 pace = runCatching { pace(year, all, today) }.getOrNull(),
                 pile = runCatching { pile(books, all, today) }.getOrNull(),
-                series = runCatching { series(s, books) }.getOrDefault(emptyList()),
+                series = runCatching { series(whole, every ?: books) }.getOrDefault(emptyList()),
                 months = runCatching { months(s, books, all, today) }.getOrDefault(MonthCompare(emptyList(), "", "")),
                 speed = runCatching { speed(s, books) }.getOrNull(),
                 crowd = runCatching { crowd(s, books) }.getOrNull(),
                 drift = runCatching { drift(s, books, today) }.getOrNull(),
                 dnf = runCatching { dnf(s, books) }.getOrNull(),
-                stamps = runCatching { stamps(s, books, all) }.getOrDefault(emptyList()),
+                stamps = runCatching { stamps(s, books, all, if (whole === s) all else io.github.prithirajn.readync.sync.Shelves.allDays(whole)) }.getOrDefault(emptyList()),
                 onThisDay = runCatching { onThisDay(s, today) }.getOrDefault(emptyList()),
                 scale = runCatching { scale(s, year, today) }.getOrNull(),
                 recap = recap(s, all, streak, today),
@@ -154,6 +156,9 @@ internal class StatsMore(
             val yearStart = today.withDayOfYear(1).toString()
             var mins = 0
             for (days in s.readingDays.values) for ((k, v) in days) if (k >= yearStart) mins += v.minutes ?: 0
+            // Books finished this year with no time kept: worked out from their pages.
+            val paces = io.github.prithirajn.readync.sync.ReadPace.paces(s)
+            mins += s.books.values.filter { it.status == ReadStatus.FINISHED && (day(it.finishDay)?.toString() ?: "") >= yearStart }.sumOf { io.github.prithirajn.readync.sync.ReadPace.untimed(s, it, paces) }
             return FunScale(y.pages, cm, likeA, y.pages / 1216.0, mins / 60)
         }
 
@@ -306,7 +311,7 @@ internal class StatsMore(
 
         // ---- Stamps ----
 
-        private fun stamps(s: Snapshot, books: List<Book>, all: Map<String, Int>): List<Milestone> {
+        private fun stamps(s: Snapshot, books: List<Book>, all: Map<String, Int>, everyDay: Map<String, Int>): List<Milestone> {
             val out = ArrayList<Milestone>()
             val days = all.mapNotNull { (k, v) -> runCatching { LocalDate.parse(k) }.getOrNull()?.takeIf { v > 0 }?.let { it to v } }.sortedBy { it.first }
             // Pages, the day the running total crossed each mark.
@@ -321,7 +326,7 @@ internal class StatsMore(
             // Runs of days in a row.
             var run = 0; var prev: LocalDate? = null; var longest = 0
             val runAt = HashMap<Int, LocalDate>()
-            for ((d, _) in days) { run = if (prev != null && d == prev.plusDays(1)) run + 1 else 1; prev = d; longest = maxOf(longest, run); for (m in listOf(7, 30, 100, 365)) if (run == m && m !in runAt) runAt[m] = d }
+            for (d in everyDay.mapNotNull { (k, v) -> runCatching { LocalDate.parse(k) }.getOrNull()?.takeIf { v > 0 } }.sorted()) { run = if (prev != null && d == prev.plusDays(1)) run + 1 else 1; prev = d; longest = maxOf(longest, run); for (m in listOf(7, 30, 100, 365)) if (run == m && m !in runAt) runAt[m] = d }
             for (m in listOf(7, 30, 100, 365)) out += Milestone("streak$m", "$m days running", "Days in a row with reading", runAt[m], (longest / m.toFloat()).coerceAtMost(1f))
             // A big day.
             val bigDay = days.firstOrNull { it.second >= 100 }?.first

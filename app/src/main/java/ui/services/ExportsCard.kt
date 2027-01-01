@@ -2,6 +2,7 @@ package io.github.prithirajn.readync.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -66,7 +68,7 @@ internal fun ReadwiseExport(vm: AppViewModel, state: Snapshot) {
                 SettingRow("Bring Readwise's highlights here") {
                     CpToggle(inOn, { on -> vm.setReadwiseIn(on) }, "Bring Readwise's highlights here")
                 }
-                Quiet("Highlights you've gathered in Readwise (Kindle, Apple Books, Kobo, paper books) come onto the same books in your library, every few hours. Books that aren't here aren't added, and none go back to Readwise.", color = c.faint)
+                Quiet("Highlights you've gathered in Readwise (Kindle, Apple Books, Kobo, physical books) come onto the same books in your library, every few hours. Books that aren't here aren't added, and none go back to Readwise.", color = c.faint)
                 VSpace(10)
                 PillButton("Stop", { vm.stopExport("readwise") }, danger = true)
             } else {
@@ -93,17 +95,18 @@ internal fun NotionExport(vm: AppViewModel, state: Snapshot) {
         Column(Modifier.padding(16.dp)) {
             if (state.notionToken != null) {
                 val filling by io.github.prithirajn.readync.sync.NotionShelf.filling.collectAsState()
-                ExportStatus(state, "notion", "Notion", done = !filling && !io.github.prithirajn.readync.sync.NotionShelf.more(state))
-                Quiet(if (io.github.prithirajn.readync.sync.NotionShelf.on(state)) "Your highlights go onto your bookshelf, each on its book's page." else "${state.notionPages.size} book page${if (state.notionPages.size == 1) "" else "s"}, ${state.notionDone.size} highlights. A page per book, with its cover; new ones are added at the bottom.", color = c.faint)
+                ExportStatus(state, "notion", "Notion", done = !filling && !io.github.prithirajn.readync.sync.NotionShelf.eitherMore(state))
+                Quiet(if (io.github.prithirajn.readync.sync.NotionShelf.on(state)) "Your highlights go onto your bookshelf, each on its book's page." else if (io.github.prithirajn.readync.sync.NotionOwn.on(state)) "Your reading goes into your own table." else if (io.github.prithirajn.readync.sync.NotionOwn.waiting(state)) "Connected. Match your table's columns below to start." else "${state.notionPages.size} book page${if (state.notionPages.size == 1) "" else "s"}, ${state.notionDone.size} highlights. A page per book, with its cover; new ones are added at the bottom.", color = c.faint)
                 VSpace(12); RowDivider(); VSpace(12)
-                NotionShelfSection(vm, state)
+                if (!io.github.prithirajn.readync.sync.NotionOwn.on(state) && !io.github.prithirajn.readync.sync.NotionOwn.waiting(state)) { NotionShelfSection(vm, state); VSpace(12); RowDivider(); VSpace(12) }
+                NotionOwnSection(vm, state)
                 VSpace(12); RowDivider(); VSpace(12)
                 PillButton("Stop", { vm.stopExport("notion") }, danger = true)
             } else {
                 Text("Notion", style = CpType.bodyStrong, color = c.text)
                 Quiet("A page per book with its highlights and, if you like, a live bookshelf that keeps up with your reading.", color = c.faint)
                 VSpace(8)
-                Quiet("Easiest on a computer:\n1. For the live bookshelf, get the template and press Duplicate (the two squares, top right); wait until Notion says it's ready. For highlights only, make an empty page.\n2. At notion.so/my-integrations, make a new connection with an API token, and copy the token.\n3. On your page, ⋯ › Connections, and add that connection.\n4. Copy the page's link (Share › Copy link) and paste both here.", color = c.faint)
+                Quiet("Easiest on a computer:\n1. For the live bookshelf, get the template and press Duplicate (the two squares, top right); wait until Notion says it's ready. For highlights only, make an empty page. Have a reading template of your own already? Use that page.\n2. At notion.so/my-integrations, make a new connection with an API token, and copy the token.\n3. On your page, ⋯ › Connections, and add that connection.\n4. Copy the page's link (Share › Copy link) and paste both here.", color = c.faint)
                 VSpace(8)
                 TemplateButton()
                 VSpace(10)
@@ -173,6 +176,105 @@ private fun NotionShelfSection(vm: AppViewModel, state: Snapshot) {
         Quiet("It includes your ratings, reviews and journal notes. Only you see the page unless you share it in Notion, and what you change there doesn't come back here.", color = c.faint)
     }
     if (busy && now == null) { VSpace(8); Quiet("Filling it in. This takes a few minutes the first time; you can leave this page.", color = c.faint) }
+}
+
+/** A template they already have: pick its table of books, check which column gets what, and it's kept up to date. */
+@Composable
+private fun NotionOwnSection(vm: AppViewModel, state: Snapshot) {
+    val c = Cp.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val own = io.github.prithirajn.readync.sync.NotionOwn
+    val on = own.on(state)
+    var tables by remember { mutableStateOf<List<io.github.prithirajn.readync.sync.NotionOwn.Table>?>(null) }
+    var table by remember { mutableStateOf<io.github.prithirajn.readync.sync.NotionOwn.Table?>(null) }
+    var columns by remember { mutableStateOf<List<io.github.prithirajn.readync.sync.NotionOwn.Column>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun find() { busy = true; error = null; vm.notionTables { l, e -> busy = false; tables = l; error = e } }
+    fun open(t: io.github.prithirajn.readync.sync.NotionOwn.Table) { busy = true; error = null; vm.notionColumns(t.ds) { l, e -> busy = false; error = e; if (l != null) { table = t; columns = l } } }
+    Text(if (on) own.title(state) else "Your own template", style = CpType.bodyStrong, color = c.text)
+    if (on) {
+        val filling by io.github.prithirajn.readync.sync.NotionShelf.filling.collectAsState()
+        val (done, all) = remember(state.extras, state.books) { own.progress(state) }
+        Quiet(when { filling -> "Filling it in now: $done of $all books in. You can leave Readync; it goes on until everything is in."; done < all -> "$done of $all books in. The rest go in after each sync, or tap “Send what's new now”."; else -> "All $all books are in." } + " ${own.chosen(state).size} columns matched.", color = c.faint)
+        VSpace(10)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            own.link(state)?.let { u -> PillButton("Open", { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) } }) }
+            PillButton(if (busy) "Looking…" else "Columns", { if (!busy) find() })
+            PillButton("Turn off", { vm.stopNotionOwn() }, danger = true)
+        }
+    } else {
+        Quiet("Already keep your books in Notion? Readync can fill in that table instead: you choose which of its columns get what, and only those are written.", color = c.faint)
+        VSpace(8)
+        PillButton(if (busy) "Looking…" else "Find my table", { if (!busy) find() })
+    }
+    error?.let { VSpace(6); Text(it, style = CpType.small, color = c.errorText) }
+    tables?.let { list ->
+        SettingsSheet("Which table has your books?", onClose = { tables = null }) {
+            if (list.isEmpty()) Quiet("Your connection can't see any table yet. In Notion, open the page your table is on: ⋯ › Connections, and add your connection. Then try again.")
+            else CpCard {
+                Column {
+                    list.take(40).forEachIndexed { i, t ->
+                        if (i > 0) RowDivider()
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, style = CpType.body, color = c.text)
+                                t.on?.let { Text("On “$it”", style = CpType.small, color = c.faint) }
+                            }
+                            PillButton("Choose", { tables = null; open(t) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val t = table; val cols = columns
+    if (t != null && cols != null) OwnColumnsSheet(t, cols, if (on && t.title == own.title(state)) own.chosen(state).filterValues { id -> cols.any { it.id == id } } else own.match(cols), own.marksOn(state),
+        onClose = { table = null; columns = null }) { map, marks -> table = null; columns = null; vm.useNotionOwn(t, map, marks) }
+}
+
+/** Each thing Readync knows, and the column it goes in; tapping one shows the columns it fits. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun OwnColumnsSheet(t: io.github.prithirajn.readync.sync.NotionOwn.Table, cols: List<io.github.prithirajn.readync.sync.NotionOwn.Column>, start: Map<io.github.prithirajn.readync.sync.NotionOwn.Field, String>, marksOn: Boolean, onClose: () -> Unit, onUse: (Map<io.github.prithirajn.readync.sync.NotionOwn.Field, String>, Boolean) -> Unit) {
+    val c = Cp.colors
+    val own = io.github.prithirajn.readync.sync.NotionOwn
+    var map by remember { mutableStateOf(start) }
+    var marks by remember { mutableStateOf(marksOn) }
+    var picking by remember { mutableStateOf<io.github.prithirajn.readync.sync.NotionOwn.Field?>(null) }
+    SettingsSheet(t.title, onClose = onClose) {
+        Quiet("What goes in which column. Tap one to change it.")
+        VSpace(12)
+        CpCard {
+            Column {
+                var first = true
+                for (f in io.github.prithirajn.readync.sync.NotionOwn.Field.entries) {
+                    val fits = own.fits(f, cols)
+                    if (fits.isEmpty()) continue
+                    if (!first) RowDivider(); first = false
+                    val now = cols.firstOrNull { it.id == map[f] }
+                    val open = picking == f
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = f != io.github.prithirajn.readync.sync.NotionOwn.Field.TITLE, onClickLabel = "Change where ${f.label} goes") { picking = if (open) null else f }.padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(f.label, style = CpType.body, color = c.text, modifier = Modifier.weight(1f))
+                        Text(now?.name ?: "Not filled in", style = CpType.body, color = if (now != null) c.accentText else c.faint)
+                    }
+                    if (open) androidx.compose.foundation.layout.FlowRow(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (x in fits) PillButton(x.name, { map = map.filterValues { it != x.id } + (f to x.id); picking = null }, outlined = x.id != map[f])
+                        if (now != null) PillButton("Leave it empty", { map = map - f; picking = null })
+                    }
+                }
+            }
+        }
+        VSpace(14)
+        SettingRow("Highlights on each book's page") { CpToggle(marks, { marks = it }, "Highlights on each book's page") }
+        VSpace(10)
+        Quiet("A book that's already in your table is found by its title, and only its empty cells are filled in (and a status still at “to read”). After that a cell changes only when it changes in Readync. Books you don't have there are added. Your other columns are never touched.", color = c.faint)
+        VSpace(16)
+        BigButton("Fill my table", { onUse(map, marks) })
+    }
 }
 
 /** The bookshelf's looks, except [now], each with its picture. */

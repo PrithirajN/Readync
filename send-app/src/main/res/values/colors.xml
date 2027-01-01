@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Readync's paper and inks (ui/theme/Theme.kt), by day. -->
-    <color name="page">#F2F1E6</color>
-    <color name="card">#FAF9F0</color>
-    <color name="ink">#1E1A16</color>
-    <color name="dim">#6E665C</color>
-    <color name="line">#E2DFD2</color>
-    <color name="bad">#D23C2A</color>
-    <color name="red">#E8323F</color>
-    <color name="teal">#12A493</color>
-    <color name="yellow">#F5A800</color>
-    <color name="screen">#170A10</color>
-    <color name="screenText">#F7EAD9</color>
-    <color name="screenDim">#B39A8B</color>
-    <color name="onRed">#FFFFFF</color>
+    <!-- Readync's Highlighter look (ui/theme/Theme.kt: HiLight). -->
+    <color name="page">#F8F4EA</color>
+    <color name="raised">#FFFDF8</color>
+    <color name="ink">#15172B</color>
+    <color name="mid">#2E3150</color>
+    <color name="quiet">#5D6180</color>
+    <color name="divider">#E9E3D4</color>
+    <color name="track">#EAE4D6</color>
+    <color name="hairline">#17000000</color>
+    <color name="link">#7A5D00</color>
+    <color name="bad">#B42323</color>
+    <color name="yellow">#FFD43B</color>
+    <color name="blue">#6CB2FF</color>
+    <color name="green">#4FD49A</color>
+    <color name="pink">#FF7A93</color>
+    <color name="pinkText">#B4234A</color>
+    <color name="greenText">#0E7A53</color>
+    <color name="onMarker">#15172B</color>
 </resources>

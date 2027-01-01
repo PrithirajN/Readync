@@ -37,8 +37,9 @@ object WeeklyRecap {
 }
 
 class WeeklyRecapWorker(context: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(context, params) {
-    override suspend fun doWork(): androidx.work.ListenableWorker.Result {
-        if (io.github.prithirajn.readync.data.Demo.on) return androidx.work.ListenableWorker.Result.success()
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result = io.github.prithirajn.readync.sync.AppBusy.job("Weekly recap") { work() }
+
+    private suspend fun work(): androidx.work.ListenableWorker.Result {
         val ctx = applicationContext
         if (!WeeklyRecap.on(ctx)) return androidx.work.ListenableWorker.Result.success()
         // A late run (the phone was asleep) on another day: not sent then, the next Sunday's is.
@@ -47,8 +48,9 @@ class WeeklyRecapWorker(context: Context, params: androidx.work.WorkerParameters
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return androidx.work.ListenableWorker.Result.success()
         val s = (ctx as ReadyncApp).store.snapshot
-        val all = Shelves.allDays(s)
-        val r = io.github.prithirajn.readync.ui.StatsMore.recap(s, all, runCatching { Shelves.streak(s, null) }.getOrDefault(0), java.time.LocalDate.now())
+        val n = s.counted()
+        val all = Shelves.allDays(n)
+        val r = io.github.prithirajn.readync.ui.StatsMore.recap(n, all, runCatching { Shelves.streak(s, null) }.getOrDefault(0), java.time.LocalDate.now())
         if (r.pages == 0 && r.finished.isEmpty()) return androidx.work.ListenableWorker.Result.success()
         ctx.getSystemService(android.app.NotificationManager::class.java)
             ?.createNotificationChannel(android.app.NotificationChannel("recap", "Sunday reading recap", android.app.NotificationManager.IMPORTANCE_DEFAULT))

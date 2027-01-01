@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.ui
 
+import io.github.prithirajn.readync.sync.counted
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -294,9 +295,10 @@ internal fun HeatmapCard(state: Snapshot, data: ActivityData) {
                         }
                     } else {
                         val key = d.toString()
-                        val books = state.readingDays.filterValues { it.containsKey(key) }.keys.mapNotNull { state.books[it] }
+                        val seen = state.counted()
+                        val books = seen.readingDays.filterValues { it.containsKey(key) }.keys.mapNotNull { seen.books[it] }
                         Column {
-                            Text("${fmt.format(d)} · ${pages[d] ?: 0} pages" + (state.readingDays.values.sumOf { it[key]?.minutes ?: 0 }.takeIf { it > 0 }?.let { " · $it min" } ?: ""), style = CpType.bodyStrong, color = c.text)
+                            Text("${fmt.format(d)} · ${pages[d] ?: 0} pages" + (seen.readingDays.values.sumOf { it[key]?.minutes ?: 0 }.takeIf { it > 0 }?.let { " · $it min" } ?: ""), style = CpType.bodyStrong, color = c.text)
                             if (books.isNotEmpty()) Text(books.joinToString(", ") { QuoteCard.shortTitle(it.displayTitle) }, style = CpType.small, color = c.quiet, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -486,7 +488,7 @@ internal fun YourYearSheet(vm: AppViewModel, state: Snapshot, onClose: () -> Uni
                 NavRow(io.github.prithirajn.readync.R.drawable.lucide_library_big, "Shelf poster", "The year's books as spines on a shelf, or a wall of covers") { open = "poster" }
                 RowDivider()
                 // Single cards for a month or the year: receipt, tier list, trope bingo, A to Z, your fingerprint…
-                NavRow(io.github.prithirajn.readync.R.drawable.lucide_image, "Share cards", "Single pictures: a receipt, tier list, trope bingo, A to Z, book tower, when you read and more") { CardShare.show(); onClose() }
+                NavRow(io.github.prithirajn.readync.R.drawable.lucide_image, "Share cards", "The book you almost quit, the night one got you, two truths and a lie, a poem from your highlights, and many more pictures") { CardShare.show(); onClose() }
             }
         }
         VSpace(12)

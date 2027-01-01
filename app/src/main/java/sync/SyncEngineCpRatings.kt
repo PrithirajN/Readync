@@ -36,7 +36,7 @@ internal fun SyncEngine.crossPointRatings() {
         val here = b.rating
         when {
             // Changed in CrossPoint Sync (or only there the first time): taken here.
-            there != null && !same(there, seen) && (seen != null || here == null) -> {
+            there != null && !same(there, seen) && (seen != null || here == null) && !(here == null && FinishFlow.tookAway(store.snapshot.extras, b.document, there)) -> {
                 if (!same(here, there)) {
                     store.update { s -> s.books[b.document]?.let { cur -> s.copy(books = s.books + (b.document to cur.copy(rating = there, reviewAsked = true))) } ?: s }
                     came += b.displayTitle

@@ -60,6 +60,11 @@ object KoHighlightSync {
         return s.books[doc]
     }
 
+    /** Whether a KOReader file's name is [b]'s: its title, and its author when the name has one. */
+    internal fun isFor(fileName: String, b: Book): Boolean = b.title != null && MoonReaderClient.guesses(fileName).any { (t, a) ->
+        if (a != null) Matcher.sameBookStrict(tidyTitle(t), a, b.title, b.author) else Matcher.sameBook(tidyTitle(t), null, b.title, null)
+    }
+
     /** The book a file is for, or null. */
     internal fun match(s: Snapshot, f: KoFile): Book? {
         s.koHlDocs[f.path]?.let { d -> s.books[d]?.let { return it } }
@@ -71,7 +76,8 @@ object KoHighlightSync {
         }
         byStory(s, idsOf(f))?.let { return it }
         val name = f.bookName ?: idsOf(f).firstNotNullOfOrNull { titleOf(s, it) }?.let { (t, a) -> if (a != null) "$t - $a" else t } ?: return null
-        s.books[ORIGIN + ":" + Integer.toHexString(name.lowercase().hashCode())]?.let { return it }
+        // Also one merged into another book here: the merge keeps the old ID as that book's.
+        bookFor(s, ORIGIN + ":" + Integer.toHexString(name.lowercase().hashCode()))?.let { return it }
         val books = s.books.values.filter { it.title != null }
         for ((title, author) in MoonReaderClient.guesses(name).map { (t, a) -> tidyTitle(t) to a }) {
             val hits = books.filter { Matcher.sameBook(title, author, it.title!!, it.author) }

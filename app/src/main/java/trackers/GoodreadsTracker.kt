@@ -175,6 +175,8 @@ object GoodreadsTracker : Tracker {
     // ---- finish flow: rating, review, finish date ----
 
     override val reviews = ReviewSupport.RATING_AND_TEXT
+    override val titlesReviews = true
+    override fun reviewThere(session: Session, link: Link): String? = link.externalId?.let { editor(session, it).third.reviewText.trim() }
     override val takesDates = true
 
     /** The review editor's action id, kept while the page's scripts stay the same. */
@@ -1003,13 +1005,13 @@ object GoodreadsTracker : Tracker {
     ): String? {
         val id = link.externalId ?: throw ServiceException("Book isn't linked")
         val note = formatHighlights(listOf(clip), 1000).firstOrNull() ?: return null
-        // Its own place in the book (26%, 28%…), as worked out by the sync; your real position is
+        // Its place in the book (26%, 28%…), as worked out by the sync, never behind what's there; your real position is
         // sent again after the entries (see highlightEntriesSetProgress).
         val shown = percent.coerceIn(0, 100)
         // By page where the edition's page count is known: its exact page, so two highlights in the
         // same percent still show on their own pages. Whole percent otherwise.
         val total = pagesOf[id] ?: runCatching { bookDetails(session, id)?.pages }.getOrNull()?.also { pagesOf[id] = it }
-        val page = clip.pageIn(total)
+        val page = io.github.prithirajn.readync.sync.EntryPlace.page(clip, total, shown)
         val token = csrf(session)
         fun post(byPage: Boolean) = request(
             session, "POST", "/user_status.json",

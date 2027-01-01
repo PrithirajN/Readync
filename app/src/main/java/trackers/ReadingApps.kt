@@ -80,7 +80,11 @@ object Anchors {
     data class Track(val name: String, val startMs: Long, val durationMs: Long)
 
     /** An audiobook's tracks, its length, and where you're listening (ms into the book), when known. */
-    data class Tracks(val tracks: List<Track>, val totalMs: Long, val positionMs: Long?)
+    data class Tracks(
+        val tracks: List<Track>, val totalMs: Long, val positionMs: Long?,
+        /** The server lines the book and the audiobook up itself, sentence by sentence (BookOrbit, with a read-along file). */
+        val linedUp: Boolean = false,
+    )
 
     fun of(session: Session, link: Link): Anchor? {
         val o = session.data.optJSONObject("anchors")?.optJSONObject(link.externalId ?: return null) ?: return null

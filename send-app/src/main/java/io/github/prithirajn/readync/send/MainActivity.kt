@@ -6,8 +6,10 @@ import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,7 +19,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,7 +26,7 @@ import android.widget.Toast
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.concurrent.Executors
 
-/** One screen: where things stand, then three steps (pair, Mihon's folder, a backup), then updates. */
+/** One screen, in Readync's Highlighter look: where things stand, then three steps (pair, Mihon's folder, a backup), then updates. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
@@ -37,7 +38,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(32)) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(20), dp(24), dp(20), dp(32)) }
         val scroll = ScrollView(this).apply { setBackgroundColor(col(R.color.page)); isFillViewport = true; clipToPadding = false; addView(root) }
         // Drawn edge to edge (Android 15+): keep clear of the status and navigation bars.
         scroll.setOnApplyWindowInsetsListener { v, insets ->
@@ -63,128 +64,160 @@ class MainActivity : Activity() {
         maybeCheckUpdates(false)
     }
 
-    // --- Pieces (Readync's look: paper, ink, a coloured ledge under each card) -------------------
+    // --- Pieces (Readync's Highlighter look: ink, marker strokes, quiet rows) --------------------
 
-    private val display by lazy { runCatching { resources.getFont(R.font.riso_bodoni) }.getOrDefault(Typeface.SERIF) }
-    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val plex by lazy { runCatching { resources.getFont(R.font.hi_plex) }.getOrDefault(Typeface.SANS_SERIF) }
+    private val kalam by lazy { runCatching { resources.getFont(R.font.hi_kalam) }.getOrDefault(Typeface.SERIF) }
 
-    private fun text(s: CharSequence, size: Float = 15f, color: Int = R.color.ink, top: Int = 0, face: Typeface? = null) = TextView(this).apply {
-        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(col(color)); setLineSpacing(0f, 1.2f)
-        face?.let { typeface = it }
+    private fun text(s: CharSequence, size: Float = 15f, color: Int = R.color.ink, top: Int = 0, weight: Int = 400, line: Float = 1.15f) = TextView(this).apply {
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(col(color)); setLineSpacing(0f, line); includeFontPadding = false
+        typeface = plex; fontVariationSettings = "'wght' $weight"
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
     }
 
-    private fun button(label: String, filled: Boolean = false, onClick: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); typeface = medium
-        setTextColor(col(if (filled) R.color.onRed else R.color.ink)); minHeight = dp(44); minimumHeight = dp(44); stateListAnimator = null
-        background = GradientDrawable().apply {
-            cornerRadius = dp(22).toFloat()
-            if (filled) setColor(col(R.color.red)) else { setColor(0); setStroke(dp(2), col(R.color.ink)) }
+    /** A word or two in the marker hand. */
+    private fun hand(s: CharSequence, size: Float, color: Int) = text(s, size, color).apply { typeface = kalam }
+
+    /** The one thing to press now is [main], in marker yellow; the others are quiet. */
+    private fun button(label: String, main: Boolean = false, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); typeface = plex; fontVariationSettings = "'wght' 600"
+        setTextColor(col(if (main) R.color.onMarker else R.color.ink)); minHeight = dp(48); minimumHeight = dp(48); minWidth = 0; minimumWidth = 0; stateListAnimator = null
+        val shape = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            if (main) setColor(col(R.color.yellow)) else { setColor(col(R.color.raised)); setStroke(dp(1), col(R.color.track)) }
         }
+        background = RippleDrawable(ColorStateList.valueOf(0x22808080), shape, null)
         setPadding(dp(18), 0, dp(18), 0)
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12); marginEnd = dp(8) }
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) }
         setOnClickListener { onClick() }
     }
 
-    /** A card with a solid ledge of [ledge] ink below and to the right, like Readync's. */
-    private fun ledged(ledge: Int, fill: Int, top: Int, vararg views: View) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        val r = dp(18).toFloat()
-        val under = GradientDrawable().apply { cornerRadius = r; setColor(col(ledge)) }
-        val face = GradientDrawable().apply { cornerRadius = r; setColor(col(fill)) }
-        background = android.graphics.drawable.LayerDrawable(arrayOf(under, face)).apply {
-            setLayerInset(0, dp(5), dp(5), 0, 0); setLayerInset(1, 0, 0, dp(5), dp(5))
-        }
-        setPadding(dp(18), dp(16), dp(18 + 5), dp(18 + 5))
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+    private fun column(vararg views: View) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; views.forEach { addView(it) } }
+
+    private fun buttons(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
         views.forEach { addView(it) }
     }
 
-    private fun row(vararg views: View) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; views.forEach { addView(it) }
-    }
-
-    /** One step: its number (or a tick when done), a title, what it says, and its buttons. */
-    private fun step(n: Int, done: Boolean, title: String, body: CharSequence?, vararg buttons: View): View {
-        val mark = TextView(this).apply {
-            text = if (done) "✓" else n.toString(); gravity = Gravity.CENTER; typeface = medium
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(col(if (done) R.color.onRed else R.color.ink))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                if (done) setColor(col(R.color.teal)) else { setColor(0); setStroke(dp(2), col(R.color.ink)) }
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(12) }
+    /** One step: its number on a dab of its own marker (a tick once done), what it says, and its buttons. */
+    private fun step(n: Int, done: Boolean, marker: Int, title: String, body: String, last: Boolean, vararg keys: View): View {
+        val mark = hand(if (done) "✓" else n.toString(), 19f, R.color.onMarker).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0); background = Dab(col(if (done) R.color.green else marker), resources.displayMetrics.density, n * 7)
+            contentDescription = if (done) "Done" else "Step $n"
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(34)).apply { marginEnd = dp(14) }
         }
-        val head = row(mark, text(title, 18f, face = medium).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
-        val inner = mutableListOf<View>(head)
-        body?.let { inner += text(it, 14.5f, R.color.dim, top = 6).apply { setPadding(dp(42), 0, 0, 0) } }
-        if (buttons.isNotEmpty()) inner += row(*buttons).apply { setPadding(dp(42), 0, 0, 0) }
-        return ledged(if (done) R.color.teal else R.color.line, R.color.card, 14, *inner.toTypedArray())
+        val words = column(text(title, 17f, weight = 600), text(body, 14.5f, R.color.quiet, top = 5, line = 1.25f)).apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f); setPadding(0, dp(6), 0, 0)
+            if (keys.isNotEmpty()) addView(buttons(*keys))
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(18), 0, dp(20)); addView(mark); addView(words) }
+        return column(row).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            if (!last) addView(View(this@MainActivity).apply { setBackgroundColor(col(R.color.divider)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
     }
 
     // --- The screen ---------------------------------------------------------------------------
+
+    private var opened = false
+
+    /** "at 00:29", or "on 28 Dec at 00:29" when that wasn't today. */
+    private fun made(at: Long): String {
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at))
+        return if (DateUtils.isToday(at)) "at $time" else "on ${DateUtils.formatDateTime(this, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR)} at $time"
+    }
 
     private fun render() {
         root.removeAllViews()
         val paired = prefs.paired
         val folder = prefs.folder?.let { Uri.parse(it).lastPathSegment?.substringAfterLast(':')?.ifBlank { null } ?: "Internal storage" }
+        val sent = prefs.lastAt > 0
         val ready = paired && folder != null
+        val stuck = prefs.error?.takeIf { paired }
 
-        // Title.
-        root.addView(row(
-            ImageView(this).apply { setImageResource(R.mipmap.ic_launcher); layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) } },
-            text("Send to Readync", 30f, face = display).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) },
-        ))
+        val title = TitleView(this, "Send to", "Readync", plex, kalam, col(R.color.ink), col(R.color.onMarker), col(R.color.yellow), animate = !opened)
+        opened = true
 
-        // Where things stand: the dark "screen", as on Readync's own cards.
-        val left = listOf(!paired, folder == null).count { it }
+        // Where things stand.
+        val done = listOf(paired, folder != null).count { it }
+        val note = when {
+            stuck != null -> "Something's stuck"
+            sent && System.currentTimeMillis() - prefs.lastAt < DateUtils.MINUTE_IN_MILLIS -> "Sent just now"
+            sent -> "Last sent " + DateUtils.getRelativeTimeSpanString(prefs.lastAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString().replaceFirstChar { it.lowercaseChar() }
+            ready -> "All set"
+            else -> if (done == 0) "Two steps to go" else "One step to go"
+        }
         val headline = when {
-            prefs.error != null && paired -> "Something's stuck"
-            ready -> "Ready"
-            else -> if (left == 1) "One step left" else "Two steps left"
+            stuck != null -> stuck
+            sent -> "${prefs.lastSeries} series sent to your phone"
+            ready -> "Waiting for your next backup"
+            else -> "Your manga and comics, on your phone"
         }
         val sub = when {
-            prefs.error != null && paired -> prefs.error!!
-            prefs.lastAt > 0 -> "Last sent ${DateUtils.getRelativeTimeSpanString(prefs.lastAt)}: ${prefs.lastSeries} series" + (prefs.lastHow?.let { " ($it)" } ?: "")
-            ready -> "Make a backup in Mihon and it goes to your phone."
-            else -> "Mihon here, Readync on your phone: your manga and comics, to the page."
+            stuck != null -> if (folder == null) "Choose Mihon's folder below, then it can try again." else "It tries again on its own, or you can send now."
+            // How old the backup itself is: what was read after it was made isn't in it.
+            ready && sent && prefs.lastMade > 0 -> "From the backup made ${made(prefs.lastMade)}. What you've read since goes with the next one."
+            ready -> "Each new Mihon backup goes on its own."
+            else -> "Mihon on this device, Readync on your phone. This passes on what you've read, sealed so only your phone can open it."
         }
-        root.addView(ledged(if (prefs.error != null && paired) R.color.red else if (ready) R.color.teal else R.color.yellow, R.color.screen, 18,
-            text(headline, 26f, R.color.screenText, face = display),
-            text(sub, 14.5f, if (prefs.error != null && paired) R.color.red else R.color.screenDim, top = 4),
-        ))
+        val status = column(
+            hand(note, 17f, if (stuck != null) R.color.bad else R.color.pinkText),
+            text(headline, 21f, top = 2, weight = 600),
+            text(sub, 14.5f, R.color.quiet, top = 6, line = 1.25f),
+        ).apply {
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(col(R.color.raised)); setStroke(dp(1), col(R.color.hairline)) }
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) }
+            if (!ready && done > 0) addView(MarkerBar(this@MainActivity, done / 2f, col(R.color.yellow), col(R.color.track)), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+            if (ready) addView(buttons(button("Send newest now", main = true) { sendNewest() }))
+        }
 
-        // 1 · Pair.
-        root.addView(
-            if (!paired) step(1, false, "Pair with your phone",
-                "In Readync on your phone: Sync › Sources › Manga & comics › On another device › Pair a device.",
-                button("Scan its code", filled = true) { scan() }, button("Paste link") { paste() })
-            else step(1, true, "Paired with your phone", "Shown in Readync as “${prefs.name}”.",
+        val steps = column(
+            if (!paired) step(1, false, R.color.yellow, "Pair with your phone",
+                "In Readync on your phone, open Sync › Sources › Manga & comics › On another device › Pair a device.", false,
+                button("Scan pairing code", main = true) { scan() }, button("Paste link") { paste() })
+            else step(1, true, R.color.yellow, "Paired with your phone", "Readync calls this device “${prefs.name}”.", false,
                 button("Rename") { rename() }, button("Unpair") { confirmUnpair() }),
+            if (folder == null) step(2, false, R.color.blue, "Choose Mihon's folder",
+                "It's the one in Mihon › Settings › Data and storage › Storage location. Only backups are read, never your downloads.", false,
+                button("Choose folder", main = paired) { pickFolder.launch() })
+            else step(2, true, R.color.blue, "Watching $folder", "New backups there are sent for you.", false,
+                button("Change folder") { pickFolder.launch() }),
+            step(3, sent, R.color.pink, "Make a backup",
+                "In Mihon, open Settings › Data and storage › Create backup and save it in that folder. It's sent within seconds. Automatic backups count too.", true),
         )
 
-        // 2 · Mihon's folder.
-        root.addView(
-            if (folder == null) step(2, false, "Let it see Mihon's folder",
-                "Pick the Mihon folder (Mihon › Settings › Data and storage › Storage location). Only backups are read; downloads are never opened.",
-                button("Choose Mihon's folder", filled = paired) { pickFolder.launch() })
-            else step(2, true, "Watching $folder", "Automatic backups go on their own.",
-                button("Change") { pickFolder.launch() }, button("Send newest now") { sendNewest() }),
-        )
+        // Updates, and the battery tip.
+        val foot = column(
+            text("Backups not going on their own? Set Battery to Unrestricted in this app's settings.", 13f, R.color.quiet, line = 1.25f),
+            text("Version ${BuildConfig.VERSION_NAME}" + (prefs.newVersion?.let { " · $it is out" } ?: ""), 13f, R.color.quiet, top = 16),
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
+            addView(link("Open this app's settings") { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, 1)
+            addView(
+                if (prefs.newVersion != null) link("Get ${prefs.newVersion}") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.DOWNLOAD))) }
+                else link("Check for updates") { maybeCheckUpdates(true) },
+            )
+        }
 
-        // 3 · Making a backup.
-        root.addView(step(3, prefs.lastAt > 0, "Make a backup",
-            "Mihon › Settings › Data and storage › Create backup, and save it in the Mihon folder. It's sent within seconds.",
-        ))
+        // A phone, or a tablet held upright: one column. A wide tablet: where things stand on the left, the steps beside it.
+        val wide = resources.configuration.screenWidthDp
+        if (wide >= 840) {
+            val left = column(title, status, foot).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 5f).apply { marginEnd = dp(48) } }
+            val right = column(steps).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 6f); setPadding(0, dp(48), 0, 0) }
+            root.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; addView(left); addView(right) }, LinearLayout.LayoutParams(dp(minOf(wide - 80, 1080)), -2))
+        } else {
+            val page = column(title, status, steps, foot)
+            steps.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+            root.addView(page, LinearLayout.LayoutParams(if (wide > 640) dp(600) else -1, -2))
+        }
+    }
 
-        // Updates; the battery tip.
-        val v = BuildConfig.VERSION_NAME
-        root.addView(text("Version $v" + (prefs.newVersion?.let { " · $it is out" } ?: ""), 13f, R.color.dim, top = 24))
-        root.addView(row(
-            if (prefs.newVersion != null) button("Get ${prefs.newVersion}", filled = true) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.DOWNLOAD))) }
-            else button("Check for updates") { maybeCheckUpdates(true) },
-        ))
-        root.addView(text("Backups not going on their own? Settings › Apps › Send to Readync › Battery › Unrestricted.", 13f, R.color.dim, top = 14))
+    private fun link(label: String, onClick: () -> Unit) = text(label, 14f, R.color.link, weight = 600).apply {
+        gravity = Gravity.CENTER_VERTICAL; minHeight = dp(44)
+        layoutParams = LinearLayout.LayoutParams(-2, -2)
+        setOnClickListener { onClick() }
     }
 
     private fun rename() {
@@ -248,7 +281,8 @@ class MainActivity : Activity() {
         Toast.makeText(this, "Looking for the newest backup…", Toast.LENGTH_SHORT).show()
         work.execute {
             val msg = try {
-                if (Watch.check(this, force = true)) "Sent the newest backup" else "No Mihon backup in that folder yet"
+                val before = prefs.folderSent
+                if (Watch.check(this, force = true)) { if (before != null && before == prefs.folderSent) "Sent again: there's no newer backup than the one made ${made(prefs.lastMade)}. Make one in Mihon to send what you've read since." else "Sent the backup made ${made(prefs.lastMade)}" } else "No Mihon backup in that folder yet"
             } catch (e: Exception) { prefs.error = e.message; "Couldn't send: ${e.message}" }
             runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); render() }
         }

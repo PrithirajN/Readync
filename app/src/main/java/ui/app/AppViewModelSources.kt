@@ -165,7 +165,8 @@ internal fun AppViewModel.readHistoryFile(uri: android.net.Uri, done: (io.github
                 } ?: throw IllegalStateException("Couldn't read the file")
                 val (source, entries, byAi) = historyEntries(bytes)
                 if (entries.isEmpty()) throw IllegalStateException(
-                    if (aiReady()) "No books found in that file: not even the on-device AI could tell which column is the title"
+                    if (source.id == io.github.prithirajn.readync.sync.HistoryImport.KINDLE.id) "No highlights found in that file"
+                    else if (aiReady()) "No books found in that file: not even the on-device AI could tell which column is the title"
                     else "No books found in that file. If it's a CSV with unusual column names, set up the on-device AI (the gear on Sync › On-device AI) and it can work them out",
                 )
                 io.github.prithirajn.readync.sync.HistoryImport.plan(store.snapshot, source, entries).copy(columnsByAi = byAi)
@@ -183,6 +184,10 @@ internal fun AppViewModel.historyEntries(bytes: ByteArray): Triple<io.github.pri
     val sqlite = "SQLite format 3".toByteArray()
     fun isSqlite(b: ByteArray) = b.size > 16 && b.copyOfRange(0, sqlite.size).contentEquals(sqlite)
     if (isSqlite(bytes)) return ko(bytes)
+    // A Kindle's "My Clippings.txt" (UTF-8, or UTF-16 once Windows' Notepad has saved it).
+    val plain = if (bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) String(bytes, Charsets.UTF_16) else String(bytes, Charsets.UTF_8)
+    val KC = io.github.prithirajn.readync.sync.KindleClippings
+    if (KC.looksLike(plain)) return Triple(HI.KINDLE, KC.read(plain), emptyList())
     if (bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
         // A ZIP: KOReader's statistics database inside it, else a CSV export.
         var csv: ByteArray? = null
@@ -1274,7 +1279,7 @@ internal fun AppViewModel.checkKosync() {
 
 /** The audiobook services this book is matched on (confirmed), for its Audiobook card. A Jellyfin or Emby match to an ebook shows no card. */
 internal fun AppViewModel.audiobookLinks(s: Snapshot, document: String): List<Pair<Tracker, io.github.prithirajn.readync.data.Link>> =
-    listOf(io.github.prithirajn.readync.trackers.AudiobookshelfTracker, io.github.prithirajn.readync.trackers.SpotifyTracker, io.github.prithirajn.readync.trackers.JellyfinTracker, io.github.prithirajn.readync.trackers.EmbyTracker).mapNotNull { t ->
+    listOf(io.github.prithirajn.readync.trackers.AudiobookshelfTracker, io.github.prithirajn.readync.trackers.BookOrbitTracker, io.github.prithirajn.readync.trackers.SpotifyTracker, io.github.prithirajn.readync.trackers.JellyfinTracker, io.github.prithirajn.readync.trackers.EmbyTracker).mapNotNull { t ->
         val svc = s.service(t.id)
         val link = s.link(t.id, document)?.takeIf { it.externalId != null && it.confirmed && it.source != LinkSource.NONE }
         if (svc.linked && link != null) t to link else null
@@ -1292,6 +1297,7 @@ internal fun AppViewModel.audiobookTracks(document: String, trackerId: String, d
                     io.github.prithirajn.readync.trackers.SpotifyTracker.id -> io.github.prithirajn.readync.trackers.SpotifyTracker.tracks(session, link)
                     io.github.prithirajn.readync.trackers.JellyfinTracker.id -> io.github.prithirajn.readync.trackers.JellyfinTracker.tracks(session, link)
                     io.github.prithirajn.readync.trackers.EmbyTracker.id -> io.github.prithirajn.readync.trackers.EmbyTracker.tracks(session, link)
+                    io.github.prithirajn.readync.trackers.BookOrbitTracker.id -> io.github.prithirajn.readync.trackers.BookOrbitTracker.tracks(session, link)
                     else -> io.github.prithirajn.readync.trackers.AudiobookshelfTracker.tracks(session, link)
                 }
                 if (session.changed) store.updateService(trackerId) { it.copy(credential = session.encode()) }
@@ -1316,9 +1322,10 @@ internal fun AppViewModel.audiobookChapters(document: String, trackerId: String,
                 val phoneOnly = isSpotify || media != null
                 val tracks = (if (isSpotify) io.github.prithirajn.readync.trackers.SpotifyTracker.tracks(session, link)
                     else if (media != null) media.tracks(session, link, withPlace = false)
+                    else if (trackerId == io.github.prithirajn.readync.trackers.BookOrbitTracker.id) io.github.prithirajn.readync.trackers.BookOrbitTracker.tracks(session, link, withPlace = false)
                     else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.tracks(session, link, withPlace = false))
                     ?: throw io.github.prithirajn.readync.net.ServiceException("No chapters for this audiobook")
-                val bytes = (if (phoneOnly) A.phoneCopy(document) else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.epub(session, link))
+                val bytes = (if (phoneOnly) A.phoneCopy(document) else if (trackerId == io.github.prithirajn.readync.trackers.BookOrbitTracker.id) io.github.prithirajn.readync.trackers.BookOrbitTracker.epubBytes(session, link) else io.github.prithirajn.readync.trackers.AudiobookshelfTracker.epub(session, link))
                     ?: throw io.github.prithirajn.readync.net.ServiceException(
                         if (phoneOnly) "Keep a copy of the book first (⋯ › Keep a copy), so its chapters can be read" else "No EPUB for it on the server or this phone; keep a copy of the book first (⋯ › Keep a copy)")
                 val headings = io.github.prithirajn.readync.source.EpubText.outline(bytes)

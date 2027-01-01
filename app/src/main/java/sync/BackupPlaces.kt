@@ -3,7 +3,6 @@ package io.github.prithirajn.readync.sync
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import io.github.prithirajn.readync.data.Demo
 import io.github.prithirajn.readync.net.AuthException
 import io.github.prithirajn.readync.net.ServiceException
 import org.json.JSONObject
@@ -89,7 +88,7 @@ class FolderPlace(private val context: Context, private val tree: Uri) : BackupP
 
 /**
  * Bytes to and from a server, streamed (a backup can be large). Not through [io.github.prithirajn.readync.net.Http],
- * which holds a whole answer as text. Refused while the sample library shows.
+ * which holds a whole answer as text.
  */
 internal object Wire {
     class Reply(val code: Int, val headers: Map<String, List<String>>, val conn: HttpURLConnection) {
@@ -100,7 +99,6 @@ internal object Wire {
     }
 
     fun call(method: String, url: String, headers: Map<String, String>, body: ByteArray? = null, file: File? = null, timeoutMs: Int = 60_000): Reply {
-        if (Demo.on) throw ServiceException("Nothing is sent while the sample library is showing")
         val conn = (URL(url).openConnection() as HttpURLConnection)
         try {
             conn.requestMethod = method

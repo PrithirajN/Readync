@@ -214,7 +214,7 @@ internal fun LoggedCard(vm: AppViewModel, state: Snapshot) {
     CpCard {
         Column(Modifier.padding(16.dp)) {
             if (state.logged.isEmpty()) {
-                Quiet("Read somewhere Readync can't see, like a paper volume? Note the chapter or issue you're on (and the page, if you're part-way), and the volume it's in is worked out and sent to your trackers.")
+                Quiet("Read somewhere Readync can't see, like a physical volume? Note the chapter or issue you're on (and the page, if you're part-way), and the volume it's in is worked out and sent to your trackers.")
                 VSpace(12)
             }
             for ((key, l) in state.logged.entries.sortedByDescending { it.value.loggedAt }) {
@@ -846,7 +846,7 @@ internal fun MangaRouteGuide(state: Snapshot) {
         Triple("Mihon on this phone", "Share a backup to Readync, or choose its backup folder", state.mihon != null),
         Triple("Mihon on another device", "Send to Readync: pair it once below", state.mangaLinks.sendPair != null),
         Triple("Any app, manga only", "AniList or MyAnimeList", state.anilist != null || state.mal != null),
-        Triple("On paper, or anywhere else", "Log it yourself, at the bottom", state.logged.isNotEmpty()),
+        Triple("Physical volumes, or anywhere else", "Log it yourself, at the bottom", state.logged.isNotEmpty()),
     )
     RisoList {
         Column(Modifier.padding(vertical = 6.dp)) {

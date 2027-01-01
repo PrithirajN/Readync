@@ -1,5 +1,6 @@
 package io.github.prithirajn.readync.sync
 
+import io.github.prithirajn.readync.data.reviewText
 import io.github.prithirajn.readync.data.Book
 import io.github.prithirajn.readync.data.Snapshot
 import io.github.prithirajn.readync.data.Store
@@ -248,6 +249,9 @@ object Exports {
     fun notionCheck(token: String, parent: String): String? =
         runCatching { notionCall(token.trim(), "GET", "/pages/$parent"); null }.getOrElse { it.message ?: "Couldn't reach Notion" }
 
+    /** Whether [id] is a table's own page (a database), which the token can reach. */
+    fun notionIsTable(token: String, id: String): Boolean = runCatching { notionCall(token.trim(), "GET", "/databases/$id") }.isSuccess
+
     internal fun rich(text: String, italic: Boolean = false, bold: Boolean = false, color: String? = null): JSONArray =
         // Notion takes at most 2000 characters a piece.
         JSONArray(text.chunked(2000).map { part ->
@@ -293,7 +297,8 @@ object Exports {
 
     /** With the live bookshelf on, highlights have a table of their own there; otherwise a page per book. */
     private fun pushNotionAll(store: Store) {
-        if (NotionShelf.on(store.snapshot)) NotionShelf.push(store, runCatching { io.github.prithirajn.readync.source.SessionLog.load() }.getOrDefault(emptyList())) else pushNotion(store)
+        if (NotionOwn.waiting(store.snapshot)) return
+        if (NotionShelf.either(store.snapshot)) NotionShelf.push(store, runCatching { io.github.prithirajn.readync.source.SessionLog.load() }.getOrDefault(emptyList())) else pushNotion(store)
     }
 
     private fun pushNotion(store: Store) {
@@ -385,7 +390,7 @@ object Exports {
             }
             appendLine()
         }
-        b.review?.takeIf { it.isNotBlank() }?.let { r ->
+        b.reviewText?.let { r ->
             appendLine("### My review")
             appendLine()
             appendLine(r.trim())
@@ -447,7 +452,7 @@ object Exports {
 
     /** Asked for by hand: the Notion bookshelf filled to the end, where a sync does a stretch at a time. */
     fun finishShelf(store: Store) {
-        if (!NotionShelf.on(store.snapshot) || !PostingDevice.isThis(store.snapshot) || "notion" in store.snapshot.exportErrors) return
+        if (!NotionShelf.either(store.snapshot) || !PostingDevice.isThis(store.snapshot) || "notion" in store.snapshot.exportErrors) return
         runCatching { NotionShelf.finish(store) { runCatching { io.github.prithirajn.readync.source.SessionLog.load() }.getOrDefault(emptyList()) } }
             .onFailure { e -> store.update { it.copy(exportErrors = it.exportErrors + ("notion" to (e.message ?: "Couldn't export"))) } }
     }

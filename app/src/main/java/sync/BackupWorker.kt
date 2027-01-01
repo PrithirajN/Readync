@@ -20,8 +20,9 @@ import java.util.concurrent.TimeUnit
 
 /** Runs [AutoBackup] on its schedule (and once, on "Back up now"); tells you only when one fails. */
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (io.github.prithirajn.readync.data.Demo.on) return@withContext Result.success()
+    override suspend fun doWork(): Result = io.github.prithirajn.readync.sync.AppBusy.job("Automatic backup") { work() }
+
+    private suspend fun work(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ReadyncApp
         val now = inputData.getBoolean("now", false)
         if (!now && !AutoBackup.settings(app).on) return@withContext Result.success()

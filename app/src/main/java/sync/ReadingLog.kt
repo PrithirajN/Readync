@@ -94,6 +94,13 @@ object ReadingLog {
         )
     }
 
+    /** [t] with [minutes] more that no day holds, all of it worked out; a time measured is left as it is. */
+    fun withUntimed(t: BookTime?, minutes: Int): BookTime? = when {
+        minutes <= 0 || t != null && !t.estimated -> t
+        t != null -> t.copy(seconds = t.seconds + minutes * 60L)
+        else -> BookTime(minutes * 60L, 0, 0, 0, null, null, null, 0, null, null, List(20) { 0L }, estimated = true)
+    }
+
     /** Words in an EPUB's text (runs of letters or digits), for a words-a-minute speed. */
     fun countWords(text: IntArray): Int {
         var n = 0

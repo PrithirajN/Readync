@@ -1050,6 +1050,7 @@ object HardcoverTracker : Tracker {
         return ub?.long("id") to ub?.arr("user_book_reads")?.optJSONObject(0)
     }
 
+    override val clearsRatings = true
     override fun setReview(session: Session, link: Link, rating: Double?, text: String?) {
         val (userBookId, _) = latestRead(session, bookId(link))
         val id = userBookId ?: throw ServiceException("Put the book on a Hardcover shelf first")
