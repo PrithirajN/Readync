@@ -261,6 +261,8 @@ class BookEditor(private val store: Store) {
                 cpClips = moved(s.cpClips), koClips = moved(s.koClips), kindleClips = moved(s.kindleClips), libbyClips = moved(s.libbyClips), hooplaClips = moved(s.hooplaClips), everandClips = moved(s.everandClips),
                 moonClips = moved(s.moonClips), historyClips = moved(s.historyClips), paperClips = moved(s.paperClips),
                 koHlDocs = s.koHlDocs.mapValues { (_, d) -> if (d == duplicate) into else d },
+                // Which book each Moon+ file is, or Moon+ re-adds the copy it still points at.
+                moonDocs = s.moonDocs.mapValues { (_, d) -> if (d == duplicate) into else d },
                 koSameAs = s.koSameAs.mapValues { (_, d) -> if (d == duplicate) into else d } + (duplicate to into),
                 progressAsks = s.progressAsks - duplicate, rereadAsks = s.rereadAsks - duplicate,
                 // The duplicate's reading days and places come along (Stats lost them before). One
@@ -325,6 +327,13 @@ class BookEditor(private val store: Store) {
     }
 
     companion object {
+        /**
+         * The book an id names now: itself, or the one it was merged into, which keeps the id as
+         * an alias. A source that asks only `books[id]` adds its copy back the sync after a merge.
+         */
+        fun mergedInto(books: Map<String, Book>, id: String): Book? =
+            books[id] ?: books.values.firstOrNull { id in it.aliases }
+
         private val nonWord = Regex("""[^\p{L}\p{M}\p{N}]+""")
 
         /** As the companion app normalizes: NFKC, lowercase, anything but letters and digits to spaces. */

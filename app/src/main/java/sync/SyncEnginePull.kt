@@ -814,6 +814,11 @@ internal fun SyncEngine.importLibrary(source: Tracker, items: List<LibraryBook>,
             // knows a file by the same hash CrossPoint does), an id it gave a copy sent there, or the
             // same title and author.
             val hereAs: String? = linkedHere[item.id]
+                // You merged this copy into another book, whatever either came from: that book is
+                // this item. Without this the id is no longer a key here, so the copy is added back
+                // on every sync. The checks below only know books CrossPoint owns, and someone with
+                // no CrossPoint account has none, so nothing else here would ever match.
+                ?: BookEditor.mergedInto(books, doc)?.document?.takeIf { it != doc }
                 ?: item.keys.firstNotNullOfOrNull { k -> k.removePrefix("hash:").takeIf { k.startsWith("hash:") && s.books[it]?.let { b -> b.origin == null || b.origin == ManualBooks.ORIGIN } == true } }
                 ?: item.keys.firstNotNullOfOrNull { sentKeysTo[it] }
                 ?: onCrossPoint.firstOrNull { Matcher.score(item.title, item.author, it) >= SAME_BOOK || Matcher.sameBook(item.title, item.author, it.title, it.author) }?.id

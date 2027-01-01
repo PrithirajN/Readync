@@ -212,7 +212,7 @@ object KoHighlightSync {
             if (named == null) { unmatched += p.path; notes += "KOReader: ${p.path.substringAfterLast('/')} (${pc(p.percentage)}) is for a book that isn't here and whose title isn't known; AnnotationSync's \u201CUse filename instead of hash\u201D names it"; continue }
             // Kept under the ID a reader would sync it by (content, else file name), so the same book from CrossPoint joins it.
             val doc = ids.firstOrNull() ?: (ORIGIN + ":" + Integer.toHexString(p.bookName!!.lowercase().hashCode()))
-            if (books.containsKey(doc) || s.removedBooks[doc]?.let { p.percentage <= it + 0.001 } == true) continue
+            if (BookEditor.mergedInto(books, doc) != null || s.removedBooks[doc]?.let { p.percentage <= it + 0.001 } == true) continue
             learnPages(doc, p)
             val done = p.percentage >= 0.995
             books[doc] = Book(
@@ -287,7 +287,7 @@ object KoHighlightSync {
                 val named = idsOf(f).firstNotNullOfOrNull { titleOf(s, it) }
                     ?: f.fileName?.let { n -> MoonReaderClient.guesses(n).firstOrNull() }
                 val doc = idsOf(f).firstOrNull() ?: f.fileName?.let { ORIGIN + ":" + Integer.toHexString(it.lowercase().hashCode()) }
-                if (named != null && doc != null && !books.containsKey(doc) && !s.removedBooks.containsKey(doc)) {
+                if (named != null && doc != null && BookEditor.mergedInto(books, doc) == null && !s.removedBooks.containsKey(doc)) {
                     val last = f.annotations.maxOfOrNull { it.updatedAt ?: it.createdAt }?.takeIf { it > 0 } ?: (System.currentTimeMillis() / 1000)
                     val first = f.annotations.minOfOrNull { it.createdAt }?.takeIf { it > 0 }
                     b = Book(
